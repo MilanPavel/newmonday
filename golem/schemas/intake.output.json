@@ -1,0 +1,74 @@
+{
+  "$defs": {
+    "Profile": {
+      "properties": {
+        "roles": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Roles",
+          "type": "array"
+        },
+        "skills": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Skills",
+          "type": "array"
+        },
+        "years": {
+          "maximum": 70,
+          "minimum": 0,
+          "title": "Years",
+          "type": "integer"
+        },
+        "languages": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Languages",
+          "type": "array"
+        },
+        "home_place": {
+          "title": "Home Place",
+          "type": "string"
+        },
+        "wishes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Wishes",
+          "type": "array"
+        },
+        "avoid": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Avoid",
+          "type": "array"
+        }
+      },
+      "required": [
+        "roles",
+        "skills",
+        "years",
+        "languages",
+        "home_place",
+        "wishes",
+        "avoid"
+      ],
+      "title": "Profile",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "profile": {
+      "$ref": "#/$defs/Profile"
+    }
+  },
+  "required": [
+    "profile"
+  ],
+  "title": "Output",
+  "type": "object"
+}

@@ -1,0 +1,21 @@
+{
+  "properties": {
+    "cv": {
+      "description": "The CV as text, contact details already removed.",
+      "minLength": 1,
+      "title": "Cv",
+      "type": "string"
+    },
+    "wishes": {
+      "default": "",
+      "description": "What the person says they want, in their words.",
+      "title": "Wishes",
+      "type": "string"
+    }
+  },
+  "required": [
+    "cv"
+  ],
+  "title": "Input",
+  "type": "object"
+}

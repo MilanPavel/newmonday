@@ -1,0 +1,64 @@
+{
+  "$defs": {
+    "Posting": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "company": {
+          "default": "",
+          "title": "Company",
+          "type": "string"
+        },
+        "place": {
+          "default": "",
+          "title": "Place",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "title": "Posting",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "profile": {
+      "additionalProperties": true,
+      "title": "Profile",
+      "type": "object"
+    },
+    "postings": {
+      "items": {
+        "$ref": "#/$defs/Posting"
+      },
+      "title": "Postings",
+      "type": "array"
+    },
+    "top": {
+      "default": 3,
+      "maximum": 10,
+      "minimum": 1,
+      "title": "Top",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "profile",
+    "postings"
+  ],
+  "title": "Input",
+  "type": "object"
+}

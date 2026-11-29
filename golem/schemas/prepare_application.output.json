@@ -1,0 +1,111 @@
+{
+  "$defs": {
+    "Answer": {
+      "properties": {
+        "question": {
+          "title": "Question",
+          "type": "string"
+        },
+        "answer": {
+          "title": "Answer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question",
+        "answer"
+      ],
+      "title": "Answer",
+      "type": "object"
+    },
+    "CvChange": {
+      "properties": {
+        "section": {
+          "title": "Section",
+          "type": "string"
+        },
+        "before": {
+          "title": "Before",
+          "type": "string"
+        },
+        "after": {
+          "title": "After",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "section",
+        "before",
+        "after",
+        "reason"
+      ],
+      "title": "CvChange",
+      "type": "object"
+    },
+    "Draft": {
+      "properties": {
+        "cv_changes": {
+          "items": {
+            "$ref": "#/$defs/CvChange"
+          },
+          "title": "Cv Changes",
+          "type": "array"
+        },
+        "letter": {
+          "title": "Letter",
+          "type": "string"
+        },
+        "answers": {
+          "items": {
+            "$ref": "#/$defs/Answer"
+          },
+          "title": "Answers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "cv_changes",
+        "letter",
+        "answers"
+      ],
+      "title": "Draft",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "status": {
+      "enum": [
+        "approved",
+        "revised",
+        "rejected"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "research": {
+      "title": "Research",
+      "type": "string"
+    },
+    "draft": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Draft"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "status",
+    "research",
+    "draft"
+  ],
+  "title": "Output",
+  "type": "object"
+}

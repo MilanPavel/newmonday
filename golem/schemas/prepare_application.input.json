@@ -1,0 +1,68 @@
+{
+  "$defs": {
+    "Posting": {
+      "properties": {
+        "id": {
+          "default": "",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "company": {
+          "default": "",
+          "title": "Company",
+          "type": "string"
+        },
+        "place": {
+          "default": "",
+          "title": "Place",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "Posting",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "profile": {
+      "additionalProperties": true,
+      "title": "Profile",
+      "type": "object"
+    },
+    "cv": {
+      "description": "The master CV as text, contact details removed.",
+      "minLength": 1,
+      "title": "Cv",
+      "type": "string"
+    },
+    "posting": {
+      "$ref": "#/$defs/Posting"
+    },
+    "questions": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Questions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "profile",
+    "cv",
+    "posting"
+  ],
+  "title": "Input",
+  "type": "object"
+}

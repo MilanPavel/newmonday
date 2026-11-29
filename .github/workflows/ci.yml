@@ -1,0 +1,40 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Only the TypeScript side runs here. The workflow tests (tests/workflows) need a golem checkout
+# and its venv, so they stay local for now: `just test-workflows`.
+# package.json links @golem/client to ../golem, so CI checks that out beside this repo.
+# TODO: point it at the real golem repository once it is public or a token is set up.
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: letsgo
+      - uses: actions/checkout@v4
+        with:
+          repository: OWNER/golem
+          path: golem
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: pnpm install
+        working-directory: letsgo
+      - run: pnpm install
+        working-directory: golem/packages/client
+      - run: pnpm typecheck
+        working-directory: letsgo
+      - run: pnpm lint
+        working-directory: letsgo
+      - run: pnpm test
+        working-directory: letsgo

@@ -1,0 +1,196 @@
+import { useEffect, useState } from "react";
+import { fetchStats, NO_STATS, type Stats } from "./api.ts";
+import { GolemBadge } from "./golem-badge.tsx";
+import { ROUTES, routeOf, type RouteKey } from "./routes.ts";
+
+function useRoute(): RouteKey {
+  const [route, setRoute] = useState(() => routeOf(window.location.hash));
+  useEffect(() => {
+    const on = () => setRoute(routeOf(window.location.hash));
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return route;
+}
+
+function useStats(): { stats: Stats; live: boolean } {
+  const [state, setState] = useState<{ stats: Stats; live: boolean }>({ stats: NO_STATS, live: false });
+  useEffect(() => {
+    let alive = true;
+    fetchStats().then(
+      (stats) => alive && setState({ stats, live: true }),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return state;
+}
+
+const reduced = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Types the command for the screen, one character at a time (all at once with reduced motion). */
+function useTyped(text: string): string {
+  const [typed, setTyped] = useState({ text: "", n: 0 });
+  useEffect(() => {
+    if (reduced()) return;
+    let i = 0;
+    const t = setInterval(() => {
+      setTyped({ text, n: ++i });
+      if (i >= text.length) clearInterval(t);
+    }, 22);
+    return () => clearInterval(t);
+  }, [text]);
+  if (reduced()) return text;
+  return typed.text === text ? text.slice(0, typed.n) : "";
+}
+
+const fmt = (n: number) => n.toLocaleString("en");
+
+/** Time to the next 02:00, the night shift. */
+function useClock(): string {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const next = new Date(now);
+  next.setHours(2, 0, 0, 0);
+  if (next <= now) next.setDate(next.getDate() + 1);
+  const s = Math.floor((+next - +now) / 1000);
+  const p = (x: number) => String(x).padStart(2, "0");
+  return `${Math.floor(s / 3600)}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`;
+}
+
+function Stat({ label, value, acc = false }: { label: string; value: string; acc?: boolean }) {
+  return (
+    <div className={acc ? "stat acc" : "stat"}>
+      <small>{label}</small>
+      <b>{value}</b>
+      <i />
+    </div>
+  );
+}
+
+export function App() {
+  const route = useRoute();
+  const { stats, live } = useStats();
+  const clock = useClock();
+  const current = ROUTES.find((r) => r.key === route) ?? ROUTES[0];
+  const typed = useTyped(current.cmd);
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="tty">
+          <span className="lights" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+          <span>letsgo — ~/jobs — {current.cmd}</span>
+          <span className="sp" />
+          <span className="dim">{fmt(stats.feeds)} feeds</span>
+        </div>
+        <div className="hud">
+          <div>
+            <div className="brand">
+              lets<em>go</em>
+              <span>/ job search</span>
+            </div>
+            <div className="sub">
+              the agent reads every job ad · you read the few that matter · nothing is sent without you
+            </div>
+          </div>
+          <span className="sp" />
+          <Stat label="read" value={fmt(stats.read)} />
+          <Stat label="in area" value={fmt(stats.inArea)} />
+          <Stat label="your kind" value={fmt(stats.matches)} />
+          <Stat label="needs you" value={fmt(stats.needsYou)} />
+          <Stat label="next sweep" value={clock} acc />
+        </div>
+        <div className="tick">
+          <div>
+            <span>
+              feed.read <b>waiting for the first sweep</b>
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <aside className="rail">
+        <nav className="nav" aria-label="Screens">
+          {ROUTES.map((r) => (
+            <a key={r.key} href={`#${r.key}`} className={r.key === route ? "on" : undefined} aria-current={r.key === route ? "page" : undefined}>
+              {r.label}
+            </a>
+          ))}
+        </nav>
+        <div className="sp" />
+        <div className="kv">
+          <h5>
+            <span className="dot" aria-hidden="true" />
+            night shift
+          </h5>
+          <div>
+            <span>sweep</span>
+            <b>02:00</b>
+          </div>
+          <div>
+            <span>feeds</span>
+            <b>{fmt(stats.feeds)}</b>
+          </div>
+          <div>
+            <span>scope</span>
+            <b>not set</b>
+          </div>
+        </div>
+      </aside>
+
+      <main className="main">
+        <section className="view" data-route={route} aria-labelledby="view-title">
+          <div className="crumbline">
+            letsgo / <b>{current.label}</b>
+          </div>
+          <div className="card">
+            <h1 className="big" id="view-title">
+              {current.title}
+            </h1>
+            <p className="lede">{current.lede}</p>
+            <span className="cmt">{current.hint}</span>
+          </div>
+        </section>
+      </main>
+
+      <footer className="foot">
+        <div className="prompt">
+          <b>~/letsgo $</b> <span>{typed}</span>
+          <i aria-hidden="true">█</i>
+        </div>
+        <GolemBadge />
+        <div className="finfo">
+          <span>
+            scope: [<b>not set</b>]
+          </span>
+          <span>
+            feeds: [<b>{fmt(stats.feeds)}</b>]
+          </span>
+          <span>
+            read: [<b>{fmt(stats.read)}</b>]
+          </span>
+          <span>
+            snapshot: [<b>{stats.snapshot ?? "none"}</b>]
+          </span>
+          <span>
+            data: [<b>{live ? "this machine" : "waiting for the server"}</b>]
+          </span>
+          <span>
+            <a href="#sources">sources</a> · <a href="#profile">privacy &amp; export</a>
+          </span>
+          <span>letsgo v0.1</span>
+        </div>
+      </footer>
+    </div>
+  );
+}

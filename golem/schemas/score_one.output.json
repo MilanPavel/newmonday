@@ -1,0 +1,41 @@
+{
+  "properties": {
+    "score": {
+      "maximum": 100,
+      "minimum": 0,
+      "title": "Score",
+      "type": "integer"
+    },
+    "reasons": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Reasons",
+      "type": "array"
+    },
+    "gaps": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Gaps",
+      "type": "array"
+    },
+    "verdict": {
+      "enum": [
+        "strong",
+        "maybe",
+        "skip"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    }
+  },
+  "required": [
+    "score",
+    "reasons",
+    "gaps",
+    "verdict"
+  ],
+  "title": "Output",
+  "type": "object"
+}

@@ -1,0 +1,202 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+// The protocol version the fake daemon announces. Any version @golem/client accepts will do.
+const PROTOCOL_MAJOR = 2;
+const PROTOCOL_MINOR = 188;
+import { connectRuns } from "./socket.ts";
+import type { GolemRuns, RunEvent } from "./types.ts";
+
+const FOLDER = "/app/golem";
+const ID = "/app/golem/workflows/prepare_application.py::prepare_application";
+
+type Call = { method: string; params: Record<string, unknown> };
+
+/** A daemon on a Unix socket that answers the few methods letsgo uses, from `answers`. */
+class FakeDaemon {
+  readonly calls: Call[] = [];
+  readonly sockets: Socket[] = [];
+  answers: Record<string, (params: Record<string, unknown>) => unknown> = {};
+  readonly dir = mkdtempSync(join(tmpdir(), "letsgo-"));
+  readonly path = join(this.dir, "golem.sock");
+  private server: Server;
+
+  constructor() {
+    this.server = createServer((socket) => {
+      this.sockets.push(socket);
+      let buffer = "";
+      socket.on("data", (chunk) => {
+        buffer += chunk.toString("utf8");
+        for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
+          const line = buffer.slice(0, end);
+          buffer = buffer.slice(end + 1);
+          this.handle(socket, JSON.parse(line) as { id: number; method: string; params: Record<string, unknown> });
+        }
+      });
+      socket.on("error", () => undefined);
+    });
+  }
+
+  listen(): Promise<void> {
+    return new Promise((resolve) => this.server.listen(this.path, resolve));
+  }
+
+  private handle(socket: Socket, message: { id: number; method: string; params: Record<string, unknown> }): void {
+    if (message.method === "hello") {
+      socket.write(`${JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { protocol_major: PROTOCOL_MAJOR, protocol_minor: PROTOCOL_MINOR, local_ui: false } })}\n`);
+      return;
+    }
+    this.calls.push({ method: message.method, params: message.params });
+    const answer = this.answers[message.method];
+    const reply =
+      answer === undefined
+        ? { jsonrpc: "2.0", id: message.id, error: { code: -32601, message: `no ${message.method}` } }
+        : { jsonrpc: "2.0", id: message.id, result: answer(message.params) };
+    socket.write(`${JSON.stringify(reply)}\n`);
+  }
+
+  notify(method: string, params: unknown): void {
+    for (const socket of this.sockets) socket.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
+  }
+
+  stop(): void {
+    for (const socket of this.sockets) socket.destroy();
+    this.server.close();
+    rmSync(this.dir, { recursive: true, force: true });
+  }
+}
+
+const info = (status: string, extra: Record<string, unknown> = {}) => ({
+  workflow_run_id: "wr_1",
+  workflow_id: ID,
+  name: "prepare_application",
+  trigger: "manual",
+  status,
+  ...extra,
+});
+
+const entry = (name: string, extra: Record<string, unknown> = {}) => ({
+  id: `${FOLDER}/workflows/${name}.py::${name}`,
+  name,
+  path: `${FOLDER}/workflows/${name}.py`,
+  project: FOLDER,
+  state: "ok",
+  ...extra,
+});
+
+let daemon: FakeDaemon;
+let closeRuns: () => void = () => undefined;
+
+async function connect(): Promise<GolemRuns> {
+  daemon = new FakeDaemon();
+  await daemon.listen();
+  daemon.answers["workflow.list"] = () => ({
+    workflows: [entry("intake"), entry("prepare_application"), entry("score_one", { state: "broken", error: "SyntaxError" })],
+  });
+  const { runs, close } = connectRuns({ socketPath: daemon.path, folder: FOLDER });
+  closeRuns = close;
+  return runs;
+}
+
+afterEach(() => {
+  closeRuns();
+  daemon.stop();
+});
+
+const called = (method: string) => daemon.calls.filter((c) => c.method === method);
+
+test("start finds the workflow in letsgo's folder, sends the input and returns the run id", async () => {
+  const runs = await connect();
+  daemon.answers["workflow.start"] = () => ({ workflow_run_id: "wr_1" });
+  const id = await runs.start("prepare_application", { cv: "text" }, { user: "u1" });
+  expect(id).toBe("wr_1");
+  expect(called("workflow.list")[0]?.params).toEqual({ folders: [FOLDER] });
+  expect(called("workflow.start")[0]?.params).toEqual({ id: ID, inputs: { cv: "text" } });
+  await runs.start("prepare_application", {}, { user: "u1" });
+  expect(called("workflow.list")).toHaveLength(1);
+});
+
+test("start says why a workflow cannot run, and does not send the user anywhere", async () => {
+  const runs = await connect();
+  await expect(runs.start("score_one", {}, { user: "u1" })).rejects.toThrow(/broken: SyntaxError/);
+  await expect(runs.start("nightly_scout", {}, { user: "u1" })).rejects.toThrow(/does not list the workflow nightly_scout/);
+  expect(called("workflow.start")).toHaveLength(0);
+  expect(JSON.stringify(daemon.calls)).not.toContain("u1");
+});
+
+test("status maps golem's states to the serve API's and lists open reviews", async () => {
+  const runs = await connect();
+  const states: Record<string, string> = {
+    pending: "submitted",
+    running: "working",
+    waiting: "input-required",
+    done: "completed",
+    failed: "failed",
+    cancelled: "canceled",
+  };
+  for (const [golem, wanted] of Object.entries(states)) {
+    daemon.answers["workflow.status"] = () => ({
+      run: info(golem, golem === "failed" ? { error: "boom" } : {}),
+      steps: [],
+      reviews: golem === "waiting" ? [{ key: "review", ask: "Send?", draft: { letter: "hi" }, answered: false, created_at: "now" }] : [],
+    });
+    const got = await runs.status("wr_1");
+    expect<string>(got.state).toBe(wanted);
+    expect(got.error).toBe(golem === "failed" ? "boom" : null);
+    expect(got.reviews).toEqual(golem === "waiting" ? [{ interrupt: "review", ask: "Send?", draft: { letter: "hi" } }] : []);
+  }
+});
+
+test("output is the result of a completed run and an error for any other", async () => {
+  const runs = await connect();
+  daemon.answers["workflow.status"] = () => ({ run: info("done", { result: { status: "approved" } }), steps: [] });
+  expect(await runs.output("wr_1")).toEqual({ status: "approved" });
+  daemon.answers["workflow.status"] = () => ({ run: info("waiting"), steps: [] });
+  await expect(runs.output("wr_1")).rejects.toThrow(/input-required, it has no output/);
+});
+
+test("cancel and answer go to golem as they are", async () => {
+  const runs = await connect();
+  daemon.answers["workflow.cancel"] = () => ({ cancelled: true });
+  daemon.answers["workflow.review.answer"] = () => ({ run: info("running") });
+  expect(await runs.cancel("wr_1")).toBe(true);
+  await runs.answer("wr_1", "review", "edit", "shorter please");
+  await runs.answer("wr_1", "review", "approve");
+  expect(called("workflow.review.answer").map((c) => c.params)).toEqual([
+    { workflow_run_id: "wr_1", key: "review", verdict: "edit", text: "shorter please" },
+    { workflow_run_id: "wr_1", key: "review", verdict: "approve" },
+  ]);
+  await expect(runs.answer("wr_1", "review", "edit")).rejects.toThrow(/needs the person's text/);
+});
+
+test("events yield the state, then the steps and states of this run only, and end with the run", async () => {
+  const runs = await connect();
+  daemon.answers["workflow.status"] = () => ({ run: info("running"), steps: [] });
+  const seen: RunEvent[] = [];
+  const done = (async () => {
+    for await (const event of runs.events("wr_1")) seen.push(event);
+  })();
+  while (called("workflow.status").length === 0) await new Promise((r) => setTimeout(r, 5));
+  const step = { workflow_run_id: "wr_1", key: "research", kind: "agent", status: "done", title: "Research the company" };
+  daemon.notify("workflow.step.done", step);
+  daemon.notify("workflow.step.done", { ...step, workflow_run_id: "wr_other" });
+  daemon.notify("workflow.run.waiting", { workflow_run_id: "wr_1", status: "waiting", name: "x", workflow_id: "x" });
+  daemon.notify("workflow.run.done", { workflow_run_id: "wr_1", status: "done", name: "x", workflow_id: "x" });
+  await done;
+  expect(seen).toEqual([
+    { kind: "state", state: "working", error: null },
+    { kind: "step", key: "research", title: "Research the company", status: "done" },
+    { kind: "state", state: "input-required", error: null },
+    { kind: "state", state: "completed", error: null },
+  ]);
+});
+
+test("events of a run that has ended give its state and stop", async () => {
+  const runs = await connect();
+  daemon.answers["workflow.status"] = () => ({ run: info("failed", { error: "boom" }), steps: [] });
+  const seen: RunEvent[] = [];
+  for await (const event of runs.events("wr_1")) seen.push(event);
+  expect(seen).toEqual([{ kind: "state", state: "failed", error: "boom" }]);
+});
