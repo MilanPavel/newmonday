@@ -133,17 +133,15 @@ export function rehearsalsOfCard(db: Database, posting: number): { card: CardRow
   return { card, rehearsals: rows.map((r) => ({ ...r, hasSummary: r.hasSummary === 1 })) };
 }
 
-/** Can golem chat now? The screen shows the reason when not. */
-export async function chatState(hub: GolemHub): Promise<{ golem: { available: boolean; reason: string | null }; chat: { supported: boolean; reason: string | null } }> {
+/** Is golem set up now? The screen shows the reason when not; it never keeps the person from pressing Start. */
+export async function golemState(hub: GolemHub): Promise<{ golem: { available: boolean; reason: string | null } }> {
   try {
-    const runs = await hub.get();
-    return { golem: { available: true, reason: null }, chat: runs.canChat ? { supported: true, reason: null } : { supported: false, reason: SOCKET_REASON } };
+    await hub.get();
+    return { golem: { available: true, reason: null } };
   } catch (e) {
-    return { golem: { available: false, reason: reason(e) }, chat: { supported: false, reason: null } };
+    return { golem: { available: false, reason: reason(e) } };
   }
 }
-
-export const SOCKET_REASON = "newmonday reaches golem over its socket, and the socket cannot chat with an agent. Start newmonday against golem serve (GOLEM_URL and GOLEM_KEY) to rehearse.";
 
 /** The first message of every turn: who is being interviewed for what, with what golem already knows. Contact details are out. */
 export function buildBriefing(db: Database, posting: number): string {
@@ -207,13 +205,16 @@ export function historyFor(briefing: string, messages: Pick<Msg, "role" | "conte
   return [{ role: "system", content: briefing + note }, ...kept];
 }
 
-/** Start a rehearsal of a card. One open rehearsal per card: ask again and it is a 409. Needs golem's chat. */
+/** Start a rehearsal of a card. One open rehearsal per card: ask again and it is a 409. Needs golem: it says so when it cannot be reached. */
 export async function startRehearsal(db: Database, hub: GolemHub, posting: number, now: Date): Promise<RehearsalView> {
   const find = () => rehearsalCards(db, true).find((c) => c.posting === posting);
   if (!find()) throw new Refused("this posting has no card on the pipeline", 404);
-  const state = await chatState(hub);
-  if (!state.golem.available) throw new GolemUnavailable(state.golem.reason ?? "golem is not available");
-  if (!state.chat.supported) throw new Refused(state.chat.reason ?? "golem cannot chat", 503);
+  const runs = await hub.get();
+  try {
+    await runs.check?.();
+  } catch (e) {
+    throw e instanceof GolemUnavailable ? e : new GolemUnavailable(reason(e));
+  }
   // Checked after the await and followed by no other one, so two starts cannot both pass.
   if (find()?.open !== null) throw new Refused("a rehearsal of this card is open: go on with it or end it first", 409);
   const briefing = buildBriefing(db, posting);
@@ -263,7 +264,6 @@ export async function beginTurn(db: Database, hub: GolemHub, id: number, body: u
       };
     }
     runs = await hub.get();
-    if (!runs.canChat) throw new Refused(SOCKET_REASON, 503);
   } catch (e) {
     release(id, ctl);
     throw e;

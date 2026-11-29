@@ -45,7 +45,6 @@ const REVIEW: Review = { interrupt: "review", ask: "Keep this draft of your appl
 
 /** A GolemRuns for `prepare_application`: a test moves the run by hand with `emit`. Never a model. */
 class PrepRuns implements GolemRuns {
-  readonly canChat = false;
   chat(): AsyncIterable<string> {
     throw new Error("this fake does not chat");
   }

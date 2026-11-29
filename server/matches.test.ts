@@ -27,7 +27,6 @@ async function until(cond: () => boolean, what = "the condition"): Promise<void>
 
 /** A GolemRuns for `score_one`: it records what it was sent, can hold runs open, fail them and be cancelled. Never a model. */
 class ScoreRuns implements GolemRuns {
-  readonly canChat = false;
   chat(): AsyncIterable<string> {
     throw new Error("this fake does not chat");
   }

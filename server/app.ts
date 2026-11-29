@@ -11,7 +11,7 @@ import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import { cancelRun, relayRun, runRow, startIntake, type RunOut } from "./intake.ts";
 import { DEFAULT_HOUR, profileView, saveProfile } from "./profile.ts";
 import { answerPreparation, cancelPreparation, preparation, relayPreparation, startPreparation, studioOf, waitingCount } from "./studio.ts";
-import { beginTurn, chatState, rehearsal, rehearsalCards, rehearsalsOfCard, startRehearsal, stopTurn } from "./rehearsal.ts";
+import { beginTurn, golemState, rehearsal, rehearsalCards, rehearsalsOfCard, startRehearsal, stopTurn } from "./rehearsal.ts";
 import { searchPlaces } from "./feeds/places.ts";
 import { resolveHome, scopeSql } from "./feeds/home.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
@@ -338,7 +338,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (!m) return null;
     const sub = m[1] ?? "";
     try {
-      if (sub === "" && req.method === "GET") return json({ cards: rehearsalCards(db, q.get("all") === "1"), ...(await chatState(hub)) });
+      if (sub === "" && req.method === "GET") return json({ cards: rehearsalCards(db, q.get("all") === "1"), ...(await golemState(hub)) });
       if (sub === "" && req.method === "POST") {
         const b = (await body(req)) as { posting?: unknown } | null;
         if (typeof b?.posting !== "number" || !Number.isInteger(b.posting)) throw new Refused("say which card to rehearse");

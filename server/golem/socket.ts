@@ -1,7 +1,8 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connectGolem, resolveSocketPath, type GolemClient, type WorkflowNotice } from "@golem/client/node";
-import { GolemError } from "./errors.ts";
+import { withLimits } from "./hub.ts";
+import { chatByWorkflow } from "./turn.ts";
 import { ENDED, type GolemRuns, type Review, type RunEvent, type RunState, type RunStatus, type WorkflowName } from "./types.ts";
 
 /** Where golem finds newmonday's workflows and agents: the folder the app's `golem/` holds. */
@@ -13,8 +14,8 @@ export type WorkflowClient = Pick<
   "ready" | "listWorkflows" | "startWorkflow" | "workflowStatus" | "cancelWorkflow" | "answerWorkflowReview" | "onWorkflowEvent"
 >;
 
-export const CHAT_OVER_SOCKET =
-  "golem's socket has no call to chat with a named agent, so rehearsing needs golem serve: start newmonday with GOLEM_URL and GOLEM_KEY";
+/** How long a call of a chat turn (start, status, cancel) waits for golem before it says golem did not answer. */
+const CALL_LIMIT_MS = 8000;
 
 const STATES: Record<string, RunState> = {
   pending: "submitted",
@@ -64,12 +65,14 @@ export function socketRuns(client: WorkflowClient, folder: string = GOLEM_DIR): 
     return { id, state: runState(got.run.status), error: got.run.error ?? null, reviews };
   }
 
-  return {
-    canChat: false,
-    // The socket runs a chat only as a session of the person's own app with its tools and prompt;
-    // there is no call for one turn of a named agent. Say so, and let the screen say it too.
-    async *chat() {
-      throw new GolemError(CHAT_OVER_SOCKET, "unsupported", 0, "", null);
+  const base: GolemRuns = {
+    // The socket has no call for one turn of a named agent (a session is the person's own chat, with
+    // its tools and prompt), so a turn is a run of the workflow `rehearse_turn`. Replaced below.
+    chat: () => {
+      throw new Error("replaced below");
+    },
+    async check() {
+      await idOf("rehearse_turn");
     },
     async start(name, input) {
       const workflow = await idOf(name);
@@ -94,6 +97,9 @@ export function socketRuns(client: WorkflowClient, folder: string = GOLEM_DIR): 
       await client.answerWorkflowReview(id, interrupt, verdict, text);
     },
   };
+  // The turn's calls have a time limit, so a daemon that is not there says so instead of hanging.
+  const limited = withLimits(base, CALL_LIMIT_MS);
+  return { ...base, chat: (agent, messages, who, signal) => chatByWorkflow(limited, agent, messages, who, signal) };
 }
 
 async function* events(client: WorkflowClient, id: string, status: (id: string) => Promise<RunStatus>): AsyncGenerator<RunEvent> {

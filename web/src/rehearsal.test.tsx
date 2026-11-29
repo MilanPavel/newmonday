@@ -46,7 +46,7 @@ let server: Server;
 let calls: { method: string; url: string; body: any }[];
 const enc = new TextEncoder();
 
-const home = (o: Partial<RehearsalHome> = {}): RehearsalHome => ({ cards: server.cards, golem: { available: true, reason: null }, chat: { supported: true, reason: null }, ...o });
+const home = (o: Partial<RehearsalHome> = {}): RehearsalHome => ({ cards: server.cards, golem: { available: true, reason: null }, ...o });
 
 /** What the server says into the newest turn. */
 const say = (out: TurnOut) => server.turns.at(-1)!.controller.enqueue(enc.encode(`data: ${JSON.stringify(out)}\n\n`));
@@ -351,24 +351,25 @@ describe("earlier rehearsals", () => {
 
 describe("without golem", () => {
   test("the screen says so, Start is off, and earlier rehearsals still open", async () => {
-    server.home = home({ golem: { available: false, reason: "this server was started without golem" }, chat: { supported: false, reason: null } });
+    server.home = home({ golem: { available: false, reason: "this server was started without golem" } });
     server.rows = [{ id: 2, status: "done", startedAt: "2026-11-20T09:00:00Z", endedAt: "2026-11-20T09:30:00Z", answers: 1, hasSummary: true }];
     server.details[2] = rehearsal({ id: 2, status: "done", summary: SUMMARY, answers: 1, messages: [msg(1, "assistant", "Why this role?"), msg(2, "user", "Because.")] });
     await shown();
     expect(screen.getByText(/golem is not available: this server was started without golem/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Start a rehearsal" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Start a rehearsal" }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: /Read the rehearsal of/ }));
     await screen.findByRole("region", { name: "The summary" });
     expect(log().textContent).toContain("Why this role?");
     await axeOk();
   });
 
-  test("on the socket it says chat needs golem serve", async () => {
-    server.home = home({ chat: { supported: false, reason: "newmonday reaches golem over its socket, and the socket cannot chat with an agent. Start newmonday against golem serve (GOLEM_URL and GOLEM_KEY) to rehearse." } });
+  test("on the socket Start is on, there is no note about the connection, and the wait says golem is answering", async () => {
     await shown();
-    expect(screen.getByText(/the socket cannot chat with an agent/)).toBeTruthy();
-    expect(screen.getByText(/GOLEM_URL and GOLEM_KEY/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Start a rehearsal" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/socket/)).toBeNull();
+    expect(screen.queryByText(/golem serve/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Start a rehearsal" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Start a rehearsal" }));
+    await waitFor(() => expect(log().textContent).toContain("golem is answering…"));
   });
 
   test("a start that golem refuses is said, with its reason", async () => {

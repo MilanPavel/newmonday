@@ -454,8 +454,6 @@ export type RehearsalCard = { application: number; posting: number; title: strin
 export type RehearsalHome = {
   cards: RehearsalCard[];
   golem: { available: boolean; reason: string | null };
-  /** Whether the client newmonday uses can chat with an agent at all (the socket cannot). */
-  chat: { supported: boolean; reason: string | null };
 };
 export type RehearsalMsg = { id: number; role: "assistant" | "user"; content: string; stopped: boolean; at: string };
 export type Rehearsal = {
@@ -482,7 +480,7 @@ export type TurnOut =
 
 export async function fetchRehearsalHome(all: boolean): Promise<RehearsalHome> {
   const v = await call<unknown>("GET", `/api/rehearsals${all ? "?all=1" : ""}`);
-  if (!isObj(v) || !Array.isArray(v["cards"]) || !isObj(v["golem"]) || !isObj(v["chat"])) throw new ApiError("/api/rehearsals: not the answer expected");
+  if (!isObj(v) || !Array.isArray(v["cards"]) || !isObj(v["golem"])) throw new ApiError("/api/rehearsals: not the answer expected");
   return v as RehearsalHome;
 }
 export async function fetchRehearsalCard(posting: number): Promise<{ card: RehearsalCard; rehearsals: RehearsalRow[] }> {

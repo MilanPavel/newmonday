@@ -26,7 +26,7 @@ from golem.workflows.llm import LlmAnswer
 from golem.workflows.service import WorkflowService
 
 NEWMONDAY = Path(__file__).resolve().parents[2] / "golem"
-NAMES = ("intake", "score_one", "nightly_scout", "prepare_application")
+NAMES = ("intake", "score_one", "nightly_scout", "prepare_application", "rehearse_turn")
 
 PROFILE = {
     "roles": ["backend developer"],
@@ -84,6 +84,7 @@ class Model:
 class Agents:
     def __init__(self) -> None:
         self.asked: list[tuple[str, str]] = []
+        self.answer = "Acme makes anvils."
 
     async def __call__(
         self,
@@ -99,7 +100,7 @@ class Agents:
         started: Any,
     ) -> dict[str, Any]:
         self.asked.append((agent_type, brief))
-        return {"status": "done", "answer": "Acme makes anvils.", "session_id": "s_helper"}
+        return {"status": "done", "answer": self.answer, "session_id": "s_helper"}
 
 
 class World:
@@ -426,3 +427,63 @@ async def test_prepare_application_fails_on_a_draft_that_does_not_fit(
     run_id = await world.start(world.service(), "prepare_application", APPLY)
     assert "does not fit the schema" in await world.failure(run_id)
     assert await world.store.list_open_reviews(run_id) == []
+
+
+# --- rehearse_turn --------------------------------------------------------------------------
+
+BRIEFING = "Posting: Python developer at Acme (Brno)\nAbout the person:\n- skills: python, sql"
+TURNS = [
+    {"role": "user", "content": "I am ready. Ask me the first question."},
+    {"role": "assistant", "content": "Tell me about a pipeline you built."},
+    {"role": "user", "content": "I moved a nightly job to streaming."},
+]
+
+
+async def test_rehearse_turn_asks_the_interviewer_once_with_the_briefing_and_the_whole_history(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    world = build({})
+    world.agents.answer = "  Strong: concrete. Thin: no numbers. What did it cost?  "
+    run_id = await world.start(
+        world.service(), "rehearse_turn", {"briefing": BRIEFING, "messages": TURNS}
+    )
+    await world.until(run_id, "done")
+    assert await world.result(run_id) == {
+        "message": "Strong: concrete. Thin: no numbers. What did it cost?"
+    }
+    [(agent, brief)] = world.agents.asked
+    assert agent == "interviewer"
+    assert BRIEFING in brief
+    assert brief.index("Person: I am ready") < brief.index("Interviewer: Tell me about")
+    assert brief.index("Interviewer: Tell me about") < brief.index("Person: I moved")
+    assert world.model.prompts == []  # no model call of its own: the agent answers
+
+
+async def test_rehearse_turn_fails_when_the_last_message_is_not_the_persons(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    world = build({})
+    run_id = await world.start(
+        world.service(), "rehearse_turn", {"briefing": BRIEFING, "messages": TURNS[:2]}
+    )
+    assert "must be the person's" in await world.failure(run_id)
+    assert world.agents.asked == []
+
+
+async def test_rehearse_turn_fails_on_an_empty_answer_and_on_input_that_does_not_fit(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    world = build({})
+    world.agents.answer = "   "
+    run_id = await world.start(
+        world.service(), "rehearse_turn", {"briefing": BRIEFING, "messages": TURNS}
+    )
+    assert "empty message" in await world.failure(run_id)
+    bad = await world.start(world.service(), "rehearse_turn", {"briefing": "", "messages": []})
+    assert await world.failure(bad)
+
+
+def test_rehearse_turn_is_chat_only() -> None:
+    source = (NEWMONDAY / "workflows" / "rehearse_turn.py").read_text()
+    assert 'run.agent(\n        "interviewer"' in source
+    assert "run.llm" not in source
