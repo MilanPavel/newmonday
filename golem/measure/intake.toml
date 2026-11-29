@@ -1,0 +1,60 @@
+description = "intake: the profile names the main roles and skills and carries no contact detail"
+# Three CVs, so every case must pass. The CV texts are what the app sends: stripContacts has already
+# put [removed] where an e-mail, a phone number, a link or a street was. The checks read the whole
+# profile JSON, so a contact detail, an echo of the marker or a link in any field fails the case.
+pass_mark = 1.0
+
+[[case]]
+name = "backend developer"
+workflow = "intake"
+matches = '"roles": \[[^\]]*(?:[Dd]eveloper|[Ee]ngineer)[\s\S]*"home_place": "Brno"'
+contains = ["python", "postgres"]
+not_contains = ["@", "example.com", "[removed]", "555", "www."]
+[case.inputs]
+cv = '''Alex Example
+[removed] | [removed]
+[removed]
+Brno
+
+Backend developer, 6 years.
+2019-2025 Backend developer, Birchfield Example s.r.o.: Python services, PostgreSQL, Docker, REST APIs, code review.
+2018-2019 Junior developer, Example Web Studio: PHP and MySQL.
+Languages: English (fluent), Czech (native).
+Education: BSc in informatics.'''
+wishes = "Remote work, a small team, no on-call nights."
+
+[[case]]
+name = "intensive care nurse"
+workflow = "intake"
+matches = '"roles": \[[^\]]*[Nn]urse[\s\S]*"skills": \[[^\]]*(?:[Ii]ntensive|ICU|[Vv]entilat)'
+contains = ["ventilator"]
+not_contains = ["@", "example.com", "[removed]", "555", "www."]
+[case.inputs]
+cv = '''Sam Sample
+Phone: [removed]   E-mail: [removed]
+[removed]
+Ostrava
+
+Registered nurse, 8 years in intensive care.
+2017-2025 Intensive care nurse, Example City Hospital: patient monitoring, ventilator care, triage, wound care.
+2016-2017 Nurse, Example Rehab Centre.
+Czech (native), English (good).'''
+wishes = "Day shifts only."
+
+[[case]]
+name = "baker"
+workflow = "intake"
+matches = '"roles": \[[^\]]*(?:[Bb]aker|[Pp]astry|[Bb]read)[\s\S]*"home_place": "Olomouc"'
+contains = ["sourdough"]
+not_contains = ["@", "example.com", "[removed]", "555", "www."]
+[case.inputs]
+cv = '''Robin Placeholder
+[removed]
+[removed]
+[removed]
+Olomouc
+
+Baker and pastry cook, 10 years.
+2015-2025 Baker, Example Bakery, Olomouc: sourdough, rye bread, pastry, ordering flour, training two apprentices.
+Czech (native), Slovak (good).'''
+wishes = "Early mornings are fine. No night work."
