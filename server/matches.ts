@@ -1,0 +1,159 @@
+import type { Database } from "bun:sqlite";
+import { Refused, create } from "./applications.ts";
+import { resolveHome, scopeSql, type Scope } from "./feeds/home.ts";
+import { KIND_MIN } from "./feeds/prescore.ts";
+import { PERSON } from "./profile.ts";
+
+export const VERDICTS = ["strong", "maybe", "skip"] as const;
+export type Verdict = (typeof VERDICTS)[number];
+export const isVerdict = (v: unknown): v is Verdict => VERDICTS.includes(v as Verdict);
+
+/** The biggest batch a person can ask for, and the usual one. The cost is in their hands. */
+export const MAX_BATCH = 30;
+export const DEFAULT_BATCH = 10;
+
+/** The verdict golem's workflow defines for a score: strong from 70, maybe from 40, else skip. */
+export const verdictOf = (score: number): Verdict => (score >= 70 ? "strong" : score >= 40 ? "maybe" : "skip");
+
+export type MatchRow = {
+  posting: number;
+  title: string;
+  company: string;
+  place: string;
+  cls: string;
+  url: string | null;
+  postedAt: string | null;
+  /** Whole days since the posting's date; null when the feed gave none. */
+  ageDays: number | null;
+  prescore: number;
+  score: number;
+  verdict: Verdict;
+  /** Scored against an older version of the profile. */
+  stale: boolean;
+  state: "new" | "moved" | "dismissed";
+  /** False when no text could be had and the score rests on title, company and place. */
+  hadText: boolean;
+  scoredAt: string;
+};
+
+export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string };
+
+export type Candidate = { posting: number; title: string; company: string; place: string; cls: string; url: string | null; postedAt: string | null; ageDays: number | null; prescore: number; stale: boolean };
+
+const safeUrl = (u: string): string | null => (/^https?:\/\/\S+$/.test(u) ? u : null);
+
+const ageOf = (postedAt: string | null, now: Date): number | null => {
+  const t = postedAt ? Date.parse(postedAt) : NaN;
+  return Number.isFinite(t) ? Math.max(0, Math.floor((+now - t) / 86_400_000)) : null;
+};
+
+const list = (v: string): string[] => {
+  try {
+    const x: unknown = JSON.parse(v);
+    return Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : [];
+  } catch {
+    return [];
+  }
+};
+
+const COLUMNS = `m.posting, p.title, p.company, p.place_label AS place, p.scope_class AS cls, p.url, p.posted_at AS postedAt, p.prescore,
+  m.score, m.verdict, m.state, m.had_text AS hadText, m.scored_at AS scoredAt,
+  m.profile_version <> (SELECT profile_version FROM people WHERE id = m.person) AS stale`;
+const FROM = "FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND p.closed_at IS NULL";
+
+type Raw = Omit<MatchRow, "ageDays" | "url" | "stale" | "hadText"> & { url: string; stale: number; hadText: number };
+
+const shape = (r: Raw, now: Date): MatchRow => ({ ...r, url: safeUrl(r.url), ageDays: ageOf(r.postedAt, now), stale: r.stale === 1, hadText: r.hadText === 1 });
+
+export type Counts = { all: number; strong: number; maybe: number; skip: number; dismissed: number; stale: number; waiting: number };
+
+export type MatchList = { scope: Scope; matches: MatchRow[]; counts: Counts; candidates: Candidate[] };
+
+/** The matches in a scope, best score first; `dismissed` shows the ones the person sent away instead of the live ones. */
+export function listMatches(db: Database, q: { scope: Scope; verdict: Verdict | null; dismissed: boolean }, now: Date): MatchList {
+  const inScope = `AND ${scopeSql(q.scope, "p.scope_class")}`;
+  const n = (where: string): number => (db.query(`SELECT COUNT(*) AS n ${FROM} ${inScope} ${where}`).get(PERSON) as { n: number }).n;
+  const counts: Counts = {
+    all: n("AND m.state = 'new'"),
+    strong: n("AND m.state = 'new' AND m.verdict = 'strong'"),
+    maybe: n("AND m.state = 'new' AND m.verdict = 'maybe'"),
+    skip: n("AND m.state = 'new' AND m.verdict = 'skip'"),
+    dismissed: n("AND m.state = 'dismissed'"),
+    stale: n("AND m.state = 'new' AND m.profile_version <> (SELECT profile_version FROM people WHERE id = m.person)"),
+    waiting: 0,
+  };
+  const where = [q.dismissed ? "m.state = 'dismissed'" : "m.state = 'new'"];
+  const args: string[] = [];
+  if (q.verdict && !q.dismissed) {
+    where.push("m.verdict = ?");
+    args.push(q.verdict);
+  }
+  const rows = db.query(`SELECT ${COLUMNS} ${FROM} ${inScope} AND ${where.join(" AND ")} ORDER BY m.score DESC, p.prescore DESC, m.posting DESC LIMIT 300`).all(PERSON, ...args) as Raw[];
+  const waiting = candidates(db, { scope: q.scope, limit: MAX_BATCH });
+  counts.waiting = waitingCount(db, q.scope);
+  return { scope: q.scope, matches: rows.map((r) => shape(r, now)), counts, candidates: waiting.map((c) => ({ posting: c.id, title: c.title, company: c.company, place: c.place, cls: c.cls, url: safeUrl(c.url), postedAt: c.postedAt, ageDays: ageOf(c.postedAt, now), prescore: c.prescore, stale: c.stale })) };
+}
+
+export function matchDetail(db: Database, posting: number, now: Date): MatchDetail {
+  const r = db.query(`SELECT ${COLUMNS}, m.reasons, m.gaps, p.text ${FROM} AND m.posting = ?`).get(PERSON, posting) as (Raw & { reasons: string; gaps: string; text: string }) | null;
+  if (!r) throw new Refused("no such match", 404);
+  const { reasons, gaps, text, ...row } = r;
+  return { ...shape(row, now), reasons: list(reasons), gaps: list(gaps), text };
+}
+
+/** What a scoring run needs from a posting. */
+export type Pick = { id: number; title: string; company: string; place: string; cls: string; url: string; postedAt: string | null; prescore: number; feed: string; feedId: string; source: string; text: string; stale: boolean };
+
+const NOT_YET = `(m.id IS NULL OR (m.state = 'new' AND m.profile_version <> (SELECT profile_version FROM people WHERE id = ${PERSON})))
+  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.posting = p.id)`;
+
+/**
+ * Open postings in the scope whose title says "your kind", best pre-score first, that have no score against
+ * the current profile, were not sent away and are not on the board. A stale score makes a posting a
+ * candidate again. `only` names one posting: it is taken whatever its scope or pre-score.
+ */
+export function candidates(db: Database, o: { scope: Scope; limit: number; only?: number }): Pick[] {
+  const where = o.only === undefined ? [scopeSql(o.scope, "p.scope_class"), `p.prescore >= ${KIND_MIN}`] : ["p.id = ?"];
+  const rows = db
+    .query(
+      `SELECT p.id, p.title, p.company, p.place_label AS place, p.scope_class AS cls, p.url, p.posted_at AS postedAt, p.prescore, p.feed, p.feed_id AS feedId, p.source, p.text,
+         m.id IS NOT NULL AS stale
+       FROM postings p LEFT JOIN matches m ON m.posting = p.id AND m.person = ${PERSON}
+       WHERE p.closed_at IS NULL AND ${where.join(" AND ")} AND ${NOT_YET}
+       ORDER BY p.prescore DESC, p.id DESC LIMIT ?`,
+    )
+    .all(...(o.only === undefined ? [] : [o.only]), o.limit) as (Omit<Pick, "stale" | "feedId"> & { feedId: string | null; stale: number })[];
+  return rows.map((r) => ({ ...r, feedId: r.feedId ?? "", stale: r.stale === 1 }));
+}
+
+function waitingCount(db: Database, scope: Scope): number {
+  const sql = `SELECT COUNT(*) AS n FROM postings p LEFT JOIN matches m ON m.posting = p.id AND m.person = ${PERSON}
+    WHERE p.closed_at IS NULL AND ${scopeSql(scope, "p.scope_class")} AND p.prescore >= ${KIND_MIN} AND ${NOT_YET}`;
+  return (db.query(sql).get() as { n: number }).n;
+}
+
+/** Matches with a strong verdict that are neither moved nor sent away: what NEEDS YOU counts. */
+export function strongWaiting(db: Database): number {
+  return (db.query("SELECT COUNT(*) AS n FROM matches m JOIN postings p ON p.id = m.posting WHERE m.verdict = 'strong' AND m.state = 'new' AND p.closed_at IS NULL").get() as { n: number }).n;
+}
+
+/** Put the match on the board at "saved" and take it off the list. A posting already on the board is not added twice. */
+export function toPipeline(db: Database, posting: number, now: Date): void {
+  db.transaction(() => {
+    if (!db.query("SELECT 1 FROM matches WHERE person = ? AND posting = ?").get(PERSON, posting)) throw new Refused("no such match", 404);
+    try {
+      create(db, { posting, stage: "saved" }, now);
+    } catch (e) {
+      if (!(e instanceof Refused && e.status === 409)) throw e;
+    }
+    db.query("UPDATE matches SET state = 'moved' WHERE person = ? AND posting = ?").run(PERSON, posting);
+  })();
+}
+
+/** "Not for me" hides a match; `undo` brings it back. */
+export function dismiss(db: Database, posting: number, undo: boolean): void {
+  const r = db.query("UPDATE matches SET state = ? WHERE person = ? AND posting = ? AND state <> 'moved'").run(undo ? "new" : "dismissed", PERSON, posting);
+  if (!r.changes && !db.query("SELECT 1 FROM matches WHERE person = ? AND posting = ?").get(PERSON, posting)) throw new Refused("no such match", 404);
+}
+
+export const personScope = (db: Database): Scope => resolveHome(db).scope;

@@ -60,6 +60,22 @@ Data lives in one SQLite file, `$NEWMONDAY_DATA` (default `~/.newmonday/newmonda
 
 API: `GET`/`PUT /api/profile` (`{home, scope, radiusKm, profile}`, any of them), `GET /api/places?q=`, `POST /api/intake` (`{cv?, cvName?, wishes?}`; no `cv` reads the stored one), `GET /api/runs/:id`, `GET /api/runs/:id/events`, `POST /api/runs/:id/cancel`.
 
+## Matches
+
+`#matches` lists the postings golem has scored, best score first: company, title, place, scope class, age, score and a verdict (strong from 70, maybe from 40, else skip). A match opens to the reasons it fits, what is missing, the posting's text (plain text, never HTML) and a link to the original. **To pipeline** makes the card at "saved"; **Not for me** hides it (the "dismissed" filter shows it and brings it back). The header counter NEEDS YOU counts strong matches that are neither moved nor dismissed. Filters: scope (near me, my country, Europe, anywhere) and verdict.
+
+- **What gets scored.** Open postings in the person's scope whose title pre-score is 60 or more, best first, with no score against the current profile and not on the board or dismissed. **Score the best 10** takes at most 10 (1 to 30, set on the screen). There is no automatic scoring; the nightly run is a later step.
+- **How.** Each posting is one run of `score_one` through `GolemRuns`, two at a time, with the confirmed profile (every text passes `stripContacts`; the CV and the home are never sent) and the posting. Each run is a row of `runs`; the result is a row of `matches` (score, verdict, reasons, gaps, the profile's version, when, whether text was there). A failed run says why and does not stop the batch; if golem does not take a run at all, the rest of the batch is not tried. **Stop** cancels the runs under way and the ones waiting; the scores already in stay.
+- **Stale.** Saving a changed profile makes it a new version (`people.profile_version`). Scores made against an older one stay visible, marked "old score", and are candidates again; the screen can score one match again from its panel.
+- **Without golem.** The screen says golem is not available, keeps the candidates listed with their title match, and pressing the button answers `503` with the reason. Everything else works.
+- **The posting's text** is plain text of at most 8,000 characters, kept in `postings.text`. Feeds whose list call carries it store it at ingest (Lever, Ashby, Remotive, Remote OK, Arbeitnow, Himalayas). For the others a scoring batch asks the feed's own detail call, through the polite HTTP layer, once per posting (Greenhouse: the job's own call; SmartRecruiters: the posting's own call; Workable: the account's widget call with `details=true`, shared by a company's postings in one batch). A text that cannot be had means the posting is scored on title, company and place, and the match says so. HTML goes through a small strip (`server/feeds/text.ts`: scripts, styles and comments dropped, block tags to line breaks, other tags dropped, references decoded).
+
+API: `GET /api/matches?scope=&verdict=&show=dismissed` (matches, counts, the candidates, whether golem is there, the running batch), `GET /api/matches/:posting`, `POST /api/matches/score` (`{limit?, posting?}`), `GET /api/matches/score/events` (server-sent events, one batch snapshot per change), `POST /api/matches/score/stop`, `POST /api/matches/:posting/pipeline`, `/dismiss`, `/restore`.
+
+![Matches](docs/screenshots/matches.png)
+
+![An open match](docs/screenshots/match-open.png)
+
 ## Feeds
 
 `just ingest` reads the public job feeds once, no model and no golem. Flags: `just ingest --companies 40` (only that many followed companies, spread over the feeds), `--feeds greenhouse,remotive`, `--pages 3` (page cap for the feeds with pages). Then open `#sources`.

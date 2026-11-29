@@ -1,4 +1,5 @@
 import { countryCode, remoteScope } from "./places.ts";
+import { toPlainText } from "./text.ts";
 import { COMPANY_FEEDS, type Adapter, type FeedId, type FeedPosting, type Followed, type Http, type PlaceInput } from "./types.ts";
 
 // The raw answers are untrusted JSON: read them through these small helpers, never trust a shape.
@@ -20,8 +21,11 @@ export function day(v: unknown): string | null {
 
 const enc = encodeURIComponent;
 
-const post = (feed: FeedId, feedId: string, company: string, title: string, url: string, date: unknown, place: PlaceInput): FeedPosting | null =>
-  feedId && title.trim() && url ? { feed, feedId, company: company.trim(), title: title.trim(), url, postedAt: day(date), place } : null;
+const post = (feed: FeedId, feedId: string, company: string, title: string, url: string, date: unknown, place: PlaceInput, text = ""): FeedPosting | null => {
+  if (!feedId || !title.trim() || !url) return null;
+  const plain = toPlainText(text);
+  return { feed, feedId, company: company.trim(), title: title.trim(), url, postedAt: day(date), place, ...(plain ? { text: plain } : {}) };
+};
 
 const keep = (xs: (FeedPosting | null)[]): FeedPosting[] => xs.filter((x): x is FeedPosting => x !== null);
 
@@ -51,7 +55,16 @@ const greenhouse: Adapter = {
       ),
     };
   },
+  // The list carries no text. The detail call does, as HTML with its angle brackets escaped.
+  async detail(ref, http) {
+    const r = await http.getJson(`https://boards-api.greenhouse.io/v1/boards/${enc(ref.source)}/jobs/${enc(ref.feedId)}`);
+    if ("notModified" in r) return "";
+    return str(obj(r.json).content);
+  },
 };
+
+/** Text parts that are there, joined with blank lines. */
+const parts = (xs: unknown[]): string => xs.map(str).filter((x) => x.trim()).join("\n\n");
 
 const lever: Adapter = {
   feed: "lever",
@@ -70,11 +83,18 @@ const lever: Adapter = {
           const cat = obj(o.categories);
           const all = arr(cat.allLocations).map(str).filter(Boolean);
           const wt = str(o.workplaceType);
-          return post("lever", str(o.id), c.name, str(o.text), str(o.hostedUrl), o.createdAt, {
-            text: all.length ? all.join("; ") : str(cat.location),
-            remote: wt === "remote" ? true : wt === "" || wt === "unspecified" ? null : false,
-            ccHint: str(o.country).toUpperCase() || null,
-          });
+          // The list already carries the text: the opening, the lists (duties, requirements) and the closing.
+          const lists = arr(o.lists).map((l) => `${str(obj(l).text)}${str(obj(l).content)}`);
+          const text = parts([o.descriptionPlain ?? o.description, ...lists, o.additionalPlain ?? o.additional]);
+          return post(
+            "lever", str(o.id), c.name, str(o.text), str(o.hostedUrl), o.createdAt,
+            {
+              text: all.length ? all.join("; ") : str(cat.location),
+              remote: wt === "remote" ? true : wt === "" || wt === "unspecified" ? null : false,
+              ccHint: str(o.country).toUpperCase() || null,
+            },
+            text,
+          );
         }),
       ),
     };
@@ -97,11 +117,15 @@ const ashby: Adapter = {
           const second = arr(o.secondaryLocations).map((x) => str(obj(x).location));
           const country = str(obj(obj(o.address).postalAddress).addressCountry);
           const wt = str(o.workplaceType);
-          return post("ashby", str(o.id), c.name, str(o.title), str(o.jobUrl), o.publishedAt, {
-            text: [str(o.location), ...second].filter(Boolean).join("; "),
-            remote: wt === "Remote" ? true : wt === "Hybrid" || wt === "OnSite" ? false : o.isRemote === true ? true : null,
-            ccHint: countryCode(country),
-          });
+          return post(
+            "ashby", str(o.id), c.name, str(o.title), str(o.jobUrl), o.publishedAt,
+            {
+              text: [str(o.location), ...second].filter(Boolean).join("; "),
+              remote: wt === "Remote" ? true : wt === "Hybrid" || wt === "OnSite" ? false : o.isRemote === true ? true : null,
+              ccHint: countryCode(country),
+            },
+            str(o.descriptionPlain) || str(o.descriptionHtml),
+          );
         }),
       ),
     };
@@ -149,6 +173,13 @@ const smartrecruiters: Adapter = {
     } while (offset < total && n < pages);
     return { postings: out, truncated: offset < total };
   },
+  // The list carries no text. The posting's own call has the ad in sections, each with a title and HTML.
+  async detail(ref, http) {
+    const r = await http.getJson(`https://api.smartrecruiters.com/v1/companies/${enc(ref.source)}/postings/${enc(ref.feedId)}`);
+    if ("notModified" in r) return "";
+    const sections = obj(obj(obj(r.json).jobAd).sections);
+    return parts(["companyDescription", "jobDescription", "qualifications", "additionalInformation"].map((k) => str(obj(sections[k]).text)));
+  },
 };
 
 const workable: Adapter = {
@@ -180,6 +211,13 @@ const workable: Adapter = {
       ),
     };
   },
+  // The list carries no text. The same widget call with `details=true` adds each job's description.
+  async detail(ref, http) {
+    const r = await http.getJson(`https://apply.workable.com/api/v1/widget/accounts/${enc(ref.source)}?details=true`);
+    if ("notModified" in r) return "";
+    const job = arr(obj(r.json).jobs).map(obj).find((j) => str(j.shortcode) === ref.feedId);
+    return job ? str(job.description) : "";
+  },
 };
 
 const remotive: Adapter = {
@@ -193,10 +231,7 @@ const remotive: Adapter = {
       postings: keep(
         arr(obj(r.json).jobs).map((j) => {
           const o = obj(j);
-          return post("remotive", str(o.id), str(o.company_name), str(o.title), str(o.url), o.publication_date, {
-            text: str(o.candidate_required_location),
-            remote: true,
-          });
+          return post("remotive", str(o.id), str(o.company_name), str(o.title), str(o.url), o.publication_date, { text: str(o.candidate_required_location), remote: true }, str(o.description));
         }),
       ),
     };
@@ -216,10 +251,7 @@ const remoteok: Adapter = {
       postings: keep(
         r.json.slice(1).map((j) => {
           const o = obj(j);
-          return post("remoteok", str(o.id), str(o.company), str(o.position), str(o.url) || str(o.apply_url), o.date, {
-            text: str(o.location),
-            remote: true,
-          });
+          return post("remoteok", str(o.id), str(o.company), str(o.position), str(o.url) || str(o.apply_url), o.date, { text: str(o.location), remote: true }, str(o.description));
         }),
       ),
     };
@@ -245,12 +277,16 @@ const arbeitnow: Adapter = {
       for (const j of arr(d.data)) {
         const o = obj(j);
         const remote = o.remote === true;
-        const p = post("arbeitnow", str(o.slug), str(o.company_name), str(o.title), str(o.url), o.created_at, {
-          text: str(o.location),
-          remote,
-          // A German board: a posting that is not remote is in Germany unless its place says more.
-          ccHint: remote ? null : "DE",
-        });
+        const p = post(
+          "arbeitnow", str(o.slug), str(o.company_name), str(o.title), str(o.url), o.created_at,
+          {
+            text: str(o.location),
+            remote,
+            // A German board: a posting that is not remote is in Germany unless its place says more.
+            ccHint: remote ? null : "DE",
+          },
+          str(o.description),
+        );
         if (p) out.push(p);
       }
       next = str(obj(d.links).next) || null;
@@ -278,11 +314,15 @@ const himalayas: Adapter = {
         const o = obj(j);
         const lr = arr(o.locationRestrictions).map(str).filter(Boolean);
         const url = str(o.guid) || str(o.applicationLink);
-        const p = post("himalayas", url, str(o.companyName), str(o.title), url, o.pubDate, {
-          text: lr.join(", "),
-          remote: true,
-          scopeHint: lr.length ? [] : ["WORLD"],
-        });
+        const p = post(
+          "himalayas", url, str(o.companyName), str(o.title), url, o.pubDate,
+          {
+            text: lr.join(", "),
+            remote: true,
+            scopeHint: lr.length ? [] : ["WORLD"],
+          },
+          str(o.description) || str(o.excerpt),
+        );
         if (p) out.push(p);
       }
       cursor = str(d.nextCursor);

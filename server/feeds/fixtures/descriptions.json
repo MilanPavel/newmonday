@@ -1,0 +1,78 @@
+{
+  "_note": "Invented postings in the shape each feed answers with, for the tests of the posting text. No real company, person or place of work.",
+  "greenhouse-detail": {
+    "id": 5001,
+    "title": "Data Engineer",
+    "absolute_url": "https://boards.example.test/acme/jobs/5001",
+    "content": "&lt;p&gt;You will build the nightly pipeline &amp;amp; keep it quiet.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;SQL&lt;/li&gt;&lt;li&gt;Python&lt;/li&gt;&lt;/ul&gt;&lt;script&gt;alert(1)&lt;/script&gt;"
+  },
+  "smartrecruiters-detail": {
+    "id": "7000001",
+    "name": "Platform Engineer",
+    "jobAd": {
+      "sections": {
+        "companyDescription": { "title": "Company Description", "text": "<p>Harbor Labs makes small boats.</p>" },
+        "jobDescription": { "title": "Job Description", "text": "<p>Run the build platform.<br>Keep it fast.</p>" },
+        "qualifications": { "title": "Qualifications", "text": "<ul><li>Linux</li><li>Terraform</li></ul>" },
+        "additionalInformation": { "title": "Additional Information", "text": "" }
+      }
+    }
+  },
+  "workable-details": {
+    "name": "Acme",
+    "jobs": [
+      { "title": "Analytics Engineer", "shortcode": "AB12CD", "url": "https://apply.example.test/acme/j/AB12CD/", "published_on": "2026-11-20", "telecommuting": true, "description": "<p>Model the sales data with dbt.</p><p>Talk to the finance team.</p>" },
+      { "title": "Office Manager", "shortcode": "ZZ99ZZ", "url": "https://apply.example.test/acme/j/ZZ99ZZ/", "published_on": "2026-11-20", "description": "<p>Not this one.</p>" }
+    ]
+  },
+  "lever-list": [
+    {
+      "id": "lv-1",
+      "text": "Data Engineer",
+      "hostedUrl": "https://jobs.example.test/acme/lv-1",
+      "createdAt": 1796000000000,
+      "categories": { "location": "Brno, Czechia" },
+      "country": "CZ",
+      "workplaceType": "hybrid",
+      "descriptionPlain": "We move events from A to B.",
+      "lists": [{ "text": "You will", "content": "<li>Run Airflow</li><li>Write SQL</li>" }],
+      "additionalPlain": "Acme is an equal opportunity employer."
+    }
+  ],
+  "ashby-list": {
+    "jobs": [
+      {
+        "id": "as-1",
+        "title": "Backend Engineer",
+        "jobUrl": "https://jobs.example.test/acme/as-1",
+        "publishedAt": "2026-11-21T10:00:00.000+00:00",
+        "location": "Prague, Czechia",
+        "workplaceType": "Hybrid",
+        "isListed": true,
+        "descriptionPlain": "Build the billing API.",
+        "descriptionHtml": "<p>Build the billing API.</p>"
+      }
+    ]
+  },
+  "remotive-list": {
+    "jobs": [
+      { "id": 9001, "url": "https://remotive.example.test/j/9001", "title": "Data Platform Engineer", "company_name": "Harbor Labs", "publication_date": "2026-11-22T08:00:00", "candidate_required_location": "Europe", "description": "<div><h3>The job</h3><p>Own the platform &amp; its cost.</p><ul><li>Kafka</li></ul></div>" }
+    ]
+  },
+  "remoteok-list": [
+    { "legal": "invented notice" },
+    { "id": "ok-1", "url": "https://remoteok.example.test/l/ok-1", "position": "Senior Data Engineer", "company": "Acme", "date": "2026-11-22T08:00:00+00:00", "location": "", "description": "Work on pipelines.<br/>Fully remote." }
+  ],
+  "arbeitnow-list": {
+    "data": [
+      { "slug": "an-1", "company_name": "Harbor Labs", "title": "Data Engineer", "remote": true, "url": "https://arbeitnow.example.test/an-1", "location": "Berlin", "created_at": 1796000000, "description": "<p>Pipelines in Berlin &amp; remote.</p>" }
+    ],
+    "links": { "next": null }
+  },
+  "himalayas-list": {
+    "jobs": [
+      { "title": "Data Engineer", "companyName": "Acme", "pubDate": 1796000000, "locationRestrictions": ["Czechia"], "guid": "https://himalayas.example.test/j/hm-1", "applicationLink": "https://himalayas.example.test/apply/hm-1", "description": "<p>Pipelines, warehouse and tests.</p>", "excerpt": "Pipelines." }
+    ],
+    "nextCursor": ""
+  }
+}

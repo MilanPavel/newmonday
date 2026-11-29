@@ -158,6 +158,31 @@ ALTER TABLE runs ADD COLUMN error TEXT;
 ALTER TABLE runs ADD COLUMN result TEXT;
 `,
   },
+  {
+    id: 5,
+    sql: `
+ALTER TABLE postings ADD COLUMN text TEXT NOT NULL DEFAULT '';
+ALTER TABLE postings ADD COLUMN text_from TEXT NOT NULL DEFAULT '';
+ALTER TABLE people ADD COLUMN profile_version INTEGER NOT NULL DEFAULT 0;
+DROP TABLE matches;
+CREATE TABLE matches (
+  id INTEGER PRIMARY KEY,
+  person INTEGER NOT NULL REFERENCES people(id),
+  posting INTEGER NOT NULL REFERENCES postings(id),
+  score INTEGER NOT NULL,
+  verdict TEXT NOT NULL,
+  reasons TEXT NOT NULL DEFAULT '[]',
+  gaps TEXT NOT NULL DEFAULT '[]',
+  profile_version INTEGER NOT NULL,
+  had_text INTEGER NOT NULL DEFAULT 0,
+  run TEXT,
+  scored_at TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'new',
+  UNIQUE (person, posting)
+);
+CREATE INDEX matches_list ON matches(person, state, score);
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */
