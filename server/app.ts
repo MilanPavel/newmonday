@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
+import { board, create, dueCount, edit, move, Refused, remove } from "./applications.ts";
 import { follow } from "./feeds/ingest.ts";
 import { resolveHome, scopeSql } from "./feeds/home.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
@@ -23,7 +24,8 @@ export type Stats = {
 
 const one = (db: Database, sql: string): number => (db.query(sql).get() as { n: number }).n;
 
-export function stats(db: Database): Stats {
+/** NEEDS YOU: the matches waiting for review, and the pipeline cards whose next date is today or past. */
+export function stats(db: Database, now: Date = new Date()): Stats {
   const scope = resolveHome(db).scope;
   const open = "closed_at IS NULL";
   return {
@@ -31,7 +33,7 @@ export function stats(db: Database): Stats {
     inArea: one(db, `SELECT COUNT(*) AS n FROM postings WHERE ${open} AND ${scopeSql(scope)}`),
     yourKind: one(db, `SELECT COUNT(*) AS n FROM postings WHERE ${open} AND ${scopeSql(scope)} AND prescore >= ${KIND_MIN}`),
     matches: one(db, "SELECT COUNT(*) AS n FROM matches"),
-    needsYou: one(db, "SELECT COUNT(*) AS n FROM matches WHERE state = 'review'"),
+    needsYou: one(db, "SELECT COUNT(*) AS n FROM matches WHERE state = 'review'") + dueCount(db, now),
     applications: one(db, "SELECT COUNT(*) AS n FROM applications"),
     feeds: one(db, `SELECT COUNT(DISTINCT feed) AS n FROM postings WHERE ${open}`),
     snapshot: (db.query(`SELECT MAX(last_seen) AS t FROM postings WHERE ${open}`).get() as { t: string | null }).t,
@@ -44,6 +46,8 @@ const json = (body: unknown, status = 200): Response => Response.json(body, { st
 export type AppDeps = {
   /** What "follow a company" uses to ask the feeds. Tests pass fixtures; the server passes the polite one. */
   http?: Http;
+  /** The clock; tests pass a fixed one. */
+  now?: () => Date;
 };
 
 /** The request handler: the JSON API under /api, else the built page. */
@@ -56,9 +60,46 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (re
     if (!existsSync(full) || !statSync(full).isFile()) return null;
     return new Response(Bun.file(full));
   };
+  const now = () => (deps.now ?? (() => new Date()))();
+  const applications = async (req: Request, path: string): Promise<Response | null> => {
+    const m = /^\/api\/applications(?:\/(\d+)(\/move)?)?$/.exec(path);
+    if (!m) return null;
+    const id = m[1] === undefined ? null : Number(m[1]);
+    const body = async (): Promise<Record<string, unknown>> => {
+      const b: unknown = await req.json().catch(() => null);
+      if (typeof b !== "object" || b === null || Array.isArray(b)) throw new Refused("a JSON object is needed");
+      return b as Record<string, unknown>;
+    };
+    try {
+      if (id === null && req.method === "GET") return json(board(db, now()));
+      if (id === null && req.method === "POST") {
+        create(db, await body(), now());
+        return json(board(db, now()), 201);
+      }
+      if (id !== null && m[2] && req.method === "POST") {
+        const b = await body();
+        move(db, id, b["stage"], b["index"], now());
+        return json(board(db, now()));
+      }
+      if (id !== null && !m[2] && req.method === "PATCH") {
+        edit(db, id, await body(), now());
+        return json(board(db, now()));
+      }
+      if (id !== null && !m[2] && req.method === "DELETE") {
+        remove(db, id);
+        return json(board(db, now()));
+      }
+      return json({ error: "method not allowed" }, 405);
+    } catch (err) {
+      if (err instanceof Refused) return json({ error: err.message }, err.status);
+      throw err;
+    }
+  };
   const api = async (req: Request, url: URL): Promise<Response> => {
     const path = url.pathname;
     const q = url.searchParams;
+    const mine = await applications(req, path);
+    if (mine) return mine;
     if (path === "/api/companies" && req.method === "POST") {
       const body = (await req.json().catch(() => null)) as { name?: unknown } | null;
       const name = typeof body?.name === "string" ? body.name.trim() : "";
@@ -72,7 +113,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (re
       const me = db.query("SELECT id, name, home_place AS homePlace, scope FROM people ORDER BY id LIMIT 1").get();
       return json({ me: me ?? null });
     }
-    if (path === "/api/stats") return json(stats(db));
+    if (path === "/api/stats") return json(stats(db, now()));
     if (path === "/api/sources") return json(sources(db, q.get("scope")));
     if (path === "/api/companies") return json({ companies: companies(db) });
     if (path === "/api/postings") {

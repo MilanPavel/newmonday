@@ -19,8 +19,8 @@ export const ROUTES = [
     key: "pipeline",
     label: "pipeline",
     cmd: "pipeline --board",
-    title: "Nothing in the pipeline.",
-    lede: "Applications you prepared and sent, from draft to offer, so you can see where each one stands.",
+    title: "Everything in motion.",
+    lede: "Applications you prepared and sent, from saved to offer, so you can see where each one stands.",
     hint: "Nothing is sent without you.",
   },
   {

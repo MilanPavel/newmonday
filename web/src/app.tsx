@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchStats, NO_STATS, type Stats } from "./api.ts";
 import { GolemBadge } from "./golem-badge.tsx";
+import { PipelineScreen } from "./pipeline.tsx";
 import { ROUTES, routeOf, type RouteKey } from "./routes.ts";
 import { SourcesScreen } from "./sources.tsx";
 
@@ -14,8 +15,10 @@ function useRoute(): RouteKey {
   return route;
 }
 
-function useStats(): { stats: Stats; live: boolean } {
+function useStats(): { stats: Stats; live: boolean; refresh: () => void } {
   const [state, setState] = useState<{ stats: Stats; live: boolean }>({ stats: NO_STATS, live: false });
+  const [tick, setTick] = useState(0);
+  const refresh = useCallback(() => setTick((n) => n + 1), []);
   useEffect(() => {
     let alive = true;
     fetchStats().then(
@@ -25,8 +28,8 @@ function useStats(): { stats: Stats; live: boolean } {
     return () => {
       alive = false;
     };
-  }, []);
-  return state;
+  }, [tick]);
+  return { ...state, refresh };
 }
 
 const reduced = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -78,7 +81,7 @@ function Stat({ label, value, acc = false }: { label: string; value: string; acc
 
 export function App() {
   const route = useRoute();
-  const { stats, live } = useStats();
+  const { stats, live, refresh } = useStats();
   const clock = useClock();
   const current = ROUTES.find((r) => r.key === route) ?? ROUTES[0];
   const typed = useTyped(current.cmd);
@@ -156,12 +159,12 @@ export function App() {
           <div className="crumbline">
             newmonday / <b>{current.label}</b>
           </div>
-          {route === "sources" ? (
+          {route === "sources" || route === "pipeline" ? (
             <>
               <h1 className="big" id="view-title">
                 {current.title}
               </h1>
-              <SourcesScreen />
+              {route === "sources" ? <SourcesScreen /> : <PipelineScreen onChange={refresh} />}
             </>
           ) : (
             <div className="card">
