@@ -94,7 +94,7 @@ async function connect(): Promise<GolemRuns> {
   daemon = new FakeDaemon();
   await daemon.listen();
   daemon.answers["workflow.list"] = () => ({
-    workflows: [entry("intake"), entry("prepare_application"), entry("score_one", { state: "broken", error: "SyntaxError" })],
+    workflows: [entry("intake"), entry("prepare_application"), entry("rehearse_turn"), entry("score_one", { state: "broken", error: "SyntaxError" })],
   });
   const { runs, close } = connectRuns({ socketPath: daemon.path, folder: FOLDER });
   closeRuns = close;
@@ -266,10 +266,57 @@ async function socketHarness(): Promise<Harness> {
 
 runContract("socket", socketHarness);
 
-test("chat is not supported on the socket: it says so and sends the daemon nothing", async () => {
+const TURN = [
+  { role: "system" as const, content: "Posting: Data Engineer at Acme" },
+  { role: "user" as const, content: "I am ready. Ask me the first question." },
+];
+const said = async (it: AsyncIterable<string>): Promise<string[]> => {
+  const got: string[] = [];
+  for await (const piece of it) got.push(piece);
+  return got;
+};
+
+test("chat over the socket runs the workflow rehearse_turn and yields the whole answer as one piece", async () => {
   const runs = await connect();
-  expect(runs.canChat).toBe(false);
-  const call = runs.chat("interviewer", [{ role: "user", content: "hello" }], { user: "u1" })[Symbol.asyncIterator]().next();
-  await expect(call).rejects.toMatchObject({ kind: "unsupported", message: expect.stringContaining("GOLEM_URL") });
-  expect(daemon.calls).toEqual([]);
+  daemon.answers["workflow.start"] = () => ({ workflow_run_id: "wr_1" });
+  daemon.answers["workflow.status"] = () => ({ run: info("done", { result: { message: "Tell me about a pipeline." } }), steps: [], reviews: [] });
+  expect(await said(runs.chat("interviewer", TURN, { user: "person-1" }))).toEqual(["Tell me about a pipeline."]);
+  expect(called("workflow.start")[0]?.params).toEqual({
+    id: `${FOLDER}/workflows/rehearse_turn.py::rehearse_turn`,
+    inputs: { briefing: "Posting: Data Engineer at Acme", messages: [{ role: "user", content: "I am ready. Ask me the first question." }] },
+  });
+});
+
+test("a failed turn rejects with golem's reason, and another agent is refused before the daemon hears of it", async () => {
+  const runs = await connect();
+  daemon.answers["workflow.start"] = () => ({ workflow_run_id: "wr_1" });
+  daemon.answers["workflow.status"] = () => ({ run: info("failed", { error: "the model fell over" }), steps: [], reviews: [] });
+  await expect(said(runs.chat("interviewer", TURN, { user: "p" }))).rejects.toMatchObject({ message: "the model fell over" });
+  await expect(said(runs.chat("coach", TURN, { user: "p" }))).rejects.toMatchObject({ kind: "unsupported" });
+  expect(called("workflow.start")).toHaveLength(1);
+});
+
+test("aborting the signal cancels the run and ends the stream quietly", async () => {
+  const runs = await connect();
+  daemon.answers["workflow.start"] = () => ({ workflow_run_id: "wr_1" });
+  daemon.answers["workflow.status"] = () => ({ run: info("running"), steps: [], reviews: [] });
+  daemon.answers["workflow.cancel"] = () => ({ cancelled: true });
+  const ctl = new AbortController();
+  const turn = said(runs.chat("interviewer", TURN, { user: "p" }, ctl.signal));
+  while (called("workflow.status").length === 0) await new Promise((r) => setTimeout(r, 5));
+  ctl.abort();
+  expect(await turn).toEqual([]);
+  expect(called("workflow.cancel")[0]?.params).toMatchObject({ workflow_run_id: "wr_1" });
+});
+
+test("check says to trust the folder when golem does not list rehearse_turn, and passes when it does", async () => {
+  const runs = await connect();
+  await expect(runs.check!()).resolves.toBeUndefined();
+  daemon.answers["workflow.list"] = () => ({ workflows: [entry("intake")] });
+  const fresh = connectRuns({ socketPath: daemon.path, folder: FOLDER });
+  try {
+    await expect(fresh.runs.check!()).rejects.toThrow(/trust the folder/);
+  } finally {
+    fresh.close();
+  }
 });

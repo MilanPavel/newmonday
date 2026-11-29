@@ -8,7 +8,7 @@ export type RunState = "submitted" | "working" | "input-required" | "completed" 
 
 export const ENDED: readonly RunState[] = ["completed", "failed", "canceled"];
 
-export type WorkflowName = "intake" | "score_one" | "nightly_scout" | "prepare_application";
+export type WorkflowName = "intake" | "score_one" | "nightly_scout" | "prepare_application" | "rehearse_turn";
 
 export type Review = {
   /** What `answer` calls the interrupt. */
@@ -36,17 +36,21 @@ export type ChatMessage = { role: "system" | "user" | "assistant"; content: stri
 
 export interface GolemRuns {
   /**
-   * Whether `chat` works over this client. Over golem's socket it does not: the daemon has no call
-   * that runs one turn of a named agent without a session, so only `golem serve` can chat.
-   */
-  readonly canChat: boolean;
-  /**
-   * One turn of a chat with an agent, as the pieces of its answer in order. The call is stateless:
-   * `messages` is everything the agent should see, and the last one must be the person's. `system`
-   * is extra context for the agent, never a replacement for its own instructions. Aborting `signal`
-   * ends the stream quietly (the turn is canceled at golem). Rejects with a `GolemError`.
+   * One turn of a chat with an agent. The call is stateless: `messages` is everything the agent
+   * should see, and the last one must be the person's. `system` is extra context for the agent,
+   * never a replacement for its own instructions. Aborting `signal` ends it quietly (the turn is
+   * canceled at golem). Rejects with a `GolemError`.
+   *
+   * Over HTTP the answer comes as the pieces of its text, in order (chat completions). Over the
+   * socket, which has no chat call, a turn is one run of the workflow `rehearse_turn`, so the
+   * whole answer comes as one piece when the run ends, and only the `interviewer` agent is known.
    */
   chat(agent: string, messages: ChatMessage[], who: { user: string }, signal?: AbortSignal): AsyncIterable<string>;
+  /**
+   * Optional: fail now, with a plain reason, when golem cannot be used (not reachable, or the
+   * app's folder is not trusted). The socket has it; HTTP learns from its first call.
+   */
+  check?(): Promise<void>;
   /** Start a workflow. Resolves with the run id once golem has accepted it. */
   start(name: WorkflowName, input: Record<string, unknown>, who: { user: string }): Promise<string>;
   status(id: string): Promise<RunStatus>;

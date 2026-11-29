@@ -89,7 +89,7 @@ function Messages({ messages, live, busy }: { messages: RehearsalMsg[]; live: st
         {live !== null ? (
           <li className="msg them live">
             <span className="who">interviewer</span>
-            <span className="said">{live || "…"}</span>
+            <span className="said">{live || "golem is answering…"}</span>
           </li>
         ) : null}
         <li ref={end} aria-hidden="true" className="msgend" />
@@ -286,10 +286,9 @@ function Earlier({ rows, shown, onRead }: { rows: RehearsalRow[]; shown: number 
   );
 }
 
-function Chat({ s, home }: { s: ReturnType<typeof useRehearsals>; home: RehearsalHome }) {
+function Chat({ s }: { s: ReturnType<typeof useRehearsals> }) {
   const r = s.current;
   if (!r) return null;
-  const ready = home.golem.available && home.chat.supported;
   const done = r.status === "done";
   return (
     <div className="card chatcard" role="region" aria-label="The rehearsal">
@@ -311,7 +310,7 @@ function Chat({ s, home }: { s: ReturnType<typeof useRehearsals>; home: Rehearsa
           aria-label="Reply to the interviewer"
           onSubmit={(e) => {
             e.preventDefault();
-            if (s.busy === null && ready) s.send(s.draft);
+            if (s.busy === null) s.send(s.draft);
           }}
         >
           <label className="lbl">
@@ -325,7 +324,7 @@ function Chat({ s, home }: { s: ReturnType<typeof useRehearsals>; home: Rehearsa
               placeholder="Answer as you would in the room"
               onChange={(e) => s.setDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && s.busy === null && ready) {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && s.busy === null) {
                   e.preventDefault();
                   s.send(s.draft);
                 }
@@ -334,11 +333,11 @@ function Chat({ s, home }: { s: ReturnType<typeof useRehearsals>; home: Rehearsa
           </label>
           <div className="row">
             {r.messages.length === 0 && s.busy === null ? (
-              <button type="button" className="btn" disabled={!ready} onClick={s.opening}>
+              <button type="button" className="btn" onClick={s.opening}>
                 Ask for the first question
               </button>
             ) : null}
-            <button type="submit" className="btn" disabled={s.busy !== null || !ready || !s.draft.trim() || r.messages.length === 0}>
+            <button type="submit" className="btn" disabled={s.busy !== null || !s.draft.trim() || r.messages.length === 0}>
               Send
             </button>
             {s.busy !== null ? (
@@ -347,7 +346,7 @@ function Chat({ s, home }: { s: ReturnType<typeof useRehearsals>; home: Rehearsa
               </button>
             ) : null}
             <span className="grow" />
-            <button type="button" className="btn quiet" disabled={s.busy !== null || !ready} onClick={s.end}>
+            <button type="button" className="btn quiet" disabled={s.busy !== null} onClick={s.end}>
               End and sum up
             </button>
           </div>
@@ -398,11 +397,7 @@ export function PrepScreen({ posting, onChange }: { posting: number | null; onCh
       <div className="col">
         {!home.golem.available ? (
           <p className="hidnote" role="status">
-            golem is not available: {home.golem.reason ?? "no reason given"}. You can read earlier rehearsals, but not start one.
-          </p>
-        ) : !home.chat.supported ? (
-          <p className="hidnote" role="status">
-            {home.chat.reason ?? "golem cannot chat here."} You can read earlier rehearsals.
+            golem is not available: {home.golem.reason ?? "no reason given"}. Earlier rehearsals still open; starting one will say what is missing.
           </p>
         ) : null}
         {posting === null ? (
@@ -411,18 +406,17 @@ export function PrepScreen({ posting, onChange }: { posting: number | null; onCh
             <span className="cmt">// golem knows the posting, what it found about the company and your profile.</span>
           </div>
         ) : (
-          <CardRehearsal key={posting} posting={posting} home={home} onChange={refresh} />
+          <CardRehearsal key={posting} posting={posting} onChange={refresh} />
         )}
       </div>
     </div>
   );
 }
 
-function CardRehearsal({ posting, home, onChange }: { posting: number; home: RehearsalHome; onChange: () => void }) {
+function CardRehearsal({ posting, onChange }: { posting: number; onChange: () => void }) {
   const s = useRehearsals(posting, onChange);
   if (s.failed) return <p className="err" role="alert">{s.failed}</p>;
   if (!s.card || !s.rows) return <p className="faint">Loading the card…</p>;
-  const ready = home.golem.available && home.chat.supported;
   const open = s.rows.find((r) => r.status === "open");
   return (
     <>
@@ -433,7 +427,7 @@ function CardRehearsal({ posting, home, onChange }: { posting: number; home: Reh
         </p>
         {!open && s.current?.status !== "open" ? (
           <div className="row">
-            <button type="button" className="btn" disabled={!ready || s.busy !== null} onClick={() => void s.start()}>
+            <button type="button" className="btn" disabled={s.busy !== null} onClick={() => void s.start()}>
               Start a rehearsal
             </button>
             <span className="faint">golem asks one question at a time and says what was strong and what was thin.</span>
@@ -445,7 +439,7 @@ function CardRehearsal({ posting, home, onChange }: { posting: number; home: Reh
           </p>
         ) : null}
       </div>
-      <Chat s={s} home={home} />
+      <Chat s={s} />
       {s.current?.status === "done" ? <Summary rehearsal={s.current} /> : null}
       <Earlier rows={s.rows} shown={s.current?.id ?? null} onRead={s.read} />
     </>
