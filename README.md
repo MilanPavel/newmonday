@@ -46,6 +46,10 @@ just check            # typecheck, lint, test
 
 Data lives in one SQLite file, `$NEWMONDAY_DATA` (default `~/.newmonday/newmonday.db`). Numbered migrations run at start. `NEWMONDAY_PORT` changes the port.
 
+## Pipeline
+
+`#pipeline` is the board: saved, drafting, applied, interview, offer, closed. Drag a card, or press space on it, move it with the arrow keys and press space again. A card opens a side panel (note, next step and date, history, link). The header counter NEEDS YOU adds the cards whose next date is today or past to the matches waiting for review. API: `GET/POST /api/applications`, `POST /api/applications/:id/move`, `PATCH` and `DELETE /api/applications/:id`.
+
 ## Feeds
 
 `just ingest` reads the public job feeds once, no model and no golem. Flags: `just ingest --companies 40` (only that many followed companies, spread over the feeds), `--feeds greenhouse,remotive`, `--pages 3` (page cap for the feeds with pages). Then open `#sources`.

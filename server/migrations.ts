@@ -107,6 +107,44 @@ CREATE TABLE meta (
 );
 `,
   },
+  {
+    id: 3,
+    sql: `
+CREATE TABLE applications_new (
+  id INTEGER PRIMARY KEY,
+  person INTEGER NOT NULL REFERENCES people(id),
+  posting INTEGER NOT NULL REFERENCES postings(id),
+  stage TEXT NOT NULL DEFAULT 'saved',
+  position INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  next_step TEXT NOT NULL DEFAULT '',
+  next_date TEXT,
+  documents TEXT NOT NULL DEFAULT '{}',
+  stage_since TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (person, posting)
+);
+INSERT INTO applications_new (person, posting, stage, position, documents, stage_since, created_at, updated_at)
+SELECT person, posting, stage, ROW_NUMBER() OVER (PARTITION BY stage ORDER BY updated_at, posting) - 1, documents, updated_at, updated_at, updated_at
+FROM (
+  SELECT person, posting, documents, updated_at,
+    CASE WHEN stage = 'draft' THEN 'drafting' WHEN stage IN ('saved','drafting','applied','interview','offer','closed') THEN stage ELSE 'saved' END AS stage
+  FROM applications
+);
+DROP TABLE applications;
+ALTER TABLE applications_new RENAME TO applications;
+CREATE INDEX applications_board ON applications(person, stage, position);
+CREATE TABLE application_history (
+  id INTEGER PRIMARY KEY,
+  application INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+  from_stage TEXT,
+  to_stage TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE INDEX application_history_app ON application_history(application, id);
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

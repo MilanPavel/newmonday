@@ -77,3 +77,40 @@ export async function followCompany(name: string): Promise<FollowResult> {
   if (!res.ok) throw new Error(`follow: ${res.status}`);
   return (await res.json()) as FollowResult;
 }
+
+export type Stage = "saved" | "drafting" | "applied" | "interview" | "offer" | "closed";
+export const STAGES: readonly Stage[] = ["saved", "drafting", "applied", "interview", "offer", "closed"];
+
+export type Application = {
+  id: number;
+  posting: number;
+  title: string;
+  company: string;
+  place: string;
+  url: string | null;
+  stage: Stage;
+  position: number;
+  note: string;
+  nextStep: string;
+  nextDate: string | null;
+  stageSince: string;
+  days: number;
+  history: { from: Stage | null; to: Stage; at: string }[];
+};
+export type Board = { today: string; applications: Application[] };
+
+const isBoard = (v: unknown): boolean => isObj(v) && typeof v["today"] === "string" && Array.isArray(v["applications"]);
+
+async function send(method: string, url: string, body?: unknown): Promise<Board> {
+  const res = await fetch(url, { method, ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
+  const answer: unknown = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(isObj(answer) && typeof answer["error"] === "string" ? answer["error"] : `${url}: ${res.status}`);
+  if (!isBoard(answer)) throw new Error(`${url}: not the answer expected`);
+  return answer as Board;
+}
+
+export const fetchBoard = () => getJson<Board>("/api/applications", isBoard);
+export const addApplication = (card: { title: string; company: string; url?: string }) => send("POST", "/api/applications", card);
+export const moveApplication = (id: number, stage: Stage, index: number) => send("POST", `/api/applications/${id}/move`, { stage, index });
+export const editApplication = (id: number, edit: { note?: string; nextStep?: string; nextDate?: string | null }) => send("PATCH", `/api/applications/${id}`, edit);
+export const deleteApplication = (id: number) => send("DELETE", `/api/applications/${id}`);
