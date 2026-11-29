@@ -10,7 +10,8 @@ run:
     pnpm build
     bun server/main.ts
 
-# Run one workflow on the running golem daemon and print its output: just try intake cv.json
+# Run one workflow and print its output: just try intake cv.json. On the local golem daemon, or on a
+# served golem when GOLEM_URL and GOLEM_KEY (or GOLEM_KEY_FILE) are set.
 try workflow input:
     bun server/golem/try.ts {{workflow}} {{input}}
 

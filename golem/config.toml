@@ -1,0 +1,14 @@
+# The settings of a served golem (`GOLEM_APP=./golem golem serve`). A golem on a Mac, step 0, does not
+# read this file: it reads ~/.golem/config.toml (see README.md).
+# No secret here. The model's key comes from the environment of the golem process.
+
+# A hosted model for every workflow and agent that names none. Change it to the model you have a key for.
+default_model = "anthropic/claude-sonnet-4-5"
+
+[providers.anthropic]
+api_key_env = "ANTHROPIC_API_KEY"
+
+[serve]
+# A review waits as an interrupt on the run; newmonday's person answers it through POST /v1/runs/{id}/resume.
+# The default, "deny", would answer every review "reject" at once.
+ask = "app"
