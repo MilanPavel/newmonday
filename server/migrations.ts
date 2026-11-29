@@ -53,6 +53,60 @@ CREATE TABLE runs (
 );
 `,
   },
+  {
+    id: 2,
+    sql: `
+ALTER TABLE postings ADD COLUMN feed_id TEXT;
+ALTER TABLE postings ADD COLUMN source TEXT NOT NULL DEFAULT '';
+ALTER TABLE postings ADD COLUMN place_raw TEXT NOT NULL DEFAULT '';
+ALTER TABLE postings ADD COLUMN places TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE postings ADD COLUMN remote INTEGER;
+ALTER TABLE postings ADD COLUMN scope_hint TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE postings ADD COLUMN cc_hint TEXT;
+ALTER TABLE postings ADD COLUMN unread TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE postings ADD COLUMN prescore INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE postings ADD COLUMN dedup_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE postings ADD COLUMN last_run INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE postings ADD COLUMN closed_at TEXT;
+CREATE UNIQUE INDEX postings_feed_id ON postings(feed, feed_id) WHERE feed_id IS NOT NULL;
+CREATE INDEX postings_dedup ON postings(dedup_key);
+CREATE INDEX postings_scope ON postings(closed_at, scope_class, prescore);
+CREATE TABLE companies (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  feed TEXT NOT NULL,
+  slug TEXT NOT NULL,
+  last_ok TEXT,
+  last_error TEXT,
+  UNIQUE (feed, slug)
+);
+CREATE TABLE ingest_runs (
+  id INTEGER PRIMARY KEY,
+  started_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE TABLE feed_runs (
+  run INTEGER NOT NULL REFERENCES ingest_runs(id),
+  feed TEXT NOT NULL,
+  asked INTEGER NOT NULL DEFAULT 0,
+  answered INTEGER NOT NULL DEFAULT 0,
+  postings INTEGER NOT NULL DEFAULT 0,
+  added INTEGER NOT NULL DEFAULT 0,
+  duplicates INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  PRIMARY KEY (run, feed)
+);
+CREATE TABLE http_cache (
+  url TEXT PRIMARY KEY,
+  etag TEXT,
+  last_modified TEXT
+);
+CREATE TABLE meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

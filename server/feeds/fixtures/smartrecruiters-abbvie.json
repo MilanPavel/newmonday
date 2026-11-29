@@ -1,0 +1,149 @@
+{
+ "offset": 0,
+ "limit": 100,
+ "totalFound": 4,
+ "content": [
+  {
+   "id": "3743990017120306",
+   "name": "Customer Excellence Strategy Manager CZ/SK",
+   "uuid": "fbbb8927-c628-4a44-84cc-6beea55a4e3c",
+   "jobAdId": "1e7fc656-d065-4080-8e06-aed0d7c44a6d",
+   "defaultJobAd": true,
+   "refNumber": "R00153545",
+   "company": {
+    "identifier": "AbbVie",
+    "name": "AbbVie"
+   },
+   "releasedDate": "2026-11-29T09:36:33.685Z",
+   "location": {
+    "city": "Prague",
+    "region": "Prague",
+    "country": "cz",
+    "remote": false,
+    "hybrid": true,
+    "latitude": "50.0755381",
+    "longitude": "14.4378005",
+    "fullLocation": "Prague, Prague, Czechia"
+   },
+   "industry": {
+    "id": "pharmaceuticals",
+    "label": "Pharmaceuticals"
+   },
+   "department": {},
+   "function": {
+    "id": "sales",
+    "label": "Sales"
+   },
+   "typeOfEmployment": {
+    "id": "permanent",
+    "label": "Full-time"
+   },
+   "experienceLevel": {
+    "id": "associate",
+    "label": "Associate"
+   },
+   "visibility": "PUBLIC",
+   "ref": "https://api.smartrecruiters.com/v1/companies/AbbVie/postings/3743990017120306",
+   "language": {
+    "code": "en",
+    "label": "English",
+    "labelNative": "English (US)"
+   },
+   "unpublishOn": "2026-12-05T23:00:00.000Z"
+  },
+  {
+   "id": "3743990017021146",
+   "name": "Business Support Team Lead",
+   "uuid": "babae0f2-775a-4ed1-ba7b-0403b0493f71",
+   "jobAdId": "f2154da4-37c7-4187-9c4c-b119e41750bf",
+   "defaultJobAd": true,
+   "refNumber": "R00153008",
+   "company": {
+    "identifier": "AbbVie",
+    "name": "AbbVie"
+   },
+   "releasedDate": "2026-11-21T07:36:13.325Z",
+   "location": {
+    "city": "Prague",
+    "region": "Prague",
+    "country": "cz",
+    "remote": false,
+    "hybrid": true,
+    "latitude": "50.0755381",
+    "longitude": "14.4378005",
+    "fullLocation": "Prague, Prague, Czechia"
+   },
+   "industry": {
+    "id": "pharmaceuticals",
+    "label": "Pharmaceuticals"
+   },
+   "department": {},
+   "function": {
+    "id": "administrative",
+    "label": "Administrative"
+   },
+   "typeOfEmployment": {
+    "id": "permanent",
+    "label": "Full-time"
+   },
+   "experienceLevel": {
+    "id": "entry_level",
+    "label": "Entry Level"
+   },
+   "visibility": "PUBLIC",
+   "ref": "https://api.smartrecruiters.com/v1/companies/AbbVie/postings/3743990017021146",
+   "language": {
+    "code": "en",
+    "label": "English",
+    "labelNative": "English (US)"
+   }
+  },
+  {
+   "id": "3743990016611656",
+   "name": "Business Unit Manager Gastro CZSK",
+   "uuid": "f0dd2bf7-8158-4eae-a1b2-20d5343172da",
+   "jobAdId": "b82d3f02-8a10-4b3d-8865-240508c64b42",
+   "defaultJobAd": true,
+   "refNumber": "R00147590",
+   "company": {
+    "identifier": "AbbVie",
+    "name": "AbbVie"
+   },
+   "releasedDate": "2026-11-04T08:27:55.812Z",
+   "location": {
+    "city": "Prague",
+    "region": "Prague",
+    "country": "cz",
+    "remote": false,
+    "hybrid": true,
+    "latitude": "50.0755381",
+    "longitude": "14.4378005",
+    "fullLocation": "Prague, Prague, Czechia"
+   },
+   "industry": {
+    "id": "pharmaceuticals",
+    "label": "Pharmaceuticals"
+   },
+   "department": {},
+   "function": {
+    "id": "other",
+    "label": "Other"
+   },
+   "typeOfEmployment": {
+    "id": "permanent",
+    "label": "Full-time"
+   },
+   "experienceLevel": {
+    "id": "associate",
+    "label": "Associate"
+   },
+   "visibility": "PUBLIC",
+   "ref": "https://api.smartrecruiters.com/v1/companies/AbbVie/postings/3743990016611656",
+   "language": {
+    "code": "en",
+    "label": "English",
+    "labelNative": "English (US)"
+   }
+  }
+ ]
+}

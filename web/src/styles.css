@@ -501,3 +501,237 @@ h1.big {
     transition: none !important;
   }
 }
+
+/* sources */
+.view[data-route="sources"] h1.big {
+  font-size: 30px;
+}
+.view p.lede {
+  margin-bottom: 0;
+}
+.lede b,
+.muted b {
+  color: var(--ink);
+}
+.muted {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0 0 8px;
+}
+.scope {
+  display: inline-flex;
+  border: 1px solid var(--line2);
+  background: var(--paper);
+  margin: 14px 0 4px;
+}
+.scope button {
+  padding: 5px 13px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-left: 1px solid var(--line2);
+  cursor: pointer;
+}
+.scope button:first-child {
+  border-left: 0;
+}
+.scope button:hover {
+  color: var(--ink);
+}
+.scope button.on {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+.hidnote {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--line2);
+}
+.pgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 12px 0 14px;
+}
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.ptitle {
+  margin: 0 0 10px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.card.flush {
+  padding: 0;
+  margin-bottom: 14px;
+  overflow-x: auto;
+}
+.fbar {
+  margin: 6px 0;
+}
+.fbar i {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  background: var(--accent-soft);
+  border: 1px solid var(--line2);
+  box-shadow: inset 3px 0 0 var(--accent);
+  padding: 0 10px;
+  font-style: normal;
+  font-size: 12px;
+  white-space: nowrap;
+  min-width: max-content;
+}
+.fbar i b {
+  font-weight: 700;
+  color: var(--accent);
+}
+.fbar.last i {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+  box-shadow: none;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.row.head {
+  margin-bottom: 4px;
+}
+.grow {
+  flex: 1;
+  margin: 0;
+}
+.inp {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line2);
+  padding: 6px 10px;
+  background: var(--sunk);
+  color: var(--ink);
+  font: inherit;
+  outline: none;
+}
+.inp.narrow {
+  flex: none;
+  width: 260px;
+}
+.inp:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.btn {
+  padding: 6px 14px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--on-accent);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  cursor: pointer;
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.card > .btn {
+  margin-top: 10px;
+}
+.steps {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  font-size: 12px;
+}
+.steps li i {
+  font-style: normal;
+  font-weight: 700;
+  margin-right: 6px;
+}
+.steps li.ok i {
+  color: var(--green);
+}
+.steps .bad,
+.steps li.bad i,
+.err {
+  color: var(--rose);
+}
+.tags {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.tag {
+  border: 1px solid var(--line2);
+  background: var(--sunk);
+  padding: 1px 7px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.tbl th {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--faint);
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line2);
+  position: sticky;
+  top: 0;
+  background: var(--paper);
+}
+.tbl td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.tbl .n {
+  text-align: right;
+}
+.tbl tbody tr:hover td {
+  background: var(--accent-soft);
+}
+.tbl td.k {
+  color: var(--accent);
+  font-weight: 700;
+}
+.tbl .grp td {
+  color: var(--faint);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding-top: 12px;
+  border-bottom: 1px solid var(--line2);
+}
+.faint {
+  color: var(--faint);
+}
+.feedwrap {
+  max-height: 430px;
+  overflow: auto;
+  border: 1px solid var(--line);
+}
+@media (max-width: 900px) {
+  .pgrid {
+    grid-template-columns: 1fr;
+  }
+}

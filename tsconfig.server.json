@@ -8,6 +8,7 @@
     "skipLibCheck": true,
     "verbatimModuleSyntax": true,
     "noUncheckedIndexedAccess": true,
+    "resolveJsonModule": true,
     "noImplicitOverride": true,
     "allowImportingTsExtensions": true,
     "types": ["node", "bun"]

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
 import { ROUTES, routeOf } from "./routes.ts";
 
-const STATS = { read: 1234, inArea: 56, matches: 7, needsYou: 3, applications: 0, feeds: 4, snapshot: "2026-11-29" };
+const STATS = { read: 1234, inArea: 56, yourKind: 21, matches: 7, needsYou: 3, applications: 0, feeds: 4, snapshot: "2026-11-29T10:00:00Z", scope: "near" };
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(STATS)));
@@ -40,6 +40,8 @@ describe("the shell", () => {
     expect(screen.getByRole("img", { name: "run by golem" })).toBeTruthy();
     await waitFor(() => expect(screen.getByText("1,234", { selector: ".stat b" })).toBeTruthy());
     expect(screen.getByText("56", { selector: ".stat b" })).toBeTruthy();
+    // YOUR KIND is the count of postings with a title pre-score, not the matches table.
+    expect(screen.getByText("21", { selector: ".stat b" })).toBeTruthy();
   });
 
   test("follows the hash", async () => {

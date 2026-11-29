@@ -1,0 +1,83 @@
+import { HttpError, type Http } from "./types.ts";
+
+/** A generic agent string: it names no person and no product beyond the kind of job. */
+export const USER_AGENT = "job-feed-check/0.1";
+
+/** Where ETag and Last-Modified values live between runs. */
+export type ValidatorStore = {
+  get(url: string): { etag?: string | null; lastModified?: string | null } | undefined;
+  set(url: string, v: { etag?: string | null; lastModified?: string | null }): void;
+};
+
+export type HttpOptions = {
+  fetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  /** At most this many requests at once, across all feeds. */
+  concurrency?: number;
+  timeoutMs?: number;
+  /** How many times a 429 or 503 is tried again. */
+  retries?: number;
+  sleep?: (ms: number) => Promise<void>;
+  validators?: ValidatorStore;
+  userAgent?: string;
+};
+
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Polite fetching: one generic User-Agent, a request limit, a timeout, conditional requests, back off on 429. */
+export function createHttp(o: HttpOptions = {}): Http {
+  const doFetch = o.fetch ?? fetch;
+  const max = o.concurrency ?? 4;
+  const timeoutMs = o.timeoutMs ?? 30_000;
+  const retries = o.retries ?? 3;
+  const sleep = o.sleep ?? wait;
+  let active = 0;
+  const queue: (() => void)[] = [];
+
+  const acquire = async () => {
+    if (active >= max) await new Promise<void>((r) => queue.push(r));
+    active++;
+  };
+  const release = () => {
+    active--;
+    queue.shift()?.();
+  };
+
+  const once = async (url: string, headers: Record<string, string>): Promise<Response> => {
+    await acquire();
+    try {
+      return await doFetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+    } finally {
+      release();
+    }
+  };
+
+  return {
+    async getJson(url, opts) {
+      const headers: Record<string, string> = { "User-Agent": o.userAgent ?? USER_AGENT, Accept: "application/json" };
+      const known = opts?.conditional ? o.validators?.get(url) : undefined;
+      if (known?.etag) headers["If-None-Match"] = known.etag;
+      if (known?.lastModified) headers["If-Modified-Since"] = known.lastModified;
+      for (let attempt = 0; ; attempt++) {
+        const res = await once(url, headers);
+        if (res.status === 304) return { notModified: true };
+        if ((res.status === 429 || res.status === 503) && attempt < retries) {
+          // Honour Retry-After, else back off 2s, 4s, 8s; never wait more than a minute.
+          const after = Number(res.headers.get("retry-after"));
+          await res.body?.cancel();
+          await sleep(Math.min(60_000, Number.isFinite(after) && after > 0 ? after * 1000 : 2000 * 2 ** attempt));
+          continue;
+        }
+        if (!res.ok) {
+          await res.body?.cancel();
+          throw new HttpError(res.status, url);
+        }
+        if (opts?.conditional && o.validators) {
+          const etag = res.headers.get("etag");
+          const lastModified = res.headers.get("last-modified");
+          if (etag || lastModified) o.validators.set(url, { etag, lastModified });
+        }
+        return { json: await res.json() };
+      }
+    },
+  };
+}

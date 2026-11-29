@@ -1,0 +1,54 @@
+{
+ "jobs": [
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=7930343",
+   "internal_job_id": 3445959,
+   "location": {
+    "name": "US-SF, US-Seattle, US-West-Remote"
+   },
+   "id": 7930343,
+   "updated_at": "2026-11-23T18:38:04-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, Enterprise - Hunter",
+   "company_name": "Stripe",
+   "first_published": "2026-11-23T18:38:04-05:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8172510",
+   "education": "education_required",
+   "internal_job_id": 3537063,
+   "location": {
+    "name": "Seattle, San Francisco, New York City"
+   },
+   "id": 8172510,
+   "updated_at": "2026-11-19T12:12:24-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Abuse Investigator",
+   "company_name": "Stripe",
+   "first_published": "2026-09-09T10:50:29-04:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8138044",
+   "education": "education_required",
+   "internal_job_id": 3522152,
+   "location": {
+    "name": "San Francisco, CA"
+   },
+   "id": 8138044,
+   "updated_at": "2026-11-19T12:12:23-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, AI Sales",
+   "company_name": "Stripe",
+   "first_published": "2026-09-18T13:27:51-04:00",
+   "language": "en",
+   "application_deadline": null
+  }
+ ],
+ "meta": {
+  "total": 3
+ }
+}

@@ -1,0 +1,57 @@
+[
+ {
+  "categories": {
+   "commitment": "Permanent",
+   "department": "Operations and Business Support",
+   "location": "New York, NY",
+   "team": "Platform",
+   "allLocations": [
+    "New York, NY",
+    "San Francisco, CA"
+   ]
+  },
+  "createdAt": 1792767393133,
+  "id": "cf13d272-92ac-407d-89bf-7f20d20f7961",
+  "text": "Account Executive - Enterprise, Spotify Technology",
+  "country": "US",
+  "workplaceType": "remote",
+  "hostedUrl": "https://jobs.lever.co/spotify/cf13d272-92ac-407d-89bf-7f20d20f7961",
+  "applyUrl": "https://jobs.lever.co/spotify/cf13d272-92ac-407d-89bf-7f20d20f7961/apply"
+ },
+ {
+  "categories": {
+   "commitment": "Permanent",
+   "department": "Operations and Business Support",
+   "location": "New York, NY",
+   "team": "Platform",
+   "allLocations": [
+    "New York, NY"
+   ]
+  },
+  "createdAt": 1792767640768,
+  "id": "2a55d6c9-c564-443a-be3e-a3851db5a93b",
+  "text": "Account Executive - Commercial, Spotify Technology",
+  "country": "US",
+  "workplaceType": "hybrid",
+  "hostedUrl": "https://jobs.lever.co/spotify/2a55d6c9-c564-443a-be3e-a3851db5a93b",
+  "applyUrl": "https://jobs.lever.co/spotify/2a55d6c9-c564-443a-be3e-a3851db5a93b/apply"
+ },
+ {
+  "categories": {
+   "commitment": "Permanent",
+   "department": "Operations and Business Support",
+   "location": "London",
+   "team": "Platform",
+   "allLocations": [
+    "London"
+   ]
+  },
+  "createdAt": 1792792277203,
+  "id": "2d67c471-9015-41c0-a041-b982ec4a14fd",
+  "text": "Account Executive - Commercial, Spotify Technology",
+  "country": "GB",
+  "workplaceType": "hybrid",
+  "hostedUrl": "https://jobs.lever.co/spotify/2d67c471-9015-41c0-a041-b982ec4a14fd",
+  "applyUrl": "https://jobs.lever.co/spotify/2d67c471-9015-41c0-a041-b982ec4a14fd/apply"
+ }
+]

@@ -1,0 +1,38 @@
+{
+ "job-count": 3,
+ "jobs": [
+  {
+   "id": 2091212,
+   "url": "https://remotive.com/remote-jobs/customer-service/produktspezialist-in-german-speaking-2091212",
+   "title": "Produktspezialist:in (German-speaking)",
+   "company_name": "Creative Force ",
+   "category": "Customer Service",
+   "job_type": "full_time",
+   "publication_date": "2026-11-25T11:26:35",
+   "candidate_required_location": "Europe, EMEA, Germany, European timezones",
+   "salary": ""
+  },
+  {
+   "id": 2091179,
+   "url": "https://remotive.com/remote-jobs/software-development/wordpress-theme-plugin-developer-2091179",
+   "title": "WordPress Theme & Plugin Developer",
+   "company_name": "Steward Web Development",
+   "category": "Software Development",
+   "job_type": "contract",
+   "publication_date": "2026-11-24T10:31:32",
+   "candidate_required_location": "Americas, LATAM, Canada, USA timezones",
+   "salary": "$57K - $67K"
+  },
+  {
+   "id": 1680495,
+   "url": "https://remotive.com/remote-jobs/marketing/remote-office-assistant-1680495",
+   "title": "Remote Office Assistant",
+   "company_name": "Coalition Technologies ",
+   "category": "Marketing",
+   "job_type": "full_time",
+   "publication_date": "2026-11-11T20:17:48",
+   "candidate_required_location": "Worldwide",
+   "salary": "$35,3k- $52k"
+  }
+ ]
+}
