@@ -14,6 +14,10 @@ run:
 try workflow input:
     bun server/golem/try.ts {{workflow}} {{input}}
 
+# Read the feeds once into the database: just ingest, or just ingest --companies 40 --feeds greenhouse,remotive
+ingest *args:
+    bun server/ingest.ts {{args}}
+
 # TypeScript tests: vitest for the page, bun test for the server.
 test:
     pnpm test

@@ -12,7 +12,7 @@ const tables = (db: ReturnType<typeof openDb>) =>
 describe("migrations", () => {
   test("create the tables on an empty file and do nothing the second time", () => {
     const db = openDb(":memory:");
-    expect(tables(db)).toEqual(["applications", "matches", "people", "postings", "runs", "schema_migrations"]);
+    expect(tables(db)).toEqual(["applications", "companies", "feed_runs", "http_cache", "ingest_runs", "matches", "meta", "people", "postings", "runs", "schema_migrations"]);
     expect(migrate(db)).toEqual([]);
     expect((db.query("SELECT COUNT(*) AS n FROM schema_migrations").get() as { n: number }).n).toBe(MIGRATIONS.length);
   });
@@ -32,7 +32,7 @@ describe("migrations", () => {
 describe("api", () => {
   const app = createApp(openDb(":memory:"), "/nonexistent-web-dir");
   const get = async (path: string) => {
-    const res = app(new Request(`http://x${path}`));
+    const res = await app(new Request(`http://x${path}`));
     return { status: res.status, body: await res.json() };
   };
 
@@ -43,7 +43,7 @@ describe("api", () => {
   test("stats are zeros at first", async () => {
     const { status, body } = await get("/api/stats");
     expect(status).toBe(200);
-    expect(body).toEqual({ read: 0, inArea: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null });
+    expect(body).toEqual({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near" });
   });
 
   test("me is null before step 0", async () => {
@@ -52,7 +52,7 @@ describe("api", () => {
 
   test("an unknown api path is 404 and a post is refused", async () => {
     expect((await get("/api/nope")).status).toBe(404);
-    expect(app(new Request("http://x/api/stats", { method: "POST" })).status).toBe(405);
+    expect((await app(new Request("http://x/api/stats", { method: "POST" }))).status).toBe(405);
   });
 
   test("the page route says to build when there is no build", async () => {

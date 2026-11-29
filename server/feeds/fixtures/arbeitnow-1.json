@@ -1,0 +1,39 @@
+{
+ "data": [
+  {
+   "slug": "principal-engineer-product-security-berlin-62603",
+   "company_name": "commercetools",
+   "title": "Principal Engineer, Product Security (m/f/x)",
+   "remote": false,
+   "url": "https://www.arbeitnow.com/jobs/companies/commercetools/principal-engineer-product-security-berlin-62603",
+   "job_types": [],
+   "location": "Berlin",
+   "created_at": 1795924532
+  },
+  {
+   "slug": "remote-senior-data-scientist-476639",
+   "company_name": "Duck Duck Go",
+   "title": "Senior Data Scientist",
+   "remote": true,
+   "url": "https://www.arbeitnow.com/jobs/companies/duck-duck-go/remote-senior-data-scientist-476639",
+   "job_types": [
+    "Full Time"
+   ],
+   "location": "Remote",
+   "created_at": 1795945220
+  },
+  {
+   "slug": "analytics-future-leaders-graduate-program-dusseldorf-north-rhine-westphalia-24341",
+   "company_name": "Teampicnic",
+   "title": "Analytics - Future Leaders Graduate Program",
+   "remote": false,
+   "url": "https://www.arbeitnow.com/jobs/companies/teampicnic/analytics-future-leaders-graduate-program-dusseldorf-north-rhine-westphalia-24341",
+   "job_types": [],
+   "location": "Düsseldorf, North Rhine-Westphalia",
+   "created_at": 1795935317
+  }
+ ],
+ "links": {
+  "next": "https://www.arbeitnow.com/api/job-board-api?page=2"
+ }
+}

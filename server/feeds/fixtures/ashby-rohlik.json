@@ -1,0 +1,49 @@
+{
+ "jobs": [
+  {
+   "id": "80eb0f7f-cb3f-4c9a-93cd-88cab8c60c4c",
+   "title": "Kommissionierer / Mitarbeiter Lager & Logistik (m/w/d)",
+   "department": "Operations & Supply Chain",
+   "team": "Operations & Supply Chain",
+   "employmentType": "FullTime",
+   "location": "Bischofsheim bei Frankfurt, Germany",
+   "secondaryLocations": [],
+   "publishedAt": "2026-10-23T12:37:47.594+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "Germany, 85748",
+     "addressCountry": "Germany",
+     "addressLocality": "Bischofsheim"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/rohlik/80eb0f7f-cb3f-4c9a-93cd-88cab8c60c4c",
+   "applyUrl": "https://jobs.ashbyhq.com/rohlik/80eb0f7f-cb3f-4c9a-93cd-88cab8c60c4c/application"
+  },
+  {
+   "id": "b038700a-9ec5-4b17-bddf-eacccae92f1b",
+   "title": "Robot Learning Engineer",
+   "department": "IT",
+   "team": "IT",
+   "employmentType": "FullTime",
+   "location": "Berlin, Germany",
+   "secondaryLocations": [],
+   "publishedAt": "2026-09-23T07:21:11.122+00:00",
+   "isListed": true,
+   "isRemote": true,
+   "workplaceType": "Hybrid",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "Germany",
+     "addressCountry": "Germany",
+     "addressLocality": "Berlin"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/rohlik/b038700a-9ec5-4b17-bddf-eacccae92f1b",
+   "applyUrl": "https://jobs.ashbyhq.com/rohlik/b038700a-9ec5-4b17-bddf-eacccae92f1b/application"
+  }
+ ],
+ "apiVersion": "1"
+}

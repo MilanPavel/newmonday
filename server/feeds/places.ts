@@ -1,0 +1,250 @@
+import { readFileSync } from "node:fs";
+import type { PlaceInput } from "./types.ts";
+
+/** Place classes, nearest first. Each is relative to the person's home. */
+export const CLASSES = ["near", "rok", "cz", "eu", "run", "rno", "world", "unk"] as const;
+export type PlaceClass = (typeof CLASSES)[number];
+const RANK: Record<PlaceClass, number> = { near: 0, rok: 1, cz: 2, eu: 3, run: 4, rno: 5, world: 6, unk: 7 };
+
+/** The home a posting is measured from. */
+export type Home = { cc: string; lat: number; lon: number };
+
+/** One place a posting is in. cc is "EU" or "XX" for a region read without a country (Europe, North America). */
+export type Place = { city: string | null; cc: string; lat: number | null; lon: number | null };
+export type ReadPlaces = { places: Place[]; unread: string[] };
+
+export const NEAR_KM = 30;
+
+export const EUROPE = new Set(
+  "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE GB CH NO IS UA RS BA ME MK AL MD LI".split(" "),
+);
+
+const COUNTRY: Record<string, string> = {
+  "czech republic": "CZ", czechia: "CZ", germany: "DE", deutschland: "DE", "united states": "US", usa: "US", us: "US", "u.s.": "US",
+  "united states of america": "US", "united kingdom": "GB", uk: "GB", england: "GB", scotland: "GB", france: "FR", spain: "ES",
+  italy: "IT", poland: "PL", netherlands: "NL", "the netherlands": "NL", ireland: "IE", portugal: "PT", austria: "AT",
+  switzerland: "CH", sweden: "SE", norway: "NO", denmark: "DK", finland: "FI", belgium: "BE", romania: "RO", hungary: "HU",
+  slovakia: "SK", bulgaria: "BG", greece: "GR", croatia: "HR", serbia: "RS", ukraine: "UA", estonia: "EE", latvia: "LV",
+  lithuania: "LT", slovenia: "SI", luxembourg: "LU", canada: "CA", mexico: "MX", brazil: "BR", argentina: "AR", colombia: "CO",
+  chile: "CL", india: "IN", japan: "JP", china: "CN", singapore: "SG", australia: "AU", "new zealand": "NZ", israel: "IL",
+  turkey: "TR", "south korea": "KR", korea: "KR", "south africa": "ZA", "united arab emirates": "AE", uae: "AE",
+  philippines: "PH", indonesia: "ID", vietnam: "VN", thailand: "TH", malaysia: "MY", taiwan: "TW", "hong kong": "HK",
+  egypt: "EG", nigeria: "NG", kenya: "KE", pakistan: "PK", "saudi arabia": "SA", peru: "PE", "costa rica": "CR", cyprus: "CY",
+  malta: "MT", iceland: "IS", georgia: "GE", armenia: "AM", qatar: "QA",
+  schweiz: "CH", suisse: "CH", svizzera: "CH", "österreich": "AT", osterreich: "AT", "españa": "ES", italia: "IT", polska: "PL", nederland: "NL",
+  "belgië": "BE", belgique: "BE", sverige: "SE", norge: "NO", danmark: "DK", suomi: "FI", "česko": "CZ", "česká republika": "CZ", brasil: "BR",
+};
+
+/** Country name (as a feed writes it) to its two-letter code. */
+export const countryCode = (name: string | null | undefined): string | null => COUNTRY[(name ?? "").trim().toLowerCase()] ?? null;
+
+const STATES = new Set(
+  (
+    "alabama alaska arizona arkansas california colorado connecticut delaware florida hawaii idaho illinois indiana iowa kansas kentucky " +
+    "louisiana maine maryland massachusetts michigan minnesota mississippi missouri montana nebraska nevada ohio oklahoma oregon " +
+    "pennsylvania tennessee texas utah vermont virginia washington wisconsin wyoming"
+  ).split(" "),
+);
+for (const s of ["new york", "new jersey", "new mexico", "north carolina", "south carolina", "new hampshire", "rhode island", "west virginia", "north dakota", "south dakota"]) STATES.add(s);
+const ST2 = new Set("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split(" "));
+
+// ---- the gazetteer -------------------------------------------------------------------------------------------------
+
+type City = { name: string; cc: string; lat: number; lon: number; pop: number };
+export type Gazetteer = Map<string, City>;
+
+// Names that are also ordinary words or much bigger places elsewhere.
+/** Lower case without accents: "Zürich", "Zurich" and "zuerich"'s ASCII cousin meet in one key. */
+const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+// Places feeds write that GeoNames names differently.
+const ALIASES: Record<string, City> = {
+  "washington d.c": { name: "Washington, D.C.", cc: "US", lat: 38.895, lon: -77.036, pop: 700000 },
+  "washington dc": { name: "Washington, D.C.", cc: "US", lat: 38.895, lon: -77.036, pop: 700000 },
+  "washington d.c.": { name: "Washington, D.C.", cc: "US", lat: 38.895, lon: -77.036, pop: 700000 },
+};
+
+const NOT_CITIES = ["remote", "hybrid", "global", "york", "of", "mobile", "reading", "union", "university", "enterprise", "home", "central"];
+
+/** Parse the bundled file (`data/cities.tsv`: id, name, ascii name, country, lat, lon, population, other names). Larger places win a shared name. */
+export function parseGazetteer(tsv: string): Gazetteer {
+  const g: Gazetteer = new Map();
+  for (const line of tsv.split("\n")) {
+    if (!line) continue;
+    const f = line.split("\t");
+    const [, name = "", ascii = "", cc = "", lat = "0", lon = "0", pop = "0", alt = ""] = f;
+    const city: City = { name, cc, lat: Number(lat), lon: Number(lon), pop: Number(pop) };
+    for (const n of new Set([name, ascii, ...alt.split("|").filter(Boolean)].map(fold))) {
+      const old = g.get(n);
+      if (n && (!old || old.pop < city.pop)) g.set(n, city);
+    }
+  }
+  for (const bad of NOT_CITIES) g.delete(bad);
+  for (const [k, c] of Object.entries(ALIASES)) g.set(k, c);
+  return g;
+}
+
+let bundled: Gazetteer | undefined;
+/** GeoNames cities15000, cut down (CC BY 4.0, credited in the README). */
+export function gazetteer(): Gazetteer {
+  bundled ??= parseGazetteer(readFileSync(new URL("./data/cities.tsv", import.meta.url), "utf8"));
+  return bundled;
+}
+
+export function km(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const p = Math.PI / 180;
+  const x = Math.sin(((lat2 - lat1) * p) / 2) ** 2 + Math.cos(lat1 * p) * Math.cos(lat2 * p) * Math.sin(((lon2 - lon1) * p) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(x));
+}
+
+// ---- reading a place -----------------------------------------------------------------------------------------------
+
+// Wording that says the job can be done from home.
+export const REMOTE_WORDING = /remote|anywhere|work from home|distributed|wfh|home.?based|home.?office|worldwide|\b(us|uk) only\b/i;
+// How you work, not where: nothing to read in it.
+const MODE_WORDING = /^(hybrid|on-?site|in-?office|office|office based|flexible|multiple( locations?)?|various|n\/a|tbd|other)$/i;
+// A region and nothing else: Europe is a place class of its own, the others are elsewhere.
+const EUROPE_REGION = /^(europe|emea|eu|eea|european union|european economic area)$/i;
+const OTHER_REGION = /^(north america|namer|americas|latin america|latam|apac|asia|asia pacific|middle east|africa)$/i;
+
+function lookup(g: Gazetteer, name: string, cc?: string | null): City | undefined {
+  const l = fold(name)
+    .replace(/^(remote|hybrid|onsite|on-site|greater|metro)\s+/, "")
+    .replace(" area", "")
+    .replace(/\s+(office|hq|headquarters|only)$/, "")
+    .trim();
+  const c = g.get(l);
+  if (!c || l in COUNTRY) return undefined;
+  if (cc && c.cc !== cc) return undefined;
+  return c;
+}
+
+const asPlace = (c: City): Place => ({ city: c.name, cc: c.cc, lat: c.lat, lon: c.lon });
+
+/** Read the places in a free text: "Brno, Czechia; Prague, Czechia", "US-WA-Bellevue", "Europe". Parts it cannot read are returned as `unread`. */
+export function readText(text: string, g: Gazetteer = gazetteer()): ReadPlaces {
+  const places: Place[] = [];
+  const unread: string[] = [];
+  if (!text) return { places, unread };
+  const t = text.replace(/\(.*?\)/g, " ");
+  const parts = t.split(/[;|/•·\n]|\bor\b|\band\b| - | – |&/).map((x) => x.replace(/^[ .\-–]+|[ .\-–]+$/g, ""));
+  for (const part of parts) {
+    if (!part) continue;
+    // "US-WA-Bellevue": country, state, city
+    const code = part.match(/^([A-Z]{2})-(?:[A-Z0-9]{2,3}-)?([\p{L} .'’]+)$/u);
+    if (code) {
+      const c = lookup(g, code[2] ?? "", code[1]);
+      places.push(c ? asPlace(c) : { city: null, cc: code[1] ?? "", lat: null, lon: null });
+      continue;
+    }
+    if (EUROPE_REGION.test(part)) {
+      places.push({ city: null, cc: "EU", lat: null, lon: null });
+      continue;
+    }
+    if (OTHER_REGION.test(part)) {
+      places.push({ city: null, cc: "XX", lat: null, lon: null });
+      continue;
+    }
+    const toks = part.split(",").map((x) => x.trim().replace(/\s+(office|hq|only)$/i, "")).filter(Boolean);
+    if (!toks.length) continue;
+    let cc: string | null = null;
+    for (const tok of toks) {
+      const l = tok.toLowerCase();
+      if (l === "georgia") continue; // a US state or a country: decided below
+      if (COUNTRY[l]) cc = COUNTRY[l];
+      else if (STATES.has(l) || ST2.has(tok)) cc = "US";
+    }
+    if (!cc && toks.some((t) => t.toLowerCase() === "georgia")) {
+      // "Atlanta, Georgia" is the state; "Tbilisi, Georgia" is the country.
+      cc = toks.some((t) => lookup(g, t, "US")) ? "US" : "GE";
+    }
+    let found: City | undefined;
+    for (const tok of toks) {
+      const c = lookup(g, tok, cc);
+      if (c) {
+        found = c;
+        break;
+      }
+    }
+    if (found) places.push(asPlace(found));
+    else if (cc) places.push({ city: null, cc, lat: null, lon: null });
+    else if (!REMOTE_WORDING.test(part) && !MODE_WORDING.test(part) && part.length > 2) unread.push(part);
+  }
+  return { places, unread };
+}
+
+/** The feed's structured fields first (coordinates, or a city and country); only then the text. */
+export function readPlaces(input: PlaceInput, g: Gazetteer = gazetteer()): ReadPlaces {
+  const places: Place[] = [];
+  for (const s of input.structured ?? []) {
+    const cc = s.cc?.toUpperCase() ?? "";
+    if (s.lat !== undefined && s.lon !== undefined && Number.isFinite(s.lat) && Number.isFinite(s.lon) && cc) {
+      places.push({ city: s.city ?? null, cc, lat: s.lat, lon: s.lon });
+    } else if (s.city) {
+      const c = lookup(g, s.city, cc || null);
+      if (c) places.push(asPlace(c));
+      else if (cc) places.push({ city: null, cc, lat: null, lon: null });
+    } else if (cc) places.push({ city: null, cc, lat: null, lon: null });
+  }
+  if (places.length) return { places, unread: [] };
+  return readText(input.text, g);
+}
+
+/** Who may apply to a remote job, from its wording: a set of "WORLD", "EU", "XX" and country codes. */
+export function remoteScope(text: string, places: Place[] = []): string[] {
+  const t = text.toLowerCase();
+  const s = new Set<string>();
+  if (/worldwide|anywhere|global|international|world\b/.test(t)) s.add("WORLD");
+  if (/europe|emea|\beu\b|\beea\b|\bcet\b/.test(t)) s.add("EU");
+  for (const [n, c] of Object.entries(COUNTRY)) if (n.length > 3 && new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(t)) s.add(c);
+  for (const p of places) s.add(p.cc);
+  if (s.has("GE") && places.some((p) => p.cc === "US")) s.delete("GE");
+  if (/\b(us|usa|u\.s\.)\b/.test(t) || /north america|americas|\bamer\b/.test(t)) s.add("US");
+  if (/apac|latam|asia/.test(t)) s.add("XX");
+  if (/\buk\b/.test(t)) s.add("GB");
+  return [...s];
+}
+
+// ---- the class of a posting ----------------------------------------------------------------------------------------
+
+/** What is kept of a posting's place, enough to classify it again for another home. */
+export type StoredPlace = {
+  text: string;
+  places: Place[];
+  remote: boolean | null;
+  scopeHint: string[];
+  ccHint: string | null;
+};
+
+const spaced = (n: number) => n.toLocaleString("en").replace(/,/g, " ");
+const classOfCountry = (cc: string, home: Home): PlaceClass => (cc === home.cc ? "cz" : cc === "EU" || EUROPE.has(cc) ? "eu" : "world");
+
+/** The class of a posting relative to the home, and the label shown for it. */
+export function classify(sp: StoredPlace, home: Home): { cls: PlaceClass; label: string } {
+  let best: { cls: PlaceClass; label: string } = { cls: "unk", label: (sp.text || "?").slice(0, 40) };
+  const isRemote = sp.remote === true || (sp.remote === null && REMOTE_WORDING.test(sp.text));
+  if (sp.remote !== true) {
+    for (const p of sp.places) {
+      let r: { cls: PlaceClass; label: string };
+      if (p.lat === null || p.lon === null) {
+        r = { cls: classOfCountry(p.cc, home), label: p.cc === "EU" ? "Europe" : p.cc === "XX" ? "Elsewhere" : p.cc };
+      } else {
+        const d = Math.round(km(home.lat, home.lon, p.lat, p.lon));
+        r = d <= NEAR_KM ? { cls: "near", label: `${p.city ?? p.cc} · ${d} km` } : { cls: classOfCountry(p.cc, home), label: `${p.city ?? p.cc} · ${spaced(d)} km` };
+      }
+      if (RANK[r.cls] < RANK[best.cls]) best = r;
+    }
+    if (!sp.places.length && sp.ccHint && !isRemote) best = { cls: classOfCountry(sp.ccHint, home), label: sp.ccHint };
+  }
+  if (isRemote) {
+    const s = new Set([...sp.scopeHint, ...remoteScope(sp.text, sp.places)]);
+    if (sp.ccHint) s.add(sp.ccHint);
+    const open = s.has("WORLD") || s.has(home.cc) || (EUROPE.has(home.cc) && s.has("EU"));
+    let r: { cls: PlaceClass; label: string };
+    if (open) r = { cls: "rok", label: "Remote · " + (s.has("WORLD") ? "worldwide" : s.has(home.cc) ? home.cc : "Europe") };
+    else if (s.size) r = { cls: "rno", label: "Remote · " + [...s].filter((x) => x !== "XX").sort().join("/").slice(0, 14) + " only" };
+    else r = { cls: "run", label: "Remote · who can apply?" };
+    if (RANK[r.cls] < RANK[best.cls] || best.cls === "unk") best = r;
+  }
+  return best;
+}

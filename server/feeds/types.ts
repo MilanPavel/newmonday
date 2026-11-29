@@ -1,0 +1,78 @@
+/** The feeds newmonday reads. Company feeds are asked once per followed company, board feeds once per run. */
+export type FeedId =
+  | "greenhouse"
+  | "lever"
+  | "ashby"
+  | "smartrecruiters"
+  | "workable"
+  | "remotive"
+  | "remoteok"
+  | "arbeitnow"
+  | "himalayas";
+
+/** A place a feed states in structured fields (a city and country, or coordinates). */
+export type StructuredPlace = { city?: string; cc?: string; lat?: number; lon?: number };
+
+/** Everything a feed says about where a posting is, before we read it. */
+export type PlaceInput = {
+  /** The free text of the place, as the feed gives it. */
+  text: string;
+  /** true or false when the feed says; null when it does not (the wording is then read). */
+  remote: boolean | null;
+  /** Remote scope the feed states: "WORLD", "EU" or a country code. */
+  scopeHint?: string[];
+  /** Country code the feed states for the posting. */
+  ccHint?: string | null;
+  structured?: StructuredPlace[];
+  /** More wording that only helps to read who may apply to a remote job (the title of a Workable job). */
+  hintText?: string;
+};
+
+/** One posting as a feed gives it, in one shape for all feeds. */
+export type FeedPosting = {
+  feed: FeedId;
+  /** The feed's own id for the posting. */
+  feedId: string;
+  company: string;
+  title: string;
+  url: string;
+  /** YYYY-MM-DD or null. */
+  postedAt: string | null;
+  place: PlaceInput;
+};
+
+export type FetchResult = {
+  postings: FeedPosting[];
+  /** The feed said 304: nothing changed since the last run, so the postings we hold are still open. */
+  notModified?: boolean;
+  /** The adapter stopped at its page cap: postings missing from the answer may still be open. */
+  truncated?: boolean;
+};
+
+export type Followed = { name: string; slug: string };
+
+/** What an adapter may do with the network. */
+export type Http = {
+  getJson(url: string, opts?: { conditional?: boolean }): Promise<{ json: unknown } | { notModified: true }>;
+};
+
+export type Adapter = {
+  feed: FeedId;
+  /** Shown on the Sources screen. */
+  name: string;
+  group: "boards" | "remote";
+  /** (company or nothing) → postings: a company feed takes the company, a board feed takes nothing. */
+  fetch(company: Followed | undefined, http: Http, opts?: { maxPages?: number }): Promise<FetchResult>;
+};
+
+export const COMPANY_FEEDS: FeedId[] = ["greenhouse", "lever", "ashby", "smartrecruiters", "workable"];
+export const BOARD_FEEDS: FeedId[] = ["remotive", "remoteok", "arbeitnow", "himalayas"];
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly url: string,
+  ) {
+    super(`${status} from ${url}`);
+  }
+}

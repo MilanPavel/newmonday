@@ -1,0 +1,37 @@
+{
+ "totalCount": 120156,
+ "nextCursor": null,
+ "jobs": [
+  {
+   "title": "Program Supplier Quality Engineer - 50% travel",
+   "companyName": "RTX",
+   "companySlug": "rtx",
+   "companyLogo": "https://cdn-images.himalayas.app/x5w7ff5sveyxb57w8jli1v0tu1bx",
+   "employmentType": "Full Time",
+   "minSalary": 86800,
+   "maxSalary": 165200,
+   "salaryPeriod": "annual",
+   "seniority": [
+    "Senior"
+   ],
+   "currency": "USD",
+   "locationRestrictions": [
+    "United States"
+   ],
+   "categories": [
+    "Supplier-Quality-Engineer",
+    "Quality-Engineer",
+    "Program-Quality-Assurance-Engineer",
+    "Manufacturing-Quality-Engineer",
+    "Aerospace-Quality-Engineer"
+   ],
+   "parentCategories": [
+    "Developer"
+   ],
+   "pubDate": 1795949206,
+   "expiryDate": 1801133205,
+   "applicationLink": "https://himalayas.app/companies/rtx/jobs/program-supplier-quality-engineer-50-travel?utm_source=api",
+   "guid": "https://himalayas.app/companies/rtx/jobs/program-supplier-quality-engineer-50-travel"
+  }
+ ]
+}

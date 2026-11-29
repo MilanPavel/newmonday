@@ -1,0 +1,131 @@
+import type { Database } from "bun:sqlite";
+import { scopeHintOf } from "./adapters.ts";
+import seed from "./data/companies.json";
+import type { Person } from "./home.ts";
+import { classify, readPlaces, type Place, type StoredPlace } from "./places.ts";
+import { prescore } from "./prescore.ts";
+import type { FeedPosting, Followed } from "./types.ts";
+import type { ValidatorStore } from "./http.ts";
+
+/** Seed the followed companies with those that answered on 2026-11-29. Only into an empty table: the person's own list is never touched. */
+export function seedCompanies(db: Database): number {
+  const n = (db.query("SELECT COUNT(*) AS n FROM companies").get() as { n: number }).n;
+  if (n > 0) return 0;
+  const ins = db.query("INSERT OR IGNORE INTO companies (name, feed, slug) VALUES (?, ?, ?)");
+  db.transaction(() => {
+    for (const c of seed as { name: string; feed: string; slug: string }[]) ins.run(c.name, c.feed, c.slug);
+  })();
+  return seed.length;
+}
+
+/** ETag and Last-Modified values kept in the database, so a second run asks "anything new?" and often hears 304. */
+export function validatorStore(db: Database): ValidatorStore {
+  return {
+    get: (url) => {
+      const r = db.query("SELECT etag, last_modified AS lastModified FROM http_cache WHERE url = ?").get(url) as
+        | { etag: string | null; lastModified: string | null }
+        | null;
+      return r ?? undefined;
+    },
+    set: (url, v) => {
+      db.query("INSERT OR REPLACE INTO http_cache (url, etag, last_modified) VALUES (?, ?, ?)").run(url, v.etag ?? null, v.lastModified ?? null);
+    },
+  };
+}
+
+export const lastRunId = (db: Database): number => (db.query("SELECT COALESCE(MAX(id), 0) AS n FROM ingest_runs").get() as { n: number }).n;
+
+const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
+/** Company + title + place, lower-cased and stripped of punctuation: two feeds carrying one job give one key. */
+export const dedupKey = (company: string, title: string, place: string): string => `${norm(company)}|${norm(title)}|${norm(place)}`;
+
+const stored = (p: FeedPosting): { sp: StoredPlace; unread: string[] } => {
+  const read = readPlaces(p.place);
+  return {
+    sp: { text: p.place.text, places: read.places, remote: p.place.remote, scopeHint: scopeHintOf(p.place), ccHint: p.place.ccHint ?? null },
+    unread: read.unread,
+  };
+};
+
+export type UpsertResult = "added" | "seen" | "duplicate";
+
+/**
+ * Keep one posting. De-duplication: by (feed, feed id) first, then by company + title + place against the other feeds.
+ * A posting seen again gets its last_seen and run, and opens again if it had been closed.
+ */
+export function upsertPosting(db: Database, p: FeedPosting, source: string, run: number, now: string, person: Person): UpsertResult {
+  const { sp, unread } = stored(p);
+  const { cls, label } = classify(sp, person);
+  const key = dedupKey(p.company, p.title, p.place.text);
+  const refresh = { now, run };
+
+  const byId = db.query("SELECT id FROM postings WHERE feed = ? AND feed_id = ?").get(p.feed, p.feedId) as { id: number } | null;
+  if (byId) {
+    db.query(
+      `UPDATE postings SET title = ?, url = ?, posted_at = ?, place_raw = ?, places = ?, remote = ?, scope_hint = ?, cc_hint = ?, unread = ?,
+         place_label = ?, scope_class = ?, prescore = ?, dedup_key = ?, last_seen = ?, last_run = ?, closed_at = NULL WHERE id = ?`,
+    ).run(p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, prescore(p.title, person.roles), key, refresh.now, refresh.run, byId.id);
+    return "seen";
+  }
+  const twin = db.query("SELECT id FROM postings WHERE dedup_key = ? AND feed <> ? LIMIT 1").get(key, p.feed) as { id: number } | null;
+  if (twin) {
+    db.query("UPDATE postings SET last_seen = ?, last_run = ?, closed_at = NULL WHERE id = ?").run(refresh.now, refresh.run, twin.id);
+    return "duplicate";
+  }
+  db.query(
+    `INSERT INTO postings (feed, feed_id, source, company, title, url, posted_at, place_raw, places, remote, scope_hint, cc_hint, unread, place_label,
+       scope_class, prescore, dedup_key, raw, first_seen, last_seen, last_run)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?, ?)
+     ON CONFLICT (feed, url) DO UPDATE SET last_seen = excluded.last_seen, last_run = excluded.last_run, closed_at = NULL`,
+  ).run(p.feed, p.feedId, source, p.company, p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, prescore(p.title, person.roles), key, now, now, run);
+  return "added";
+}
+
+const flag = (b: boolean | null): number | null => (b === null ? null : b ? 1 : 0);
+
+/** A 304 says nothing changed: what we hold from that source is still open. */
+export function touchSource(db: Database, feed: string, source: string, run: number, now: string): void {
+  db.query("UPDATE postings SET last_seen = ?, last_run = ? WHERE feed = ? AND source = ? AND closed_at IS NULL").run(now, run, feed, source);
+}
+
+/** Close postings of a source not seen for 3 runs. Closed, never deleted. Source "" is the whole feed (a board). */
+export function closeStale(db: Database, feed: string, source: string | null, run: number, now: string): number {
+  const where = source === null ? "feed = ?" : "feed = ? AND source = ?";
+  const args = source === null ? [feed] : [feed, source];
+  return db.query(`UPDATE postings SET closed_at = ? WHERE ${where} AND closed_at IS NULL AND last_run <= ?`).run(now, ...args, run - 3).changes;
+}
+
+const signature = (p: Person) => `${p.cc}|${p.lat}|${p.lon}|${p.roles.join(",")}`;
+
+/** Classify every posting again (class, label, pre-score) for the person's home and roles. Cheap: nothing is fetched. */
+export function reclassifyAll(db: Database, person: Person): number {
+  type Row = { id: number; title: string; place_raw: string; places: string; remote: number | null; scope_hint: string; cc_hint: string | null };
+  const rows = db.query("SELECT id, title, place_raw, places, remote, scope_hint, cc_hint FROM postings").all() as Row[];
+  const upd = db.query("UPDATE postings SET place_label = ?, scope_class = ?, prescore = ? WHERE id = ?");
+  db.transaction(() => {
+    for (const r of rows) {
+      const sp: StoredPlace = {
+        text: r.place_raw,
+        places: JSON.parse(r.places) as Place[],
+        remote: r.remote === null ? null : r.remote === 1,
+        scopeHint: JSON.parse(r.scope_hint) as string[],
+        ccHint: r.cc_hint,
+      };
+      const { cls, label } = classify(sp, person);
+      upd.run(label, cls, prescore(r.title, person.roles), r.id);
+    }
+  })();
+  return rows.length;
+}
+
+/** If the home, the country or the wanted roles changed since the last classification, classify all again. */
+export function syncHome(db: Database, person: Person): boolean {
+  const sig = signature(person);
+  const old = db.query("SELECT value FROM meta WHERE key = 'home'").get() as { value: string } | null;
+  if (old?.value === sig) return false;
+  reclassifyAll(db, person);
+  db.query("INSERT OR REPLACE INTO meta (key, value) VALUES ('home', ?)").run(sig);
+  return true;
+}
+
+export type CompanyRow = Followed & { id: number; feed: string };

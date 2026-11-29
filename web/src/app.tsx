@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { fetchStats, NO_STATS, type Stats } from "./api.ts";
 import { GolemBadge } from "./golem-badge.tsx";
 import { ROUTES, routeOf, type RouteKey } from "./routes.ts";
+import { SourcesScreen } from "./sources.tsx";
 
 function useRoute(): RouteKey {
   const [route, setRoute] = useState(() => routeOf(window.location.hash));
@@ -47,6 +48,8 @@ function useTyped(text: string): string {
 }
 
 const fmt = (n: number) => n.toLocaleString("en");
+
+const SCOPE_WORDS: Record<string, string> = { near: "near me", country: "my country", europe: "Europe", anywhere: "anywhere" };
 
 /** Time to the next 02:00, the night shift. */
 function useClock(): string {
@@ -106,14 +109,14 @@ export function App() {
           <span className="sp" />
           <Stat label="read" value={fmt(stats.read)} />
           <Stat label="in area" value={fmt(stats.inArea)} />
-          <Stat label="your kind" value={fmt(stats.matches)} />
+          <Stat label="your kind" value={fmt(stats.yourKind)} />
           <Stat label="needs you" value={fmt(stats.needsYou)} />
           <Stat label="next sweep" value={clock} acc />
         </div>
         <div className="tick">
           <div>
             <span>
-              feed.read <b>waiting for the first sweep</b>
+              feed.read <b>{stats.read > 0 ? `${fmt(stats.read)} ads from ${fmt(stats.feeds)} feeds` : "waiting for the first sweep"}</b>
             </span>
           </div>
         </div>
@@ -143,7 +146,7 @@ export function App() {
           </div>
           <div>
             <span>scope</span>
-            <b>not set</b>
+            <b>{live ? SCOPE_WORDS[stats.scope] ?? stats.scope : "not set"}</b>
           </div>
         </div>
       </aside>
@@ -153,13 +156,22 @@ export function App() {
           <div className="crumbline">
             newmonday / <b>{current.label}</b>
           </div>
-          <div className="card">
-            <h1 className="big" id="view-title">
-              {current.title}
-            </h1>
-            <p className="lede">{current.lede}</p>
-            <span className="cmt">{current.hint}</span>
-          </div>
+          {route === "sources" ? (
+            <>
+              <h1 className="big" id="view-title">
+                {current.title}
+              </h1>
+              <SourcesScreen />
+            </>
+          ) : (
+            <div className="card">
+              <h1 className="big" id="view-title">
+                {current.title}
+              </h1>
+              <p className="lede">{current.lede}</p>
+              <span className="cmt">{current.hint}</span>
+            </div>
+          )}
         </section>
       </main>
 
@@ -171,7 +183,7 @@ export function App() {
         <GolemBadge />
         <div className="finfo">
           <span>
-            scope: [<b>not set</b>]
+            scope: [<b>{live ? stats.scope : "not set"}</b>]
           </span>
           <span>
             feeds: [<b>{fmt(stats.feeds)}</b>]
@@ -180,7 +192,7 @@ export function App() {
             read: [<b>{fmt(stats.read)}</b>]
           </span>
           <span>
-            snapshot: [<b>{stats.snapshot ?? "none"}</b>]
+            snapshot: [<b>{stats.snapshot ? stats.snapshot.slice(0, 10) : "none"}</b>]
           </span>
           <span>
             data: [<b>{live ? "this machine" : "waiting for the server"}</b>]
