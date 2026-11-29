@@ -63,7 +63,7 @@ type Batch = {
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** `getJson` that asks each address once per batch: ten postings of one company share one call. */
-function memo(http: Http | undefined): Http | undefined {
+export function memo(http: Http | undefined): Http | undefined {
   if (!http) return undefined;
   const seen = new Map<string, ReturnType<Http["getJson"]>>();
   return {
@@ -85,6 +85,8 @@ function memo(http: Http | undefined): Http | undefined {
  */
 export class Scorer {
   private batch: Batch | null = null;
+  /** Set by the app: a reason to refuse a new batch now (a night is running), or null. */
+  guard: (() => string | null) | null = null;
 
   constructor(
     private readonly db: Database,
@@ -112,6 +114,8 @@ export class Scorer {
     const only = b["posting"] === undefined ? undefined : Number(b["posting"]);
     if (only !== undefined && !Number.isInteger(only)) throw new Refused("posting must be a posting id");
     if (this.running()) throw new Refused("a batch is already running", 409);
+    const blocked = this.guard?.();
+    if (blocked) throw new Refused(blocked, 409);
     ensurePerson(this.db);
     const row = this.db.query("SELECT profile, confirmed_at AS confirmedAt, profile_version AS version FROM people WHERE id = ?").get(PERSON) as { profile: string; confirmedAt: string | null; version: number };
     if (!row.confirmedAt) throw new Refused("confirm your profile first: golem scores postings against it", 409);
@@ -202,19 +206,8 @@ export class Scorer {
     }
   }
 
-  /** The posting's text: held already, else from the feed's detail call. Never throws; no text means a score on the title alone. */
-  private async textOf(b: Batch, row: Pick): Promise<string> {
-    if (row.text) return row.text;
-    const adapter = ADAPTERS.find((a) => a.feed === row.feed);
-    if (!adapter?.detail || !b.http || !row.feedId) return "";
-    try {
-      const text = toPlainText(await adapter.detail({ feedId: row.feedId, source: row.source, url: row.url }, b.http));
-      this.db.query("UPDATE postings SET text = ?, text_from = ? WHERE id = ?").run(text, text ? "detail" : "none", row.id);
-      return text;
-    } catch {
-      this.db.query("UPDATE postings SET text_from = 'none' WHERE id = ?").run(row.id);
-      return "";
-    }
+  private textOf(b: Batch, row: Pick): Promise<string> {
+    return postingText(this.db, b.http, row);
   }
 
   private async one(b: Batch, row: Pick): Promise<void> {
@@ -278,16 +271,38 @@ export class Scorer {
   }
 
   private save(b: Batch, row: Pick, s: Score, hadText: boolean, run: string): void {
-    this.db
-      .query(
-        `INSERT INTO matches (person, posting, score, verdict, reasons, gaps, profile_version, had_text, run, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (person, posting) DO UPDATE SET score = excluded.score, verdict = excluded.verdict, reasons = excluded.reasons, gaps = excluded.gaps,
-           profile_version = excluded.profile_version, had_text = excluded.had_text, run = excluded.run, scored_at = excluded.scored_at`,
-      )
-      .run(PERSON, row.id, s.score, s.verdict, JSON.stringify(s.reasons), JSON.stringify(s.gaps), b.version, hadText ? 1 : 0, run, this.now().toISOString());
+    saveMatch(this.db, row.id, s, b.version, hadText, run, this.now());
   }
 
   private finish(id: string, status: string, error: string | null, result: Score | null): void {
-    this.db.query("UPDATE runs SET status = ?, error = ?, result = ?, finished_at = ? WHERE golem_run_id = ?").run(status, error, result ? JSON.stringify(result) : null, this.now().toISOString(), id);
+    finishRun(this.db, id, status, error, result, this.now());
   }
+}
+
+/** The posting's text: held already, else from the feed's detail call. Never throws; no text means a score on the title alone. */
+export async function postingText(db: Database, http: Http | undefined, row: Pick): Promise<string> {
+  if (row.text) return row.text;
+  const adapter = ADAPTERS.find((a) => a.feed === row.feed);
+  if (!adapter?.detail || !http || !row.feedId) return "";
+  try {
+    const text = toPlainText(await adapter.detail({ feedId: row.feedId, source: row.source, url: row.url }, http));
+    db.query("UPDATE postings SET text = ?, text_from = ? WHERE id = ?").run(text, text ? "detail" : "none", row.id);
+    return text;
+  } catch {
+    db.query("UPDATE postings SET text_from = 'none' WHERE id = ?").run(row.id);
+    return "";
+  }
+}
+
+/** Save one score as the person's match for the posting; a batch and a night save it the same way. */
+export function saveMatch(db: Database, posting: number, s: Score, version: number, hadText: boolean, run: string, now: Date): void {
+  db.query(
+    `INSERT INTO matches (person, posting, score, verdict, reasons, gaps, profile_version, had_text, run, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (person, posting) DO UPDATE SET score = excluded.score, verdict = excluded.verdict, reasons = excluded.reasons, gaps = excluded.gaps,
+       profile_version = excluded.profile_version, had_text = excluded.had_text, run = excluded.run, scored_at = excluded.scored_at`,
+  ).run(PERSON, posting, s.score, s.verdict, JSON.stringify(s.reasons), JSON.stringify(s.gaps), version, hadText ? 1 : 0, run, now.toISOString());
+}
+
+export function finishRun(db: Database, id: string, status: string, error: string | null, result: unknown, now: Date): void {
+  db.query("UPDATE runs SET status = ?, error = ?, result = ?, finished_at = ? WHERE golem_run_id = ?").run(status, error, result ? JSON.stringify(result) : null, now.toISOString(), id);
 }

@@ -3,7 +3,7 @@ export const ROUTES = [
     key: "today",
     label: "today",
     cmd: "brief --today",
-    title: "Nothing to read yet.",
+    title: "What the night found.",
     lede: "Each morning this page holds the few jobs that made the cut, and what golem did overnight to find them.",
     hint: "Tell newmonday who you are first, and the night shift has something to work from.",
   },
