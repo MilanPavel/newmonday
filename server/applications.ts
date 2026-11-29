@@ -22,6 +22,8 @@ export type Application = {
   /** Whole days since the card entered its stage. */
   days: number;
   history: { from: Stage | null; to: Stage; at: string }[];
+  /** The latest application draft golem prepared for this posting: null when none was asked for. */
+  studio: { id: number; status: string } | null;
 };
 
 export type Board = { today: string; stages: readonly Stage[]; applications: Application[] };
@@ -73,6 +75,8 @@ export function board(db: Database, now: Date = new Date()): Board {
     list.push({ from: h.from_stage, to: h.to_stage, at: h.at });
     history.set(h.application, list);
   }
+  const studio = new Map<number, { id: number; status: string }>();
+  for (const q of db.query("SELECT posting, id, status FROM preparations WHERE id IN (SELECT MAX(id) FROM preparations GROUP BY posting)").all() as { posting: number; id: number; status: string }[]) studio.set(q.posting, { id: q.id, status: q.status });
   const lanes = new Map<Stage, Application[]>(STAGES.map((s) => [s, []]));
   for (const r of rows) {
     const stage = isStage(r.stage) ? r.stage : "saved";
@@ -91,6 +95,7 @@ export function board(db: Database, now: Date = new Date()): Board {
       stageSince: r.stage_since,
       days: Math.max(0, Math.floor((+now - Date.parse(r.stage_since)) / 86_400_000)),
       history: history.get(r.id) ?? [],
+      studio: studio.get(r.posting) ?? null,
     });
   }
   // Positions are dense, 0..n-1 in each stage, whatever the file holds.

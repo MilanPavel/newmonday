@@ -183,6 +183,28 @@ CREATE TABLE matches (
 CREATE INDEX matches_list ON matches(person, state, score);
 `,
   },
+  {
+    id: 6,
+    sql: `
+CREATE TABLE preparations (
+  id INTEGER PRIMARY KEY,
+  person INTEGER NOT NULL REFERENCES people(id),
+  posting INTEGER NOT NULL REFERENCES postings(id),
+  run TEXT NOT NULL UNIQUE,
+  questions TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL,
+  error TEXT,
+  interrupt TEXT,
+  steps TEXT NOT NULL DEFAULT '[]',
+  research TEXT NOT NULL DEFAULT '',
+  draft TEXT,
+  started_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE INDEX preparations_posting ON preparations(posting, id);
+CREATE UNIQUE INDEX preparations_open ON preparations(posting) WHERE status IN ('running', 'waiting');
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

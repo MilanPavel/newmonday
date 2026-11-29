@@ -1319,3 +1319,178 @@ textarea.inp.cv {
     grid-template-columns: 1fr;
   }
 }
+
+/* application studio */
+a.btn {
+  display: inline-block;
+  text-decoration: none;
+}
+.btn.small {
+  padding: 2px 9px;
+  font-size: 11.5px;
+}
+.view[data-route="studio"] {
+  max-width: 980px;
+}
+.view[data-route="studio"] h1.big {
+  font-size: 30px;
+}
+.view[data-route="studio"] > .card,
+.view[data-route="studio"] > .steps {
+  margin-bottom: 14px;
+}
+.studiohead .dtitle {
+  margin: 0 0 4px;
+}
+.prepstatus {
+  margin: 0 0 12px;
+}
+.prepstatus.waiting {
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--amber) 12%, var(--paper));
+  box-shadow: inset 3px 0 0 var(--amber);
+}
+.prepstatus.kept,
+.prepstatus.revised {
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--green) 10%, var(--paper));
+  box-shadow: inset 3px 0 0 var(--green);
+}
+.studiodoc {
+  padding: 0;
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line2);
+  margin-right: 34px;
+}
+.tabs button {
+  padding: 8px 13px;
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-right: 1px solid var(--line);
+  cursor: pointer;
+}
+.tabs button.on {
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+}
+.tabs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.doc {
+  padding: 18px 20px;
+  min-height: 220px;
+}
+.changes,
+.qas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.change,
+.qa {
+  padding: 10px 0;
+  border-top: 1px dashed var(--line2);
+}
+.change:first-child,
+.qa:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.change .chead {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.change p {
+  margin: 3px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.change .was span,
+.change .now span {
+  display: inline-block;
+  width: 48px;
+}
+.change del {
+  background: color-mix(in srgb, var(--rose) 14%, var(--paper));
+  color: var(--rose);
+}
+.change ins {
+  background: color-mix(in srgb, var(--green) 14%, var(--paper));
+  color: var(--ink);
+  text-decoration: none;
+  box-shadow: inset 2px 0 0 var(--green);
+  padding-left: 5px;
+}
+.change .why {
+  color: var(--faint);
+  font-style: italic;
+}
+.copy {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.letter {
+  max-width: 64ch;
+  line-height: 1.7;
+}
+.letter p {
+  margin: 0 0 12px;
+}
+.qa p {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.research {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 70ch;
+}
+.reviewbar {
+  position: sticky;
+  bottom: 0;
+  background: var(--sunk);
+}
+.reviewbar .lede {
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.changeform .inp {
+  display: block;
+  width: 100%;
+  margin: 4px 0 8px;
+}
+.startform .inp {
+  display: block;
+  width: 100%;
+  margin: 4px 0 10px;
+}
+.draftflag {
+  display: block;
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--line);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--amber);
+}
+.draftflag.kept,
+.draftflag.revised {
+  color: var(--green);
+}
+.view[data-route="studio"] .card .lede {
+  margin-bottom: 12px;
+}
+.view[data-route="studio"] .backline {
+  margin: 10px 0 8px;
+}

@@ -97,6 +97,8 @@ export type Application = {
   stageSince: string;
   days: number;
   history: { from: Stage | null; to: Stage; at: string }[];
+  /** The latest application draft golem prepared for the posting. */
+  studio?: { id: number; status: PrepStatus } | null;
 };
 export type Board = { today: string; applications: Application[] };
 
@@ -284,4 +286,86 @@ export async function followBatch(on: (batch: BatchView) => void, signal: AbortS
     if (done) break;
   }
   if (buffer.trim()) take(buffer);
+}
+
+// ---- the application studio ------------------------------------------------------------------------------------------
+
+export type PrepStatus = "running" | "waiting" | "kept" | "revised" | "dropped" | "failed" | "canceled";
+export const isOpen = (s: PrepStatus): boolean => s === "running" || s === "waiting";
+
+export type CvChange = { section: string; before: string; after: string; reason: string };
+export type Draft = { cvChanges: CvChange[]; letter: string; answers: { question: string; answer: string }[] };
+
+export type PrepView = {
+  id: number;
+  posting: number;
+  title: string;
+  company: string;
+  status: PrepStatus;
+  error: string | null;
+  questions: string[];
+  steps: { key: string; title: string; status: string }[];
+  research: string;
+  links: string[];
+  draft: Draft | null;
+  changedCv: { text: string; unplaced: number[] } | null;
+  startedAt: string;
+  finishedAt: string | null;
+};
+
+export type StudioInfo = {
+  posting: { id: number; title: string; company: string; place: string; url: string | null; hasText: boolean };
+  hasCv: boolean;
+  confirmed: boolean;
+  preparation: PrepView | null;
+  golem: { available: boolean; reason: string | null };
+};
+
+const isStudio = (v: unknown): v is StudioInfo => isObj(v) && isObj(v["posting"]) && typeof v["hasCv"] === "boolean" && isObj(v["golem"]);
+const isPrep = (v: unknown): v is PrepView => isObj(v) && typeof v["id"] === "number" && typeof v["status"] === "string" && Array.isArray(v["steps"]);
+
+export async function fetchStudio(posting: number): Promise<StudioInfo> {
+  const v = await call<unknown>("GET", `/api/studio/${posting}`);
+  if (!isStudio(v)) throw new ApiError(`/api/studio/${posting}: not the answer expected`);
+  return v;
+}
+
+async function prep(method: string, url: string, body?: unknown): Promise<PrepView> {
+  const v = await call<{ preparation?: unknown }>(method, url, body);
+  if (!isPrep(v.preparation)) throw new ApiError(`${url}: not the answer expected`);
+  return v.preparation;
+}
+
+/** Start the preparation of a posting. `questions` are the form's questions, one per line. */
+export const startPreparation = (posting: number, questions: string) => prep("POST", `/api/studio/${posting}/prepare`, { questions });
+export const answerPreparation = (id: number, verdict: "approve" | "edit" | "reject", text?: string) => prep("POST", `/api/preparations/${id}/answer`, { verdict, ...(text === undefined ? {} : { text }) });
+export const cancelPreparation = (id: number) => call<{ canceled: boolean }>("POST", `/api/preparations/${id}/cancel`);
+
+export type PrepOut = { kind: "view"; view: PrepView } | { kind: "error"; message: string };
+
+/** Follow a preparation's server-sent events until its run ends or `signal` aborts. */
+export async function followPreparation(id: number, on: (out: PrepOut) => void, signal: AbortSignal): Promise<void> {
+  const res = await fetch(`/api/preparations/${id}/events`, { signal });
+  if (!res.ok || !res.body) throw new ApiError(`the preparation's events: ${res.status}`);
+  const reader = res.body.getReader();
+  const decode = new TextDecoder();
+  let buffer = "";
+  let ended = false;
+  const take = (block: string) => {
+    const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("\n");
+    if (!data) return;
+    const out = JSON.parse(data) as PrepOut;
+    if (out.kind === "error" || (out.kind === "view" && !isOpen(out.view.status))) ended = true;
+    on(out);
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += decode.decode(value, { stream: true });
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop() ?? "";
+    blocks.forEach(take);
+    if (done) break;
+  }
+  if (buffer.trim()) take(buffer);
+  if (!ended && !signal.aborted) on({ kind: "error", message: "the connection to newmonday ended before the run did" });
 }

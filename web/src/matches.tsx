@@ -161,7 +161,10 @@ function Detail({ id, onGone, onChange, onRescore, busy }: { id: number; onGone:
           </button>
         ) : (
           <>
-            <button type="button" className="btn" onClick={() => act(() => moveToPipeline(m.posting))}>
+            <a className="btn" href={`#studio/${m.posting}`}>
+              Prepare the application
+            </a>
+            <button type="button" className="btn quiet" onClick={() => act(() => moveToPipeline(m.posting))}>
               To pipeline
             </button>
             <button type="button" className="btn quiet" onClick={() => act(() => dismissMatch(m.posting))}>
