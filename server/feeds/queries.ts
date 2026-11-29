@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { ADAPTERS } from "./adapters.ts";
 import { isScope, resolveHome, scopeSql, type Scope } from "./home.ts";
+import { NEAR_KM } from "./places.ts";
 import { KIND_MIN, STRONG_MIN } from "./prescore.ts";
 import type { FeedId } from "./types.ts";
 
@@ -63,7 +64,7 @@ export function sources(db: Database, asked: string | null) {
       .all() as Count[],
   };
   return {
-    home: { place: person.place, cc: person.cc, scope: person.scope, isDefault: person.isDefault },
+    home: { place: person.place, cc: person.cc, scope: person.scope, radiusKm: person.radiusKm ?? NEAR_KM, isDefault: person.isDefault },
     scope,
     funnel: funnel(db, scope),
     feeds,

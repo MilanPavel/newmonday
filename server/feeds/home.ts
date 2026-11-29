@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { gazetteer, readText, type Home, type PlaceClass } from "./places.ts";
+import { gazetteer, NEAR_KM, readText, type Home, type PlaceClass } from "./places.ts";
 
 export const SCOPES = ["near", "country", "europe", "anywhere"] as const;
 export type Scope = (typeof SCOPES)[number];
@@ -28,10 +28,10 @@ export type Person = Home & { place: string; scope: Scope; roles: string[]; isDe
 
 /** The person's home, scope and wanted roles: the first row of `people`, or the default home when there is none. */
 export function resolveHome(db: Database): Person {
-  const row = db.query("SELECT home_place AS place, scope, profile FROM people ORDER BY id LIMIT 1").get() as
-    | { place: string; scope: string; profile: string }
+  const row = db.query("SELECT home_place AS place, scope, profile, radius_km AS radius FROM people ORDER BY id LIMIT 1").get() as
+    | { place: string; scope: string; profile: string; radius: number }
     | null;
-  if (!row) return { ...DEFAULT_HOME, roles: [], isDefault: true };
+  if (!row) return { ...DEFAULT_HOME, roles: [], isDefault: true, radiusKm: NEAR_KM };
   let roles: string[] = [];
   try {
     const p = JSON.parse(row.profile) as { roles?: unknown };
@@ -40,8 +40,9 @@ export function resolveHome(db: Database): Person {
     // an unreadable profile means no roles
   }
   const scope = isScope(row.scope) ? row.scope : DEFAULT_HOME.scope;
+  const radiusKm = Number.isFinite(row.radius) && row.radius >= 1 ? row.radius : NEAR_KM;
   const first = readText(row.place, gazetteer()).places.find((p) => p.lat !== null && p.lon !== null);
   // A home we cannot read falls back to the default place, with the person's own scope and roles.
-  if (!first || first.lat === null || first.lon === null) return { ...DEFAULT_HOME, scope, roles, isDefault: true };
-  return { place: row.place, cc: first.cc, lat: first.lat, lon: first.lon, scope, roles, isDefault: false };
+  if (!first || first.lat === null || first.lon === null) return { ...DEFAULT_HOME, scope, roles, isDefault: true, radiusKm };
+  return { place: row.place, cc: first.cc, lat: first.lat, lon: first.lon, scope, roles, isDefault: false, radiusKm };
 }
