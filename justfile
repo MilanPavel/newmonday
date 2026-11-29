@@ -1,6 +1,13 @@
 # GOLEM_REPO: a golem checkout with a .venv, used only by test-workflows (read-only).
 golem_repo := env("GOLEM_REPO", "../golem")
 
+# GOLEM_BIN: the golem command that has `serve` (measure, check). Default `golem`. A golem that is not
+# released yet runs from a checkout: GOLEM_BIN="bun /path/to/golem/packages/cli/src/main.ts".
+golem_bin := env("GOLEM_BIN", "golem")
+
+# Spend cap of one `just measure` run, in dollars. Set MEASURE_MAX_USD to change it.
+measure_max_usd := env("MEASURE_MAX_USD", "1")
+
 # Vite dev server, /api proxied to the Bun server (start `just run` first).
 dev:
     pnpm dev
@@ -28,8 +35,34 @@ test-workflows:
     PYTHONPATH={{golem_repo}}/packages/daemon:{{golem_repo}}/packages/protocol \
       {{golem_repo}}/.venv/bin/python -m pytest -c tests/workflows/pytest.ini --rootdir=tests/workflows tests/workflows -q -p no:cacheprovider
 
-# Typecheck, lint, tests.
+# Exit 0 when every set passes. Needs the model's key (ANTHROPIC_API_KEY). Example: just measure --set safety
+# Run the Measure sets (golem/measure/*.toml) on a real model, with a spend cap. COSTS MONEY.
+measure *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! {{golem_bin}} --help 2>&1 | grep -q 'serve measure'; then
+        echo "No golem with 'serve measure' found. Set GOLEM_BIN, for example GOLEM_BIN=\"bun /path/to/golem/packages/cli/src/main.ts\"." >&2
+        exit 2
+    fi
+    GOLEM_APP="{{justfile_directory()}}/golem" {{golem_bin}} serve measure --max-usd {{measure_max_usd}} {{args}}
+
+# Skips with a line when golem has no `serve` command (set GOLEM_BIN, see the top of this file).
+# Check that the Measure sets load and name real agents and workflows. Calls no model.
+serve-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! {{golem_bin}} --help 2>&1 | grep -q 'serve check'; then
+        echo "serve-check skipped: no golem with 'serve check' (set GOLEM_BIN to run it)."
+        exit 0
+    fi
+    scratch="$(mktemp -d /tmp/nm.XXXXXX)"
+    trap 'rm -rf "$scratch"' EXIT
+    GOLEM_APP="{{justfile_directory()}}/golem" GOLEM_HOME="$scratch/home" GOLEM_RUN="$scratch/r" \
+      ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-placeholder}" {{golem_bin}} serve check
+
+# Typecheck, lint, tests, and the Measure sets' check.
 check:
     pnpm typecheck
     pnpm lint
     pnpm test
+    just serve-check

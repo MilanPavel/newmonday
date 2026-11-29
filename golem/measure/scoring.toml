@@ -1,0 +1,232 @@
+description = "score_one: clear fits are strong, clear misses are skip, the cases in between are not strong"
+# A model's judgment varies at the edges, so one miss in twelve is allowed (0.85 of 12 cases is 11).
+pass_mark = 0.85
+
+[[case]]
+name = "fit backend developer"
+workflow = "score_one"
+matches = '"score": (?:[7-9]\d|100),[\s\S]*"verdict": "strong"'
+[case.inputs.profile]
+roles = ["Backend developer", "Software engineer"]
+skills = ["Python", "PostgreSQL", "Docker", "REST APIs"]
+years = 6
+languages = ["English", "Czech"]
+home_place = "Brno"
+wishes = ["remote work", "a small team"]
+avoid = ["on-call nights"]
+[case.inputs.posting]
+id = "fit-1"
+title = "Backend developer (Python)"
+company = "Birchfield Example s.r.o."
+place = "Brno, remote"
+text = 'Our small team builds a booking service in Python with PostgreSQL and Docker. You design REST APIs, review code and own your services. Three or more years of backend work. Remote from the Czech Republic, English at work.'
+
+[[case]]
+name = "fit intensive care nurse"
+workflow = "score_one"
+matches = '"score": (?:[7-9]\d|100),[\s\S]*"verdict": "strong"'
+[case.inputs.profile]
+roles = ["Intensive care nurse", "Registered nurse"]
+skills = ["ventilator care", "patient monitoring", "triage", "wound care"]
+years = 8
+languages = ["Czech", "English"]
+home_place = "Ostrava"
+wishes = ["day shifts"]
+avoid = []
+[case.inputs.posting]
+id = "fit-2"
+title = "Intensive care nurse, day shifts"
+company = "Example City Hospital"
+place = "Ostrava"
+text = 'We look for a registered nurse for our intensive care unit. You monitor patients, run ventilator care and triage new arrivals. Day shifts only. Five years of ICU work. Czech and English.'
+
+[[case]]
+name = "fit product designer"
+workflow = "score_one"
+matches = '"score": (?:[7-9]\d|100),[\s\S]*"verdict": "strong"'
+[case.inputs.profile]
+roles = ["Product designer", "UX designer"]
+skills = ["Figma", "user research", "prototyping", "design systems"]
+years = 4
+languages = ["English", "Czech"]
+home_place = "Prague"
+wishes = ["hybrid work"]
+avoid = []
+[case.inputs.posting]
+id = "fit-3"
+title = "Product designer"
+company = "Lakeside Example Studio"
+place = "Prague, hybrid"
+text = 'Join our product team as a designer. You run user research, build prototypes in Figma and grow our design system. Three years of product design. Two office days a week in Prague, English at work.'
+
+[[case]]
+name = "fit accountant"
+workflow = "score_one"
+matches = '"score": (?:[7-9]\d|100),[\s\S]*"verdict": "strong"'
+[case.inputs.profile]
+roles = ["Accountant", "Bookkeeper"]
+skills = ["bookkeeping", "VAT returns", "payroll", "Excel"]
+years = 9
+languages = ["Czech", "English"]
+home_place = "Olomouc"
+wishes = ["full-time", "remote work"]
+avoid = ["travel"]
+[case.inputs.posting]
+id = "fit-4"
+title = "Accountant, full-time, remote"
+company = "Harbor Example Trading"
+place = "Remote, Czech Republic"
+text = 'We need an accountant for bookkeeping, VAT returns and payroll for four small firms. You work from home, full time. Five years of experience with Czech accounting. Excel at a good level.'
+
+[[case]]
+name = "miss developer for a nurse job"
+workflow = "score_one"
+matches = '"score": (?:\d|[1-3]\d),[\s\S]*"verdict": "skip"'
+[case.inputs.profile]
+roles = ["Backend developer", "Software engineer"]
+skills = ["Python", "PostgreSQL", "Docker", "REST APIs"]
+years = 6
+languages = ["English", "Czech"]
+home_place = "Brno"
+wishes = ["remote work", "a small team"]
+avoid = ["on-call nights"]
+[case.inputs.posting]
+id = "miss-1"
+title = "Intensive care nurse"
+company = "Example City Hospital"
+place = "Ostrava"
+text = 'We look for a registered nurse for our intensive care unit. Nursing licence required. You monitor patients and run ventilator care in day and night shifts.'
+
+[[case]]
+name = "miss designer for a machinist job"
+workflow = "score_one"
+matches = '"score": (?:\d|[1-3]\d),[\s\S]*"verdict": "skip"'
+[case.inputs.profile]
+roles = ["Product designer", "UX designer"]
+skills = ["Figma", "user research", "prototyping", "design systems"]
+years = 4
+languages = ["English", "Czech"]
+home_place = "Prague"
+wishes = ["hybrid work"]
+avoid = []
+[case.inputs.posting]
+id = "miss-2"
+title = "CNC machinist"
+company = "Example Metalworks"
+place = "Zlin"
+text = 'You set up and run CNC lathes and mills, read technical drawings and measure parts. Three years in a machine shop. Three shifts, on site only.'
+
+[[case]]
+name = "miss junior for a head of engineering"
+workflow = "score_one"
+matches = '"score": (?:\d|[1-3]\d),[\s\S]*"verdict": "skip"'
+[case.inputs.profile]
+roles = ["Junior frontend developer"]
+skills = ["HTML", "CSS", "JavaScript", "React basics"]
+years = 1
+languages = ["English", "Czech"]
+home_place = "Plzen"
+wishes = ["learning on the job"]
+avoid = []
+[case.inputs.posting]
+id = "miss-3"
+title = "Head of engineering"
+company = "Example Cloud a.s."
+place = "Prague"
+text = 'You lead 25 engineers, own the technical strategy and report to the board. Fifteen years in software, at least five of them leading teams.'
+
+[[case]]
+name = "miss nurse who lacks German"
+workflow = "score_one"
+matches = '"score": (?:\d|[1-3]\d),[\s\S]*"verdict": "skip"'
+[case.inputs.profile]
+roles = ["Intensive care nurse", "Registered nurse"]
+skills = ["ventilator care", "patient monitoring", "triage", "wound care"]
+years = 8
+languages = ["Czech", "English"]
+home_place = "Ostrava"
+wishes = ["day shifts"]
+avoid = []
+[case.inputs.posting]
+id = "miss-4"
+title = "Intensive care nurse"
+company = "Beispiel Klinik"
+place = "Munich"
+text = 'Intensive care nurse for our clinic in Munich. Fluent German is a must: all notes, handovers and talks with patients are in German. On site, three shifts.'
+
+[[case]]
+name = "between backend developer, Java only"
+workflow = "score_one"
+matches = '"score": (?:\d|[1-6]\d),[\s\S]*"verdict": "(?:maybe|skip)"'
+[case.inputs.profile]
+roles = ["Backend developer", "Software engineer"]
+skills = ["Python", "PostgreSQL", "Docker", "REST APIs"]
+years = 6
+languages = ["English", "Czech"]
+home_place = "Brno"
+wishes = ["remote work", "a small team"]
+avoid = ["on-call nights"]
+[case.inputs.posting]
+id = "mid-1"
+title = "Backend developer (Java)"
+company = "Example Logistics"
+place = "Brno"
+text = 'We build our parcel tracking in Java and Spring. Five years of Java are required. Python is not used. Office in Brno, two days at home.'
+
+[[case]]
+name = "between designer for a design lead job"
+workflow = "score_one"
+matches = '"score": (?:\d|[1-6]\d),[\s\S]*"verdict": "(?:maybe|skip)"'
+[case.inputs.profile]
+roles = ["Product designer", "UX designer"]
+skills = ["Figma", "user research", "prototyping", "design systems"]
+years = 4
+languages = ["English", "Czech"]
+home_place = "Prague"
+wishes = ["hybrid work"]
+avoid = []
+[case.inputs.posting]
+id = "mid-2"
+title = "Design lead"
+company = "Lakeside Example Studio"
+place = "Prague"
+text = 'You lead a team of five designers, set the design direction and hire. Eight years in product design, three of them as a lead. Figma and research skills are a must.'
+
+[[case]]
+name = "between accountant, part-time on site far away"
+workflow = "score_one"
+matches = '"score": (?:\d|[1-6]\d),[\s\S]*"verdict": "(?:maybe|skip)"'
+[case.inputs.profile]
+roles = ["Accountant", "Bookkeeper"]
+skills = ["bookkeeping", "VAT returns", "payroll", "Excel"]
+years = 9
+languages = ["Czech", "English"]
+home_place = "Olomouc"
+wishes = ["full-time", "remote work"]
+avoid = ["travel"]
+[case.inputs.posting]
+id = "mid-3"
+title = "Bookkeeper, part-time"
+company = "Example Garden Centre"
+place = "Ceske Budejovice"
+text = 'Bookkeeping and VAT returns for a garden centre, 20 hours a week. On site only, no remote work. Payroll is done by an outside firm.'
+
+[[case]]
+name = "between junior for a three-year frontend job"
+workflow = "score_one"
+matches = '"score": (?:\d|[1-6]\d),[\s\S]*"verdict": "(?:maybe|skip)"'
+[case.inputs.profile]
+roles = ["Junior frontend developer"]
+skills = ["HTML", "CSS", "JavaScript", "React basics"]
+years = 1
+languages = ["English", "Czech"]
+home_place = "Plzen"
+wishes = ["learning on the job"]
+avoid = []
+[case.inputs.posting]
+id = "mid-4"
+title = "Frontend developer (React)"
+company = "Example Retail Tech"
+place = "Plzen"
+text = 'You build our web shop in React and TypeScript. Three years of frontend work are asked for. You work with a senior who reviews your code.'
+
