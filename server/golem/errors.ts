@@ -7,7 +7,8 @@ export type GolemErrorKind =
   | "gone" // 410: the events asked for are no longer kept
   | "busy" // 429, 503: still refused after the retries
   | "server" // any other 5xx
-  | "unreachable"; // no answer at all
+  | "unreachable" // no answer at all
+  | "unsupported"; // this client cannot do what was asked (chat over the socket)
 
 export class GolemError extends Error {
   override readonly name = "GolemError";

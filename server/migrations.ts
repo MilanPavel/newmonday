@@ -231,6 +231,31 @@ CREATE TABLE nights (
 CREATE INDEX nights_started ON nights(person, started_at);
 `,
   },
+  {
+    id: 8,
+    sql: `
+CREATE TABLE rehearsals (
+  id INTEGER PRIMARY KEY,
+  person INTEGER NOT NULL REFERENCES people(id),
+  posting INTEGER NOT NULL REFERENCES postings(id),
+  status TEXT NOT NULL DEFAULT 'open',
+  briefing TEXT NOT NULL,
+  summary TEXT,
+  started_at TEXT NOT NULL,
+  ended_at TEXT
+);
+CREATE INDEX rehearsals_posting ON rehearsals(posting, id);
+CREATE TABLE rehearsal_messages (
+  id INTEGER PRIMARY KEY,
+  rehearsal INTEGER NOT NULL REFERENCES rehearsals(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  content TEXT NOT NULL,
+  stopped INTEGER NOT NULL DEFAULT 0,
+  at TEXT NOT NULL
+);
+CREATE INDEX rehearsal_messages_rehearsal ON rehearsal_messages(rehearsal, id);
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

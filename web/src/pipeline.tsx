@@ -111,6 +111,9 @@ function Panel({ a, today, onClose, onSave, onMove, onDelete }: {
       <p className="muted">
         <a className="btn" href={`#studio/${a.posting}`}>
           {a.studio && (a.studio.status === "kept" || a.studio.status === "revised") ? "Open the draft" : a.studio && (a.studio.status === "running" || a.studio.status === "waiting") ? "Open the studio" : "Prepare the application"}
+        </a>{" "}
+        <a className="btn quiet" href={`#prep/${a.posting}`}>
+          Rehearse the interview
         </a>
       </p>
       <label className="lbl">

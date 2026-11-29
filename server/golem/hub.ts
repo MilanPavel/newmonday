@@ -24,6 +24,9 @@ function within<T>(what: string, ms: number, p: Promise<T>): Promise<T> {
 /** The calls of `runs`, each with a time limit, so a daemon that is not there fails fast instead of waiting for ever. */
 export function withLimits(runs: GolemRuns, ms: number): GolemRuns {
   return {
+    canChat: runs.canChat,
+    // A chat answer may take as long as a model does; the stream's own idle limit guards it.
+    chat: (agent, messages, who, signal) => runs.chat(agent, messages, who, signal),
     start: (name, input, who) => within("start", ms, runs.start(name, input, who)),
     status: (id) => within("status", ms, runs.status(id)),
     output: (id) => within("output", ms, runs.output(id)),

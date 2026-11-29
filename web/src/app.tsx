@@ -4,20 +4,21 @@ import { GolemBadge } from "./golem-badge.tsx";
 import { MatchesScreen } from "./matches.tsx";
 import { PipelineScreen } from "./pipeline.tsx";
 import { ProfileScreen } from "./profile.tsx";
-import { ROUTES, routeOf, START, STUDIO, studioOf, type RouteKey } from "./routes.ts";
+import { PrepScreen } from "./rehearsal.tsx";
+import { prepOf, ROUTES, routeOf, START, STUDIO, studioOf, type RouteKey } from "./routes.ts";
 import { SourcesScreen } from "./sources.tsx";
 import { StartScreen } from "./start.tsx";
 import { StudioScreen } from "./studio.tsx";
 import { TodayScreen } from "./today.tsx";
 
-function useRoute(): { route: RouteKey; posting: number | null } {
+function useRoute(): { route: RouteKey; posting: number | null; card: number | null } {
   const [hash, setHash] = useState(() => window.location.hash);
   useEffect(() => {
     const on = () => setHash(window.location.hash);
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  return { route: routeOf(hash), posting: studioOf(hash) };
+  return { route: routeOf(hash), posting: studioOf(hash), card: prepOf(hash) };
 }
 
 function useStats(): { stats: Stats; live: boolean; tick: number; refresh: () => void } {
@@ -109,7 +110,7 @@ function Stat({ label, value, acc = false }: { label: string; value: string; acc
 }
 
 export function App() {
-  const { route, posting } = useRoute();
+  const { route, posting, card } = useRoute();
   const { stats, live, tick, refresh } = useStats();
   const hour = typeof stats.nightHour === "number" ? stats.nightHour : 2;
   const clock = useClock(hour, stats.nextNight ?? null);
@@ -193,12 +194,12 @@ export function App() {
           <div className="crumbline">
             newmonday / <b>{current.label}</b>
           </div>
-          {route === "today" || route === "sources" || route === "matches" || route === "pipeline" || route === "profile" || route === "start" || route === "studio" ? (
+          {route === "today" || route === "sources" || route === "matches" || route === "pipeline" || route === "profile" || route === "start" || route === "studio" || route === "prep" ? (
             <>
               <h1 className="big" id="view-title">
                 {current.title}
               </h1>
-              {route === "today" ? <TodayScreen onChange={refresh} /> : route === "sources" ? <SourcesScreen /> : route === "matches" ? <MatchesScreen onChange={refresh} /> : route === "pipeline" ? <PipelineScreen onChange={refresh} /> : route === "profile" ? <ProfileScreen onChange={refresh} /> : route === "studio" && posting !== null ? <StudioScreen key={posting} posting={posting} onChange={refresh} /> : <StartScreen view={profile} onSaved={refresh} />}
+              {route === "today" ? <TodayScreen onChange={refresh} /> : route === "sources" ? <SourcesScreen /> : route === "matches" ? <MatchesScreen onChange={refresh} /> : route === "pipeline" ? <PipelineScreen onChange={refresh} /> : route === "profile" ? <ProfileScreen onChange={refresh} /> : route === "prep" ? <PrepScreen posting={card} onChange={refresh} /> : route === "studio" && posting !== null ? <StudioScreen key={posting} posting={posting} onChange={refresh} /> : <StartScreen view={profile} onSaved={refresh} />}
             </>
           ) : (
             <div className="card">

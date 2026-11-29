@@ -1,6 +1,6 @@
 import { GolemError, errorFromResponse, type Problem } from "./errors.ts";
 import { readSse } from "./sse.ts";
-import { ENDED, type GolemRuns, type Review, type RunEvent, type RunState, type RunStatus, type Verdict } from "./types.ts";
+import { ENDED, type ChatMessage, type GolemRuns, type Review, type RunEvent, type RunState, type RunStatus, type Verdict } from "./types.ts";
 
 const STATES: readonly RunState[] = ["submitted", "working", "input-required", "completed", "failed", "canceled"];
 
@@ -80,7 +80,7 @@ export function httpRuns(options: HttpOptions): GolemRuns {
   async function call(
     method: "GET" | "POST",
     path: string,
-    init: { query?: Record<string, string>; body?: unknown; headers?: Record<string, string>; stream?: boolean } = {},
+    init: { query?: Record<string, string>; body?: unknown; headers?: Record<string, string>; stream?: boolean; signal?: AbortSignal } = {},
   ): Promise<Response> {
     const url = `${base}${path}${init.query ? `?${new URLSearchParams(init.query)}` : ""}`;
     for (let attempt = 1; ; attempt++) {
@@ -95,7 +95,7 @@ export function httpRuns(options: HttpOptions): GolemRuns {
             ...init.headers,
           },
           body: init.body === undefined ? undefined : JSON.stringify(init.body),
-          signal: init.stream ? undefined : AbortSignal.timeout(timeoutMs),
+          signal: init.stream ? init.signal : AbortSignal.timeout(timeoutMs),
         });
       } catch (cause) {
         const why = cause instanceof Error ? cause.message : String(cause);
@@ -174,7 +174,46 @@ export function httpRuns(options: HttpOptions): GolemRuns {
     }
   }
 
+  /** The text pieces of a streamed chat completion (`docs/api/serve.md`, Chat). */
+  async function* chat(agent: string, messages: ChatMessage[], who: { user: string }, signal?: AbortSignal): AsyncGenerator<string> {
+    let res: Response;
+    try {
+      res = await call("POST", "/v1/chat/completions", {
+        body: { model: agent, messages, stream: true, user: who.user },
+        stream: true,
+        ...(signal ? { signal } : {}),
+      });
+    } catch (cause) {
+      if (signal?.aborted) return;
+      throw cause;
+    }
+    if (res.body === null) throw new GolemError("golem sent no answer stream", "server", res.status, "", null);
+    let finished = false;
+    try {
+      for await (const message of readSse(res.body, idleMs)) {
+        if (message.data === "[DONE]") {
+          finished = true;
+          return;
+        }
+        const data = JSON.parse(message.data) as { error?: { message?: unknown; code?: unknown }; choices?: { delta?: { content?: unknown } }[] };
+        if (data.error) {
+          const code = typeof data.error.code === "string" ? data.error.code : "";
+          throw new GolemError(`golem stopped the answer: ${typeof data.error.message === "string" ? data.error.message : "no reason given"}${code ? ` [${code}]` : ""}`, "server", 0, code, null);
+        }
+        const piece = data.choices?.[0]?.delta?.content;
+        if (typeof piece === "string" && piece !== "") yield piece;
+      }
+    } catch (cause) {
+      if (signal?.aborted) return;
+      if (cause instanceof GolemError) throw cause;
+      throw new GolemError(`the answer was cut off: ${cause instanceof Error ? cause.message : String(cause)}`, "unreachable", 0, "", null);
+    }
+    if (!finished && !signal?.aborted) throw new GolemError("the answer was cut off before golem finished it", "unreachable", 0, "", null);
+  }
+
   return {
+    canChat: true,
+    chat,
     async start(name, input, who) {
       const res = await call("POST", `/v1/workflows/${encodeURIComponent(name)}/runs`, {
         body: { input, user: who.user },
