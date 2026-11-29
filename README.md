@@ -70,7 +70,7 @@ API: `GET`/`PUT /api/profile` (`{home, scope, radiusKm, profile}`, any of them),
 
 `#matches` lists the postings golem has scored, best score first: company, title, place, scope class, age, score and a verdict (strong from 70, maybe from 40, else skip). A match opens to the reasons it fits, what is missing, the posting's text (plain text, never HTML) and a link to the original. **To pipeline** makes the card at "saved"; **Not for me** hides it (the "dismissed" filter shows it and brings it back). The header counter NEEDS YOU counts strong matches that are neither moved nor dismissed. Filters: scope (near me, my country, Europe, anywhere) and verdict.
 
-- **What gets scored.** Open postings in the person's scope whose title pre-score is 60 or more, best first, with no score against the current profile and not on the board or dismissed. **Score the best 10** takes at most 10 (1 to 30, set on the screen). There is no automatic scoring; the nightly run is a later step.
+- **What gets scored.** Open postings in the person's scope whose title pre-score is 60 or more, best first, with no score against the current profile and not on the board or dismissed. **Score the best 10** takes at most 10 (1 to 30, set on the screen). Scoring by hand is a batch; the night shift (below) scores by itself.
 - **How.** Each posting is one run of `score_one` through `GolemRuns`, two at a time, with the confirmed profile (every text passes `stripContacts`; the CV and the home are never sent) and the posting. Each run is a row of `runs`; the result is a row of `matches` (score, verdict, reasons, gaps, the profile's version, when, whether text was there). A failed run says why and does not stop the batch; if golem does not take a run at all, the rest of the batch is not tried. **Stop** cancels the runs under way and the ones waiting; the scores already in stay.
 - **Stale.** Saving a changed profile makes it a new version (`people.profile_version`). Scores made against an older one stay visible, marked "old score", and are candidates again; the screen can score one match again from its panel.
 - **Without golem.** The screen says golem is not available, keeps the candidates listed with their title match, and pressing the button answers `503` with the reason. Everything else works.
@@ -81,6 +81,21 @@ API: `GET /api/matches?scope=&verdict=&show=dismissed` (matches, counts, the can
 ![Matches](docs/screenshots/matches.png)
 
 ![An open match](docs/screenshots/match-open.png)
+
+## Today and the night shift
+
+`#today` is the bare address once a profile is confirmed (a person without one is still sent to `#start` once). It shows the brief golem wrote about the best postings of the last night (plain text), the top matches with their score and a link into Matches, **Needs you** (strong matches not moved or dismissed, drafts waiting for review, pipeline cards due) and the last seven nights as a short log. Before the first night it says what will happen tonight and offers **Run the night shift now**.
+
+- **One job, three recorded steps** (`server/night.ts`, table `nights`): read the feeds (`ingest`, as `just ingest` does), pick the candidates (the same query as Matches: in scope, your kind, not scored against the current profile, not on the board, text fetched), and run golem's `nightly_scout` once with them and the confirmed profile (`profilePayload`: contact details taken out; the CV and the home are never sent). Its scores are saved by the same code as a Matches batch (`saveMatch`); its brief and top list are saved with the night.
+- **The budget.** At most N postings a night, set on the Profile screen next to the scope: 20 by default, 0 turns scoring off, 60 at most. Nothing is scored without a confirmed profile. The feeds are read either way.
+- **When.** At the hour set on the Profile screen (02:00 local by default), by a timer in the server (`unref`ed, started by `server/main.ts` only). A server that was not running then runs one night at its start when the last night is more than 20 hours old (on the very first start, once a profile is confirmed). The timer does not start a night within 4 hours of another. Never two at once, and not while a Matches batch runs (and no batch starts during a night); the header's "next sweep" counts down to the real next night.
+- **Without golem** the night still reads the feeds, and the log says that scoring was skipped and why. A failed step is recorded with its reason; the next night tries again with what is still unscored. `cost` stays empty until golem reports one, and the screen shows it only when known.
+
+API: `GET /api/today`, `POST /api/night/run` (202, or 409 with the reason), `GET /api/night/events` (server-sent events, one night snapshot per change). Profile: `PUT /api/profile` also takes `nightBudget` (0 to 60) and `nightHour` (0 to 23). `GET /api/stats` adds `nightHour` and `nextNight`.
+
+![Today](docs/screenshots/today.png)
+
+![Today on the first day](docs/screenshots/today-empty.png)
 
 ## Feeds
 

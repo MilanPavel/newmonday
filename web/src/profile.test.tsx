@@ -5,7 +5,7 @@ import { App } from "./app.tsx";
 
 const STATS = { read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "" };
 const EMPTY = { roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [] };
-const BLANK = { onboarded: false, home: { place: "", scope: "near", radiusKm: 30, readable: false }, profile: EMPTY, cv: null, wishes: "" };
+const BLANK = { onboarded: false, home: { place: "", scope: "near", radiusKm: 30, readable: false }, profile: EMPTY, cv: null, wishes: "", night: { budget: 20, hour: 2 } };
 const READ = { roles: ["Data Engineer"], skills: ["SQL", "Python"], years: 9, languages: ["English"], wishes: ["remote"], avoid: ["on-call"] };
 
 type Call = { method: string; url: string; body: unknown };
@@ -147,7 +147,7 @@ describe("the first run", () => {
 
 describe("the Profile screen", () => {
   beforeEach(() => {
-    view = { onboarded: true, home: { place: "Prague, Czechia", scope: "near", radiusKm: 30, readable: true }, profile: READ, cv: { name: "cv.txt", chars: 1234 }, wishes: "" };
+    view = { onboarded: true, home: { place: "Prague, Czechia", scope: "near", radiusKm: 30, readable: true }, profile: READ, cv: { name: "cv.txt", chars: 1234 }, wishes: "", night: { budget: 20, hour: 2 } };
     window.location.hash = "#profile";
   });
 
@@ -171,7 +171,7 @@ describe("the Profile screen", () => {
     fireEvent.click(within(screen.getByRole("group", { name: "How far should newmonday look?" })).getByRole("button", { name: "Europe" }));
     fireEvent.click(screen.getByRole("button", { name: "Save home" }));
     await screen.findByText(/sorted again for the new home/);
-    expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({ home: "Brno, Czechia", scope: "europe", radiusKm: 50 });
+    expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({ home: "Brno, Czechia", scope: "europe", radiusKm: 50, nightBudget: 20, nightHour: 2 });
   });
 
   test("read my CV again shows the steps and the proposal; the profile changes only on Replace", async () => {
@@ -208,5 +208,23 @@ describe("the Profile screen", () => {
     await screen.findByText("Data Engineer");
     const r = await axe.run(container, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
     expect(r.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+});
+
+describe("the night shift settings", () => {
+  test("the budget and the hour sit next to the scope and are saved with the home", async () => {
+    view = { ...BLANK, onboarded: true, home: { place: "Brno, Czechia", scope: "near", radiusKm: 30, readable: true } };
+    window.location.hash = "#profile";
+    render(<App />);
+    const budget = (await screen.findByLabelText("Postings golem scores a night")) as HTMLInputElement;
+    expect(budget.value).toBe("20");
+    expect((screen.getByLabelText("The night shift starts at") as HTMLSelectElement).value).toBe("2");
+    fireEvent.change(budget, { target: { value: "80" } });
+    expect(budget.value).toBe("60");
+    fireEvent.change(budget, { target: { value: "0" } });
+    fireEvent.change(screen.getByLabelText("The night shift starts at"), { target: { value: "23" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save home" }));
+    await screen.findByText(/^Saved/);
+    expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toMatchObject({ nightBudget: 0, nightHour: 23 });
   });
 });

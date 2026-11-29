@@ -1494,3 +1494,44 @@ a.btn {
 .view[data-route="studio"] .backline {
   margin: 10px 0 8px;
 }
+
+/* today: the brief, the top of the night, what needs you, the last nights */
+.view[data-route="today"] h1.big {
+  font-size: 30px;
+}
+.view[data-route="today"] .card {
+  margin-bottom: 14px;
+}
+.view[data-route="today"] .card .lede {
+  max-width: 68ch;
+  margin-bottom: 12px;
+}
+.brief {
+  max-width: 68ch;
+  margin: 4px 0 8px;
+  font-size: 15px;
+  line-height: 1.65;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+a.mrow {
+  text-decoration: none;
+}
+.todo li {
+  border-left-color: var(--amber);
+}
+.nightlog li {
+  border-left-color: var(--line2);
+  background: var(--sunk);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.nightlog li.bad {
+  border-left-color: var(--rose);
+}
+.nightlog .bad {
+  color: var(--rose);
+}
+.view[data-route="today"] .row .faint {
+  font-size: 12px;
+}

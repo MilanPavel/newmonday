@@ -3,18 +3,20 @@ import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { board, create, dueCount, edit, move, Refused, remove } from "./applications.ts";
 import { dismiss, isVerdict, listMatches, matchDetail, strongWaiting, toPipeline } from "./matches.ts";
+import { NightShift, nextRunAt, type Timer } from "./night.ts";
 import { Scorer } from "./scoring.ts";
+import { today } from "./today.ts";
 import { follow } from "./feeds/ingest.ts";
 import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import { cancelRun, relayRun, runRow, startIntake, type RunOut } from "./intake.ts";
-import { profileView, saveProfile } from "./profile.ts";
+import { DEFAULT_HOUR, profileView, saveProfile } from "./profile.ts";
 import { answerPreparation, cancelPreparation, preparation, relayPreparation, startPreparation, studioOf, waitingCount } from "./studio.ts";
 import { searchPlaces } from "./feeds/places.ts";
 import { resolveHome, scopeSql } from "./feeds/home.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
 import { companies, postings, scopeOf, sources } from "./feeds/queries.ts";
 import { seedCompanies, syncHome } from "./feeds/store.ts";
-import type { Http } from "./feeds/types.ts";
+import type { Adapter, Http } from "./feeds/types.ts";
 
 export type Stats = {
   read: number;
@@ -29,6 +31,9 @@ export type Stats = {
   scope: string;
   /** The person's home place; empty until they set one (the default home is not theirs). */
   home: string;
+  /** The hour the night shift starts (local time) and the next time it will, as an ISO time. */
+  nightHour: number;
+  nextNight: string;
 };
 
 const one = (db: Database, sql: string): number => (db.query(sql).get() as { n: number }).n;
@@ -38,6 +43,7 @@ export function stats(db: Database, now: Date = new Date()): Stats {
   const person = resolveHome(db);
   const scope = person.scope;
   const open = "closed_at IS NULL";
+  const hour = (db.query("SELECT night_hour AS h FROM people ORDER BY id LIMIT 1").get() as { h: number } | null)?.h ?? DEFAULT_HOUR;
   return {
     read: one(db, `SELECT COUNT(*) AS n FROM postings WHERE ${open}`),
     inArea: one(db, `SELECT COUNT(*) AS n FROM postings WHERE ${open} AND ${scopeSql(scope)}`),
@@ -49,6 +55,8 @@ export function stats(db: Database, now: Date = new Date()): Stats {
     snapshot: (db.query(`SELECT MAX(last_seen) AS t FROM postings WHERE ${open}`).get() as { t: string | null }).t,
     scope,
     home: person.isDefault ? "" : person.place,
+    nightHour: hour,
+    nextNight: nextRunAt(now, hour).toISOString(),
   };
 }
 
@@ -61,7 +69,14 @@ export type AppDeps = {
   now?: () => Date;
   /** How the app reaches golem. Without it every call that needs golem says so. */
   golem?: GolemHub;
+  /** The night shift's timer; tests pass a fake one. */
+  timer?: Timer;
+  /** The feed adapters a night reads; all of them by default. */
+  adapters?: Adapter[];
 };
+
+/** The handler, and the night shift behind it: the caller starts its timer (`night.start()`) and stops it. */
+export type App = ((req: Request) => Response | Promise<Response>) & { night: NightShift };
 
 const NO_GOLEM: GolemHub = {
   get: () => Promise.reject(new GolemUnavailable("this server was started without golem")),
@@ -95,7 +110,7 @@ function eventStream(events: AsyncGenerator<unknown>): Response {
 }
 
 /** The request handler: the JSON API under /api, else the built page. */
-export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (req: Request) => Response | Promise<Response> {
+export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App {
   seedCompanies(db);
   syncHome(db, resolveHome(db));
   const serveFile = (path: string): Response | null => {
@@ -146,7 +161,11 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (re
     try {
       if (path === "/api/profile") {
         if (req.method === "GET") return json(profileView(db));
-        if (req.method === "PUT") return json(saveProfile(db, await body(req), now()));
+        if (req.method === "PUT") {
+          const saved = saveProfile(db, await body(req), now());
+          night.rearm();
+          return json(saved);
+        }
         return json({ error: "method not allowed" }, 405);
       }
       if (path === "/api/places" && req.method === "GET") return json({ places: searchPlaces(q.get("q") ?? "") });
@@ -188,6 +207,30 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (re
     }
   };
   const scorer = new Scorer(db, hub, deps.http, now);
+  const night = new NightShift({ db, hub, http: deps.http, now, batchRunning: () => scorer.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) });
+  scorer.guard = () => (night.running() ? "the night shift is running; wait until it ends" : null);
+  /** Today and the night shift: the screen's data, the button, and the night's events. */
+  const nights = async (req: Request, path: string): Promise<Response | null> => {
+    const m = /^\/api\/(today|night\/(?:run|events))$/.exec(path);
+    if (!m) return null;
+    try {
+      if (m[1] === "today" && req.method === "GET") {
+        const golem = await hub.get().then(
+          () => ({ available: true, reason: null }),
+          (e: unknown) => ({ available: false, reason: e instanceof Error ? e.message : String(e) }),
+        );
+        return json({ ...today(db, night, now()), golem });
+      }
+      if (m[1] === "night/run" && req.method === "POST") return json({ night: await night.runNow() }, 202);
+      if (m[1] === "night/events" && req.method === "GET") return eventStream((async function* () {
+        for await (const n of night.watch()) yield { kind: "night", night: n };
+      })());
+      return json({ error: "method not allowed" }, 405);
+    } catch (err) {
+      if (err instanceof Refused) return json({ error: err.message }, err.status);
+      throw err;
+    }
+  };
   /** The matches: the list, one match, the batch of scoring runs and the two actions. */
   const matches = async (req: Request, path: string, q: URLSearchParams): Promise<Response | null> => {
     const m = /^\/api\/matches(?:\/(score(?:\/events|\/stop)?|\d+(?:\/(?:pipeline|dismiss|restore))?))?$/.exec(path);
@@ -298,6 +341,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (re
     if (scoring) return scoring;
     const prep = await studio(req, path);
     if (prep) return prep;
+    const tonight = await nights(req, path);
+    if (tonight) return tonight;
     if (path === "/api/companies" && req.method === "POST") {
       const body = (await req.json().catch(() => null)) as { name?: unknown } | null;
       const name = typeof body?.name === "string" ? body.name.trim() : "";
@@ -320,7 +365,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (re
     }
     return json({ error: "not found" }, 404);
   };
-  return (req) => {
+  const handler = (req: Request): Response | Promise<Response> => {
     const url = new URL(req.url);
     const path = url.pathname;
     if (path.startsWith("/api/")) return api(req, url);
@@ -331,4 +376,5 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (re
     if (/\.[a-z0-9]+$/i.test(path)) return json({ error: "not found" }, 404);
     return serveFile("index.html") ?? json({ error: "the page is not built: run `just run`" }, 503);
   };
+  return Object.assign(handler, { night });
 }

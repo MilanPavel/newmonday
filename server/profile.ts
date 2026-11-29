@@ -10,6 +10,10 @@ export type Profile = { roles: string[]; skills: string[]; years: number; langua
 export const EMPTY_PROFILE: Profile = Object.freeze({ roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [] }) as Profile;
 
 const LISTS = ["roles", "skills", "languages", "wishes", "avoid"] as const;
+/** Postings golem may score in one night: the usual number and the most. The hour is local time. */
+export const DEFAULT_BUDGET = 20;
+export const MAX_BUDGET = 60;
+export const DEFAULT_HOUR = 2;
 const MAX_ITEMS = 60;
 const MAX_TEXT = 120;
 export const MAX_CV = 200_000;
@@ -48,10 +52,10 @@ export function readProfile(raw: unknown, strict: boolean): Profile | null {
   return out;
 }
 
-function stored(db: Database): { profile: Profile; place: string; scope: string; radius: number; cv: string; cvName: string; wishes: string; confirmedAt: string | null } | null {
+function stored(db: Database): { profile: Profile; place: string; scope: string; radius: number; cv: string; cvName: string; wishes: string; confirmedAt: string | null; nightBudget: number; nightHour: number } | null {
   const row = db
-    .query("SELECT profile, home_place AS place, scope, radius_km AS radius, cv, cv_name AS cvName, wishes, confirmed_at AS confirmedAt FROM people ORDER BY id LIMIT 1")
-    .get() as { profile: string; place: string; scope: string; radius: number; cv: string; cvName: string; wishes: string; confirmedAt: string | null } | null;
+    .query("SELECT profile, home_place AS place, scope, radius_km AS radius, cv, cv_name AS cvName, wishes, confirmed_at AS confirmedAt, night_budget AS nightBudget, night_hour AS nightHour FROM people ORDER BY id LIMIT 1")
+    .get() as { profile: string; place: string; scope: string; radius: number; cv: string; cvName: string; wishes: string; confirmedAt: string | null; nightBudget: number; nightHour: number } | null;
   if (!row) return null;
   let profile = EMPTY_PROFILE;
   try {
@@ -69,11 +73,13 @@ export type ProfileView = {
   profile: Profile;
   cv: { name: string; chars: number } | null;
   wishes: string;
+  /** The night shift: how many postings golem may score a night (0 is off) and the hour it starts, local time. */
+  night: { budget: number; hour: number };
 };
 
 export function profileView(db: Database): ProfileView {
   const row = stored(db);
-  if (!row) return { onboarded: false, home: { place: "", scope: "near", radiusKm: NEAR_KM, readable: false }, profile: EMPTY_PROFILE, cv: null, wishes: "" };
+  if (!row) return { onboarded: false, home: { place: "", scope: "near", radiusKm: NEAR_KM, readable: false }, profile: EMPTY_PROFILE, cv: null, wishes: "", night: { budget: DEFAULT_BUDGET, hour: DEFAULT_HOUR } };
   const readable = readText(row.place, gazetteer()).places.some((p) => p.lat !== null);
   return {
     onboarded: row.confirmedAt !== null,
@@ -81,6 +87,7 @@ export function profileView(db: Database): ProfileView {
     profile: row.profile,
     cv: row.cv ? { name: row.cvName, chars: row.cv.length } : null,
     wishes: row.wishes,
+    night: { budget: row.nightBudget, hour: row.nightHour },
   };
 }
 
@@ -116,6 +123,18 @@ export function saveProfile(db: Database, body: unknown, now: Date): Saved {
     if (typeof r !== "number" || !Number.isInteger(r) || r < 1 || r > 300) throw new Refused("radiusKm must be a whole number from 1 to 300");
     sets.push("radius_km = ?");
     args.push(r);
+  }
+  if (body["nightBudget"] !== undefined) {
+    const n = body["nightBudget"];
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > MAX_BUDGET) throw new Refused(`the night's budget is a whole number from 0 to ${MAX_BUDGET}`);
+    sets.push("night_budget = ?");
+    args.push(n);
+  }
+  if (body["nightHour"] !== undefined) {
+    const h = body["nightHour"];
+    if (typeof h !== "number" || !Number.isInteger(h) || h < 0 || h > 23) throw new Refused("the night shift starts at a whole hour from 0 to 23");
+    sets.push("night_hour = ?");
+    args.push(h);
   }
   if (body["profile"] !== undefined) {
     const profile = readProfile(body["profile"], true);

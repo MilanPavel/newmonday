@@ -9,9 +9,12 @@ export type Stats = {
   snapshot: string | null;
   scope: string;
   home: string;
+  /** The hour (local time) the night shift starts, and the next time it will, as an ISO time. */
+  nightHour: number;
+  nextNight: string | null;
 };
 
-export const NO_STATS: Stats = { read: 0, inArea: 0, matches: 0, needsYou: 0, yourKind: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "" };
+export const NO_STATS: Stats = { read: 0, inArea: 0, matches: 0, needsYou: 0, yourKind: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "", nightHour: 2, nextNight: null };
 
 export async function fetchStats(): Promise<Stats> {
   const res = await fetch("/api/stats");
@@ -129,6 +132,7 @@ export type ProfileView = {
   profile: Profile;
   cv: { name: string; chars: number } | null;
   wishes: string;
+  night: { budget: number; hour: number };
 };
 export type PlaceHit = { city: string; cc: string; country: string | null; place: string };
 
@@ -161,7 +165,7 @@ export async function fetchProfile(): Promise<ProfileView> {
   if (!isProfileView(v)) throw new ApiError("/api/profile: not the answer expected");
   return v;
 }
-export type ProfileSave = { home?: string; scope?: Scope; radiusKm?: number; profile?: Profile };
+export type ProfileSave = { home?: string; scope?: Scope; radiusKm?: number; nightBudget?: number; nightHour?: number; profile?: Profile };
 export const saveProfile = (save: ProfileSave) => call<ProfileView & { reclassified: boolean }>("PUT", "/api/profile", save);
 export const searchPlaces = async (q: string) => (await call<{ places: PlaceHit[] }>("GET", `/api/places?q=${encodeURIComponent(q)}`)).places;
 export const startIntake = async (body: { cv?: string; cvName?: string; wishes?: string }) => (await call<{ run: string }>("POST", "/api/intake", body)).run;
@@ -368,4 +372,78 @@ export async function followPreparation(id: number, on: (out: PrepOut) => void, 
   }
   if (buffer.trim()) take(buffer);
   if (!ended && !signal.aborted) on({ kind: "error", message: "the connection to newmonday ended before the run did" });
+}
+
+// ---- today and the night shift -----------------------------------------------------------------------------------------
+
+export type NightStep = { key: "ingest" | "pick" | "scout"; title: string; status: "waiting" | "running" | "done" | "failed" | "skipped"; note: string };
+export type Night = {
+  id: number;
+  trigger: "timer" | "manual" | "catch-up";
+  status: "running" | "done" | "failed";
+  startedAt: string;
+  finishedAt: string | null;
+  steps: NightStep[];
+  feeds: number;
+  added: number;
+  picked: number;
+  scored: number;
+  /** Null when golem does not say what the run cost. */
+  cost: number | null;
+  brief: string;
+  top: number[];
+  error: string | null;
+};
+export type TodayMatch = { posting: number; title: string; company: string; place: string; score: number; verdict: Verdict; state: string };
+export type Today = {
+  confirmed: boolean;
+  budget: number;
+  hour: number;
+  nextAt: string;
+  night: Night | null;
+  brief: { text: string; at: string; night: number } | null;
+  top: TodayMatch[];
+  needs: {
+    strong: TodayMatch[];
+    drafts: { id: number; posting: number; title: string; company: string }[];
+    due: { id: number; posting: number; title: string; company: string; stage: string; nextStep: string; nextDate: string }[];
+  };
+  log: Night[];
+  golem: { available: boolean; reason: string | null };
+};
+
+const isToday = (v: unknown): v is Today => isObj(v) && typeof v["confirmed"] === "boolean" && isObj(v["needs"]) && Array.isArray(v["log"]) && isObj(v["golem"]);
+
+export async function fetchToday(): Promise<Today> {
+  const v = await call<unknown>("GET", "/api/today");
+  if (!isToday(v)) throw new ApiError("/api/today: not the answer expected");
+  return v;
+}
+
+/** Start a night now. Fails with the server's reason when one runs already or a batch does. */
+export const runNight = async () => (await call<{ night: Night }>("POST", "/api/night/run")).night;
+
+/** Follow the night's server-sent events: a snapshot per change, until the night ends or `signal` aborts. */
+export async function followNight(on: (night: Night) => void, signal: AbortSignal): Promise<void> {
+  const res = await fetch("/api/night/events", { signal });
+  if (!res.ok || !res.body) throw new ApiError(`the night's events: ${res.status}`);
+  const reader = res.body.getReader();
+  const decode = new TextDecoder();
+  let buffer = "";
+  const take = (block: string) => {
+    const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("\n");
+    if (!data) return;
+    const out = JSON.parse(data) as { kind: string; night?: Night; message?: string };
+    if (out.kind === "night" && out.night) on(out.night);
+    else if (out.kind === "error") throw new ApiError(out.message ?? "the night's events failed");
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += decode.decode(value, { stream: true });
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop() ?? "";
+    blocks.forEach(take);
+    if (done) break;
+  }
+  if (buffer.trim()) take(buffer);
 }

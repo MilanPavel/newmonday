@@ -12,7 +12,7 @@ const tables = (db: ReturnType<typeof openDb>) =>
 describe("migrations", () => {
   test("create the tables on an empty file and do nothing the second time", () => {
     const db = openDb(":memory:");
-    expect(tables(db)).toEqual(["application_history", "applications", "companies", "feed_runs", "http_cache", "ingest_runs", "matches", "meta", "people", "postings", "preparations", "runs", "schema_migrations"]);
+    expect(tables(db)).toEqual(["application_history", "applications", "companies", "feed_runs", "http_cache", "ingest_runs", "matches", "meta", "nights", "people", "postings", "preparations", "runs", "schema_migrations"]);
     expect(migrate(db)).toEqual([]);
     expect((db.query("SELECT COUNT(*) AS n FROM schema_migrations").get() as { n: number }).n).toBe(MIGRATIONS.length);
   });
@@ -43,7 +43,7 @@ describe("api", () => {
   test("stats are zeros at first", async () => {
     const { status, body } = await get("/api/stats");
     expect(status).toBe(200);
-    expect(body).toEqual({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "" });
+    expect(body).toEqual({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "", nightHour: 2, nextNight: expect.any(String) });
   });
 
   test("me is null before step 0", async () => {
