@@ -275,7 +275,7 @@ export function SourcesScreen() {
     <>
       <p className="lede">
         Home base: <b>{s.home.place}</b>
-        {s.home.isDefault ? " (the default, until you tell newmonday who you are)" : ""}. You see jobs within 30 km, remote jobs open to people there, and what your scope below lets through. Everything on this screen was
+        {s.home.isDefault ? " (the default, until you tell newmonday who you are)" : ""}. You see jobs within {s.home.radiusKm} km, remote jobs open to people there, and what your scope below lets through. Everything on this screen was
         read from the live feeds.
       </p>
       <div className="scope" role="group" aria-label="Scope">

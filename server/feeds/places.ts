@@ -7,7 +7,7 @@ export type PlaceClass = (typeof CLASSES)[number];
 const RANK: Record<PlaceClass, number> = { near: 0, rok: 1, cz: 2, eu: 3, run: 4, rno: 5, world: 6, unk: 7 };
 
 /** The home a posting is measured from. */
-export type Home = { cc: string; lat: number; lon: number };
+export type Home = { cc: string; lat: number; lon: number; /** How far "near" reaches; NEAR_KM when absent. */ radiusKm?: number };
 
 /** One place a posting is in. cc is "EU" or "XX" for a region read without a country (Europe, North America). */
 export type Place = { city: string | null; cc: string; lat: number | null; lon: number | null };
@@ -89,6 +89,31 @@ let bundled: Gazetteer | undefined;
 export function gazetteer(): Gazetteer {
   bundled ??= parseGazetteer(readFileSync(new URL("./data/cities.tsv", import.meta.url), "utf8"));
   return bundled;
+}
+
+/** The name a country goes by in a home place string, so `readText` reads it back ("Czechia"). */
+const COUNTRY_NAMES: Record<string, string> = { CZ: "Czechia" };
+export function countryName(cc: string): string | null {
+  if (COUNTRY_NAMES[cc]) return COUNTRY_NAMES[cc] ?? null;
+  const key = Object.keys(COUNTRY).find((k) => COUNTRY[k] === cc && /^[a-z ]{4,}$/.test(k));
+  return key ? key.replace(/\b\p{L}/gu, (c) => c.toUpperCase()) : null;
+}
+
+export type PlaceHit = { city: string; cc: string; country: string | null; /** The string kept as the home place. */ place: string };
+
+/** Cities whose name starts with what was typed, the biggest first. The home place string is one `readText` reads back. */
+export function searchPlaces(q: string, g: Gazetteer = gazetteer(), limit = 8): PlaceHit[] {
+  const want = fold(q.trim());
+  if (want.length < 2) return [];
+  const found = new Set<City>();
+  for (const [name, city] of g) if (name.startsWith(want)) found.add(city);
+  return [...found]
+    .sort((a, b) => b.pop - a.pop || a.name.localeCompare(b.name))
+    .slice(0, limit)
+    .map((c) => {
+      const country = countryName(c.cc);
+      return { city: c.name, cc: c.cc, country, place: country ? `${c.name}, ${country}` : `${c.cc}-${c.name}` };
+    });
 }
 
 export function km(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -230,7 +255,7 @@ export function classify(sp: StoredPlace, home: Home): { cls: PlaceClass; label:
         r = { cls: classOfCountry(p.cc, home), label: p.cc === "EU" ? "Europe" : p.cc === "XX" ? "Elsewhere" : p.cc };
       } else {
         const d = Math.round(km(home.lat, home.lon, p.lat, p.lon));
-        r = d <= NEAR_KM ? { cls: "near", label: `${p.city ?? p.cc} · ${d} km` } : { cls: classOfCountry(p.cc, home), label: `${p.city ?? p.cc} · ${spaced(d)} km` };
+        r = d <= (home.radiusKm ?? NEAR_KM) ? { cls: "near", label: `${p.city ?? p.cc} · ${d} km` } : { cls: classOfCountry(p.cc, home), label: `${p.city ?? p.cc} · ${spaced(d)} km` };
       }
       if (RANK[r.cls] < RANK[best.cls]) best = r;
     }

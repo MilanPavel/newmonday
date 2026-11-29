@@ -8,9 +8,10 @@ export type Stats = {
   feeds: number;
   snapshot: string | null;
   scope: string;
+  home: string;
 };
 
-export const NO_STATS: Stats = { read: 0, inArea: 0, matches: 0, needsYou: 0, yourKind: 0, applications: 0, feeds: 0, snapshot: null, scope: "near" };
+export const NO_STATS: Stats = { read: 0, inArea: 0, matches: 0, needsYou: 0, yourKind: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "" };
 
 export async function fetchStats(): Promise<Stats> {
   const res = await fetch("/api/stats");
@@ -43,7 +44,7 @@ export type FeedRow = {
 export type Counted = { text: string; n: number };
 
 export type Sources = {
-  home: { place: string; cc: string; scope: Scope; isDefault: boolean };
+  home: { place: string; cc: string; scope: Scope; radiusKm: number; isDefault: boolean };
   scope: Scope;
   funnel: { read: number; inScope: number; yourKind: number; strong: number };
   feeds: FeedRow[];
@@ -114,3 +115,86 @@ export const addApplication = (card: { title: string; company: string; url?: str
 export const moveApplication = (id: number, stage: Stage, index: number) => send("POST", `/api/applications/${id}/move`, { stage, index });
 export const editApplication = (id: number, edit: { note?: string; nextStep?: string; nextDate?: string | null }) => send("PATCH", `/api/applications/${id}`, edit);
 export const deleteApplication = (id: number) => send("DELETE", `/api/applications/${id}`);
+
+// ---- the profile and the first run ----------------------------------------------------------------------------------
+
+export type Profile = { roles: string[]; skills: string[]; years: number; languages: string[]; wishes: string[]; avoid: string[] };
+export const EMPTY_PROFILE: Profile = { roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [] };
+
+export type ProfileView = {
+  onboarded: boolean;
+  home: { place: string; scope: Scope; radiusKm: number; readable: boolean };
+  profile: Profile;
+  cv: { name: string; chars: number } | null;
+  wishes: string;
+};
+export type PlaceHit = { city: string; cc: string; country: string | null; place: string };
+
+/** What an API call said when it failed. `golem` is false when the app could not use golem. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly golem: boolean | null = null,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, { method, ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
+  } catch {
+    throw new ApiError("the newmonday server did not answer");
+  }
+  const answer: unknown = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(isObj(answer) && typeof answer["error"] === "string" ? answer["error"] : `${url}: ${res.status}`, isObj(answer) && answer["golem"] === false ? false : null);
+  return answer as T;
+}
+
+const isProfileView = (v: unknown): v is ProfileView => isObj(v) && typeof v["onboarded"] === "boolean" && isObj(v["home"]) && isObj(v["profile"]);
+
+export async function fetchProfile(): Promise<ProfileView> {
+  const v = await call<unknown>("GET", "/api/profile");
+  if (!isProfileView(v)) throw new ApiError("/api/profile: not the answer expected");
+  return v;
+}
+export type ProfileSave = { home?: string; scope?: Scope; radiusKm?: number; profile?: Profile };
+export const saveProfile = (save: ProfileSave) => call<ProfileView & { reclassified: boolean }>("PUT", "/api/profile", save);
+export const searchPlaces = async (q: string) => (await call<{ places: PlaceHit[] }>("GET", `/api/places?q=${encodeURIComponent(q)}`)).places;
+export const startIntake = async (body: { cv?: string; cvName?: string; wishes?: string }) => (await call<{ run: string }>("POST", "/api/intake", body)).run;
+export const cancelRun = (id: string) => call<{ canceled: boolean }>("POST", `/api/runs/${id}/cancel`);
+
+/** What the server relays of a run. */
+export type RunOut =
+  | { kind: "step"; key: string; title: string; status: string }
+  | { kind: "state"; state: string; error: string | null }
+  | { kind: "result"; profile: Profile; homePlace: string }
+  | { kind: "error"; message: string };
+
+/** Follow a run's server-sent events until the run ends or `signal` aborts. */
+export async function followRun(id: string, on: (out: RunOut) => void, signal: AbortSignal): Promise<void> {
+  const res = await fetch(`/api/runs/${id}/events`, { signal });
+  if (!res.ok || !res.body) throw new ApiError(`the run's events: ${res.status}`);
+  const reader = res.body.getReader();
+  const decode = new TextDecoder();
+  let buffer = "";
+  let ended = false;
+  const take = (block: string) => {
+    const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("\n");
+    if (!data) return;
+    const out = JSON.parse(data) as RunOut;
+    if (out.kind === "result" || out.kind === "error") ended = true;
+    on(out);
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += decode.decode(value, { stream: true });
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop() ?? "";
+    blocks.forEach(take);
+    if (done) break;
+  }
+  if (buffer.trim()) take(buffer);
+  if (!ended && !signal.aborted) on({ kind: "error", message: "the connection to newmonday ended before the run did" });
+}

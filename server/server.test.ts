@@ -43,7 +43,7 @@ describe("api", () => {
   test("stats are zeros at first", async () => {
     const { status, body } = await get("/api/stats");
     expect(status).toBe(200);
-    expect(body).toEqual({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near" });
+    expect(body).toEqual({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "" });
   });
 
   test("me is null before step 0", async () => {

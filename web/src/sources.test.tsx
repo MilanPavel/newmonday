@@ -9,7 +9,7 @@ const feeds = [
   { feed: "remotive", name: "Remotive", group: "remote", companies: 0, followed: 0, read: 40, near: 0, rok: 9, cz: 0, run: 4, lastRun: { asked: 1, answered: 1, postings: 40, error: null } },
 ];
 const SOURCES = (scope = "near") => ({
-  home: { place: "Prague, Czechia", cc: "CZ", scope: "near", isDefault: true },
+  home: { place: "Prague, Czechia", cc: "CZ", scope: "near", radiusKm: 30, isDefault: true },
   scope,
   funnel: { read: 140, inScope: scope === "near" ? 21 : 80, yourKind: 8, strong: 3 },
   feeds,

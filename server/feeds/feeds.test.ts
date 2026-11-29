@@ -382,7 +382,7 @@ describe("the table of postings", () => {
 
   test("home: the default is Prague, near; one row in people replaces it, and classes follow", () => {
     const db = openDb(":memory:");
-    expect(resolveHome(db)).toMatchObject({ place: "Prague, Czechia", cc: "CZ", scope: "near", isDefault: true });
+    expect(resolveHome(db)).toMatchObject({ place: "Prague, Czechia", cc: "CZ", scope: "near", radiusKm: 30, isDefault: true });
     upsertPosting(db, posting({ feedId: "1", place: { text: "Brno, Czechia", remote: false } }), "acme", 1, "t", person());
     syncHome(db, resolveHome(db));
     expect(count(db, "scope_class = 'cz'")).toBe(1);
@@ -512,7 +512,7 @@ describe("the API", () => {
   test("/api/sources: the funnel, a row per feed, the strings not read", async () => {
     const { get } = await setup();
     const s = await get("/api/sources");
-    expect(s.home).toEqual({ place: "Prague, Czechia", cc: "CZ", scope: "near", isDefault: true });
+    expect(s.home).toEqual({ place: "Prague, Czechia", cc: "CZ", scope: "near", radiusKm: 30, isDefault: true });
     expect(s.feeds).toHaveLength(9);
     const gh = s.feeds.find((f: { feed: string }) => f.feed === "greenhouse");
     expect(gh).toMatchObject({ read: 3, near: 1, companies: 1, followed: 1, lastRun: { asked: 1, answered: 1, postings: 3 } });

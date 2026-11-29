@@ -95,7 +95,7 @@ export function closeStale(db: Database, feed: string, source: string | null, ru
   return db.query(`UPDATE postings SET closed_at = ? WHERE ${where} AND closed_at IS NULL AND last_run <= ?`).run(now, ...args, run - 3).changes;
 }
 
-const signature = (p: Person) => `${p.cc}|${p.lat}|${p.lon}|${p.roles.join(",")}`;
+const signature = (p: Person) => `${p.cc}|${p.lat}|${p.lon}|${p.roles.join(",")}|${p.radiusKm ?? ""}`;
 
 /** Classify every posting again (class, label, pre-score) for the person's home and roles. Cheap: nothing is fetched. */
 export function reclassifyAll(db: Database, person: Person): number {

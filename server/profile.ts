@@ -1,0 +1,129 @@
+import type { Database } from "bun:sqlite";
+import { Refused } from "./applications.ts";
+import { isScope, resolveHome, SCOPES } from "./feeds/home.ts";
+import { gazetteer, NEAR_KM, readText } from "./feeds/places.ts";
+import { syncHome } from "./feeds/store.ts";
+
+/** What golem's `intake` returns and what the person confirms: the lists are free text, one short phrase each. */
+export type Profile = { roles: string[]; skills: string[]; years: number; languages: string[]; wishes: string[]; avoid: string[] };
+
+export const EMPTY_PROFILE: Profile = Object.freeze({ roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [] }) as Profile;
+
+const LISTS = ["roles", "skills", "languages", "wishes", "avoid"] as const;
+const MAX_ITEMS = 60;
+const MAX_TEXT = 120;
+export const MAX_CV = 200_000;
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * A profile from untrusted JSON. `strict` refuses what is not a profile (the person's edit);
+ * otherwise (golem's answer) it takes what it can and returns null only for a non-object.
+ */
+export function readProfile(raw: unknown, strict: boolean): Profile | null {
+  if (!isObj(raw)) {
+    if (strict) throw new Refused("the profile must be an object");
+    return null;
+  }
+  const out: Profile = { roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [] };
+  for (const key of LISTS) {
+    const v = raw[key];
+    if (strict && (!Array.isArray(v) || v.some((x) => typeof x !== "string"))) throw new Refused(`${key} must be a list of text`);
+    const seen = new Set<string>();
+    for (const x of Array.isArray(v) ? v : []) {
+      const t = typeof x === "string" ? x.trim().replace(/\s+/g, " ").slice(0, MAX_TEXT) : "";
+      if (t && !seen.has(t.toLowerCase())) {
+        seen.add(t.toLowerCase());
+        out[key].push(t);
+      }
+    }
+    if (out[key].length > MAX_ITEMS) {
+      if (strict) throw new Refused(`${key} holds more than ${MAX_ITEMS} entries`);
+      out[key].length = MAX_ITEMS;
+    }
+  }
+  const years = raw["years"];
+  if (typeof years === "number" && Number.isFinite(years)) out.years = Math.min(70, Math.max(0, Math.round(years)));
+  else if (strict && years !== undefined) throw new Refused("years must be a number");
+  return out;
+}
+
+function stored(db: Database): { profile: Profile; place: string; scope: string; radius: number; cv: string; cvName: string; wishes: string; confirmedAt: string | null } | null {
+  const row = db
+    .query("SELECT profile, home_place AS place, scope, radius_km AS radius, cv, cv_name AS cvName, wishes, confirmed_at AS confirmedAt FROM people ORDER BY id LIMIT 1")
+    .get() as { profile: string; place: string; scope: string; radius: number; cv: string; cvName: string; wishes: string; confirmedAt: string | null } | null;
+  if (!row) return null;
+  let profile = EMPTY_PROFILE;
+  try {
+    profile = readProfile(JSON.parse(row.profile), false) ?? EMPTY_PROFILE;
+  } catch {
+    // an unreadable profile is an empty one
+  }
+  return { ...row, profile };
+}
+
+export type ProfileView = {
+  /** True once the person has confirmed or typed a profile. Until then the page offers the first run. */
+  onboarded: boolean;
+  home: { place: string; scope: string; radiusKm: number; /** The gazetteer reads the place. */ readable: boolean };
+  profile: Profile;
+  cv: { name: string; chars: number } | null;
+  wishes: string;
+};
+
+export function profileView(db: Database): ProfileView {
+  const row = stored(db);
+  if (!row) return { onboarded: false, home: { place: "", scope: "near", radiusKm: NEAR_KM, readable: false }, profile: EMPTY_PROFILE, cv: null, wishes: "" };
+  const readable = readText(row.place, gazetteer()).places.some((p) => p.lat !== null);
+  return {
+    onboarded: row.confirmedAt !== null,
+    home: { place: row.place, scope: row.scope, radiusKm: row.radius, readable },
+    profile: row.profile,
+    cv: row.cv ? { name: row.cvName, chars: row.cv.length } : null,
+    wishes: row.wishes,
+  };
+}
+
+/** The one person (id 1) at this step. */
+export const PERSON = 1;
+
+export function ensurePerson(db: Database): void {
+  db.query("INSERT OR IGNORE INTO people (id, name) VALUES (?, '')").run(PERSON);
+}
+
+export type Saved = ProfileView & { reclassified: boolean };
+
+/**
+ * Save what the person typed or confirmed: home place, scope, radius and/or the profile. A change of
+ * home, radius or wanted roles classifies all postings again. Giving a profile marks the person as set up.
+ */
+export function saveProfile(db: Database, body: unknown, now: Date): Saved {
+  if (!isObj(body)) throw new Refused("a JSON object is needed");
+  const sets: string[] = [];
+  const args: (string | number)[] = [];
+  if (body["home"] !== undefined) {
+    if (typeof body["home"] !== "string" || body["home"].length > 80) throw new Refused("home must be a place name of at most 80 characters");
+    sets.push("home_place = ?");
+    args.push(body["home"].trim());
+  }
+  if (body["scope"] !== undefined) {
+    if (!isScope(body["scope"])) throw new Refused(`scope must be one of ${SCOPES.join(", ")}`);
+    sets.push("scope = ?");
+    args.push(body["scope"]);
+  }
+  if (body["radiusKm"] !== undefined) {
+    const r = body["radiusKm"];
+    if (typeof r !== "number" || !Number.isInteger(r) || r < 1 || r > 300) throw new Refused("radiusKm must be a whole number from 1 to 300");
+    sets.push("radius_km = ?");
+    args.push(r);
+  }
+  if (body["profile"] !== undefined) {
+    const profile = readProfile(body["profile"], true);
+    sets.push("profile = ?", "confirmed_at = COALESCE(confirmed_at, ?)");
+    args.push(JSON.stringify(profile), now.toISOString());
+  }
+  ensurePerson(db);
+  if (sets.length) db.query(`UPDATE people SET ${sets.join(", ")} WHERE id = ?`).run(...args, PERSON);
+  const reclassified = syncHome(db, resolveHome(db));
+  return { ...profileView(db), reclassified };
+}
