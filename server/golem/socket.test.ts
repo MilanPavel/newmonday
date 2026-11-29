@@ -82,7 +82,8 @@ const entry = (name: string, extra: Record<string, unknown> = {}) => ({
   id: `${FOLDER}/workflows/${name}.py::${name}`,
   name,
   path: `${FOLDER}/workflows/${name}.py`,
-  project: FOLDER,
+  // What a real daemon sends: the folder the workflow's file is in.
+  project: `${FOLDER}/workflows`,
   state: "ok",
   ...extra,
 });
@@ -117,6 +118,19 @@ test("start finds the workflow in newmonday's folder, sends the input and return
   expect(called("workflow.start")[0]?.params).toEqual({ id: ID, inputs: { cv: "text" } });
   await runs.start("prepare_application", {}, { user: "u1" });
   expect(called("workflow.list")).toHaveLength(1);
+});
+
+test("start also finds a workflow whose project is the app's folder itself (older daemons)", async () => {
+  const runs = await connect();
+  daemon.answers["workflow.list"] = () => ({ workflows: [entry("intake", { project: FOLDER })] });
+  daemon.answers["workflow.start"] = () => ({ workflow_run_id: "wr_old" });
+  expect(await runs.start("intake", { cv: "x" }, { user: "person-1" })).toBe("wr_old");
+});
+
+test("a workflow of the same name in another folder is not ours", async () => {
+  const runs = await connect();
+  daemon.answers["workflow.list"] = () => ({ workflows: [entry("intake", { project: "/somewhere/else/workflows" })] });
+  await expect(runs.start("intake", { cv: "x" }, { user: "person-1" })).rejects.toThrow(/does not list the workflow intake/);
 });
 
 test("start says why a workflow cannot run, and does not send the user anywhere", async () => {

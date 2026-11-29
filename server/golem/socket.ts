@@ -47,7 +47,9 @@ export function socketRuns(client: WorkflowClient, folder: string = GOLEM_DIR): 
     if (known !== undefined) return known;
     await client.ready;
     const { workflows } = await client.listWorkflows([folder]);
-    const found = workflows.find((w) => w.name === name && w.project === folder);
+    // golem names a workflow's project by the folder its file is in (`<folder>/workflows`); older daemons named the project folder itself.
+    const homes = [folder, join(folder, "workflows")];
+    const found = workflows.find((w) => w.name === name && typeof w.project === "string" && homes.includes(w.project.replace(/\/+$/, "")));
     if (found === undefined) {
       throw new Error(`golem does not list the workflow ${name} in ${folder}; trust the folder first (golem/README.md)`);
     }
