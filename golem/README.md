@@ -1,6 +1,6 @@
 # newmonday / golem
 
-The part of newmonday that golem runs: workflows and agents. In serve mode this folder becomes `/app`. Until then (step 0, on one Mac) the daemon reads it where it is. No change to golem is needed.
+The part of newmonday that golem runs: workflows and agents. In serve mode this folder is `/app`. At step 0 (one Mac, the socket) the daemon reads it where it is. No change to golem is needed.
 
 | Path | What |
 |---|---|
@@ -31,6 +31,20 @@ extra_dirs = ["/Users/you/repos/newmonday/golem/agents"]
 
 Gap: none that blocks step 0. The two settings above are the price of the folder being called `agents` and of the folder being trusted; a served golem (21.1) reads `/app` itself and needs neither.
 
+## As `/app` of a served golem (step 1)
+
+A served golem reads this folder as its definition (`GOLEM_APP`, mounted read-only at `/app` in a container) and needs neither of the two settings above:
+
+| Path | Where golem expects it |
+|---|---|
+| `config.toml` | `$GOLEM_APP/config.toml`: `default_model`, the provider's `api_key_env` (the key is read from the environment, never written here) and `[serve] ask = "app"`, so a review waits as an interrupt for the app's person instead of being answered "reject". |
+| `workflows/*.py` | `$GOLEM_APP/workflows/` |
+| `agents/*.md` | `$GOLEM_APP/agents/` (the `[agents] extra_dirs` of step 0 is not needed) |
+
+`golem serve check` with `GOLEM_APP` set to this folder (and the model's key variable set) prints `ok`, or one line for each problem. The `researcher` agent uses `web_search` and `web_fetch`, which serve mode has. At step 0 golem does not read `config.toml` here, only `~/.golem/config.toml`. The state golem writes goes to `GOLEM_HOME` (`/data` in a container), not to this folder.
+
+The app's side of this is in the README at the root: `GOLEM_URL`, `GOLEM_KEY`, compose.
+
 ## Try it
 
 The daemon must be running, with a model set up. From the repository root (a golem daemon is running):
@@ -53,4 +67,4 @@ bun test server/golem
 
 ## From the app
 
-`server/golem/` has the one interface the rest of the app uses (`GolemRuns` in `types.ts`): `start(name, input, {user})`, `status`, `output`, `events`, `cancel`, `answer(id, interrupt, verdict, text)`. `socket.ts` implements it over the daemon's socket with `@golem/client`. States are the serve API's: `submitted`, `working`, `input-required`, `completed`, `failed`, `canceled`. Over the socket golem has one person, so `user` is not sent; the HTTP implementation (22.10) uses it.
+`server/golem/` has the one interface the rest of the app uses (`GolemRuns` in `types.ts`): `start(name, input, {user})`, `status`, `output`, `events`, `cancel`, `answer(id, interrupt, verdict, text)`. `socket.ts` implements it over the daemon's socket with `@golem/client`, `http.ts` over `golem serve`'s HTTP API with `fetch`; `select.ts` picks one from `GOLEM_URL`. `contract.ts` is the one test suite both pass. States are the serve API's: `submitted`, `working`, `input-required`, `completed`, `failed`, `canceled`. Over the socket golem has one person, so `user` is not sent; over HTTP it goes on every call.

@@ -7,7 +7,8 @@ import { join } from "node:path";
 const PROTOCOL_MAJOR = 2;
 const PROTOCOL_MINOR = 188;
 import { connectRuns } from "./socket.ts";
-import type { GolemRuns, RunEvent } from "./types.ts";
+import { runContract, type Harness, type Scripted } from "./contract.ts";
+import { ENDED, type GolemRuns, type RunEvent } from "./types.ts";
 
 const FOLDER = "/app/golem";
 const ID = "/app/golem/workflows/prepare_application.py::prepare_application";
@@ -200,3 +201,67 @@ test("events of a run that has ended give its state and stop", async () => {
   for await (const event of runs.events("wr_1")) seen.push(event);
   expect(seen).toEqual([{ kind: "state", state: "failed", error: "boom" }]);
 });
+
+const GOLEM_STATES: Record<string, string> = {
+  submitted: "pending",
+  working: "running",
+  "input-required": "waiting",
+  completed: "done",
+  failed: "failed",
+  canceled: "cancelled",
+};
+
+/** The socket fake, scripted through the contract's Harness. */
+async function socketHarness(): Promise<Harness> {
+  const runs = await connect();
+  let script: Scripted = { state: "working" };
+  const started: { name: string; input: unknown }[] = [];
+  const answered: { interrupt: string; verdict: string; text?: string }[] = [];
+  let cancelled = 0;
+  daemon.answers["workflow.start"] = (p) => {
+    started.push({ name: "prepare_application", input: p["inputs"] });
+    return { workflow_run_id: "wr_1" };
+  };
+  daemon.answers["workflow.status"] = () => ({
+    run: info(GOLEM_STATES[script.state] ?? "", {
+      ...(script.error === undefined ? {} : { error: script.error }),
+      ...(script.output === undefined ? {} : { result: script.output }),
+    }),
+    steps: [],
+    reviews: (script.reviews ?? []).map((r) => ({ key: r.interrupt, ask: r.ask, draft: r.draft, answered: false, created_at: "now" })),
+  });
+  daemon.answers["workflow.cancel"] = () => {
+    cancelled++;
+    return { cancelled: !ENDED.includes(script.state) };
+  };
+  daemon.answers["workflow.review.answer"] = (p) => {
+    const text = p["text"];
+    answered.push({ interrupt: String(p["key"]), verdict: String(p["verdict"]), ...(typeof text === "string" ? { text } : {}) });
+    return { run: info("running") };
+  };
+  return {
+    runs,
+    id: "wr_1",
+    set: (run) => {
+      script = run;
+    },
+    async listening() {
+      while (called("workflow.status").length === 0) await new Promise((r) => setTimeout(r, 5));
+    },
+    emit(event, other = false) {
+      const workflow_run_id = other ? "wr_other" : "wr_1";
+      if (event.kind === "step") {
+        daemon.notify(`workflow.step.${event.status}`, { workflow_run_id, key: event.key, kind: "agent", status: event.status, title: event.title });
+      } else {
+        const status = GOLEM_STATES[event.state] ?? "";
+        daemon.notify(`workflow.run.${status}`, { workflow_run_id, status, name: "x", workflow_id: "x" });
+      }
+    },
+    started: () => started,
+    answered: () => answered,
+    cancelled: () => cancelled,
+    stop: () => undefined, // the afterEach above closes the client and the daemon
+  };
+}
+
+runContract("socket", socketHarness);

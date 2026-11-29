@@ -1,9 +1,9 @@
 /**
- * `just try <workflow> <input.json>`: runs one newmonday workflow on the running daemon and
+ * `just try <workflow> <input.json>`: runs one newmonday workflow on the local daemon, or on a served golem when GOLEM_URL is set, and
  * prints its output. A review the run raises is shown and asked on the terminal.
  */
 import { readFileSync } from "node:fs";
-import { connectRuns } from "./socket.ts";
+import { openRuns, personUser } from "./select.ts";
 import type { GolemRuns, Verdict, WorkflowName } from "./types.ts";
 
 const NAMES: readonly WorkflowName[] = ["intake", "score_one", "nightly_scout", "prepare_application"];
@@ -29,9 +29,11 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const input = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-  const { runs, close } = connectRuns();
+  const user = personUser(Number(process.env["NEWMONDAY_PERSON"] ?? "1"));
+  const { runs, close, mode } = openRuns(process.env, user);
+  console.error(`golem over ${mode}`);
   try {
-    const id = await runs.start(name as WorkflowName, input, { user: "try" });
+    const id = await runs.start(name as WorkflowName, input, { user });
     console.error(`run ${id}`);
     for await (const event of runs.events(id)) {
       if (event.kind === "step") console.error(`  ${event.status.padEnd(8)} ${event.title}`);
