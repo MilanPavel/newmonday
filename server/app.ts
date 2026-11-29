@@ -8,6 +8,7 @@ import { follow } from "./feeds/ingest.ts";
 import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import { cancelRun, relayRun, runRow, startIntake, type RunOut } from "./intake.ts";
 import { profileView, saveProfile } from "./profile.ts";
+import { answerPreparation, cancelPreparation, preparation, relayPreparation, startPreparation, studioOf, waitingCount } from "./studio.ts";
 import { searchPlaces } from "./feeds/places.ts";
 import { resolveHome, scopeSql } from "./feeds/home.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
@@ -32,7 +33,7 @@ export type Stats = {
 
 const one = (db: Database, sql: string): number => (db.query(sql).get() as { n: number }).n;
 
-/** NEEDS YOU: the strong matches not yet moved or sent away, and the pipeline cards whose next date is today or past. */
+/** NEEDS YOU: the strong matches not yet moved or sent away, the pipeline cards whose next date is today or past, and the drafts waiting for you. */
 export function stats(db: Database, now: Date = new Date()): Stats {
   const person = resolveHome(db);
   const scope = person.scope;
@@ -42,7 +43,7 @@ export function stats(db: Database, now: Date = new Date()): Stats {
     inArea: one(db, `SELECT COUNT(*) AS n FROM postings WHERE ${open} AND ${scopeSql(scope)}`),
     yourKind: one(db, `SELECT COUNT(*) AS n FROM postings WHERE ${open} AND ${scopeSql(scope)} AND prescore >= ${KIND_MIN}`),
     matches: one(db, "SELECT COUNT(*) AS n FROM matches WHERE state = 'new'"),
-    needsYou: strongWaiting(db) + dueCount(db, now),
+    needsYou: strongWaiting(db) + dueCount(db, now) + waitingCount(db),
     applications: one(db, "SELECT COUNT(*) AS n FROM applications"),
     feeds: one(db, `SELECT COUNT(DISTINCT feed) AS n FROM postings WHERE ${open}`),
     snapshot: (db.query(`SELECT MAX(last_seen) AS t FROM postings WHERE ${open}`).get() as { t: string | null }).t,
@@ -233,6 +234,59 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (re
       throw err;
     }
   };
+  /** The studio: one posting's screen, the start of a preparation, and a preparation's events, answer and cancel. */
+  const studio = async (req: Request, path: string): Promise<Response | null> => {
+    const m = /^\/api\/(studio|preparations)\/(\d+)(?:\/(prepare|events|answer|cancel))?$/.exec(path);
+    if (!m) return null;
+    const id = Number(m[2]);
+    const sub = m[3] ?? "";
+    try {
+      if (m[1] === "studio") {
+        if (!sub && req.method === "GET") {
+          const view = studioOf(db, id);
+          const golem = await hub.get().then(
+            () => ({ available: true, reason: null }),
+            (e: unknown) => ({ available: false, reason: e instanceof Error ? e.message : String(e) }),
+          );
+          return json({ ...view, golem });
+        }
+        if (sub === "prepare" && req.method === "POST") {
+          try {
+            return json({ preparation: await startPreparation(db, hub, id, await body(req), now()) }, 201);
+          } catch (err) {
+            if (err instanceof Refused) throw err;
+            return json({ error: err instanceof GolemUnavailable ? err.message : `golem could not start the run: ${err instanceof Error ? err.message : String(err)}`, golem: false }, 503);
+          }
+        }
+        return json({ error: "method not allowed" }, 405);
+      }
+      if (!sub && req.method === "GET") return json({ preparation: preparation(db, id) });
+      if (sub === "events" && req.method === "GET") {
+        preparation(db, id);
+        return eventStream(relayPreparation(db, hub, id, now));
+      }
+      if (sub === "answer" && req.method === "POST") {
+        try {
+          return json({ preparation: await answerPreparation(db, hub, id, await body(req), now()) });
+        } catch (err) {
+          if (err instanceof Refused) throw err;
+          return json({ error: err instanceof Error ? err.message : String(err), golem: false }, 503);
+        }
+      }
+      if (sub === "cancel" && req.method === "POST") {
+        try {
+          return json({ canceled: await cancelPreparation(db, hub, id, now()) });
+        } catch (err) {
+          if (err instanceof Refused) throw err;
+          return json({ error: err instanceof Error ? err.message : String(err), golem: false }, 503);
+        }
+      }
+      return json({ error: "method not allowed" }, 405);
+    } catch (err) {
+      if (err instanceof Refused) return json({ error: err.message }, err.status);
+      throw err;
+    }
+  };
   const api = async (req: Request, url: URL): Promise<Response> => {
     const path = url.pathname;
     const q = url.searchParams;
@@ -242,6 +296,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (re
     if (own) return own;
     const scoring = await matches(req, path, q);
     if (scoring) return scoring;
+    const prep = await studio(req, path);
+    if (prep) return prep;
     if (path === "/api/companies" && req.method === "POST") {
       const body = (await req.json().catch(() => null)) as { name?: unknown } | null;
       const name = typeof body?.name === "string" ? body.name.trim() : "";
