@@ -971,3 +971,140 @@ textarea.inp {
     max-height: none;
   }
 }
+
+/* profile and first run */
+.view[data-route="profile"] h1.big,
+.view[data-route="start"] h1.big {
+  font-size: 30px;
+}
+.field {
+  margin: 12px 0;
+  position: relative;
+}
+.field > label,
+.field > .lab {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.field .inp {
+  width: 100%;
+}
+.field .inp.short {
+  width: 110px;
+}
+.field .scope {
+  margin: 0;
+}
+textarea.inp.cv {
+  min-height: 150px;
+  font-size: 12px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  border: 1px solid var(--line2);
+  background: var(--sunk);
+  padding: 5px;
+}
+.chips:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.chips .inp.chipin {
+  flex: 1;
+  min-width: 140px;
+  width: auto;
+  border: 0;
+  background: none;
+  padding: 2px 5px;
+  box-shadow: none;
+}
+.tag.chip {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  background: var(--paper);
+  color: var(--ink);
+}
+.tag.chip button {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
+}
+.tag.chip button:hover {
+  color: var(--rose);
+}
+.sugg {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  border: 1px solid var(--line2);
+  background: var(--paper);
+  box-shadow: 0 6px 16px #0002;
+}
+.sugg button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 5px 10px;
+  font: inherit;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.sugg button:hover,
+.sugg button:focus-visible {
+  background: var(--accent-soft);
+}
+.filerow {
+  margin-top: 6px;
+}
+.filerow label {
+  cursor: pointer;
+  text-decoration: underline;
+  color: var(--accent);
+  font-size: 12px;
+}
+.sr:focus-visible + .faint,
+.filerow:focus-within label {
+  outline: 2px solid var(--accent);
+}
+.startform,
+.view[data-route="start"] .card,
+.view[data-route="profile"] .card {
+  margin-bottom: 14px;
+}
+.row .lnk:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.steps.read li {
+  padding: 3px 0;
+}
+.review {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line2);
+}
+.done h2.big {
+  font-size: 34px;
+  margin: 0 0 8px;
+}
+.view[data-route="start"] {
+  max-width: 760px;
+}

@@ -50,6 +50,16 @@ Data lives in one SQLite file, `$NEWMONDAY_DATA` (default `~/.newmonday/newmonda
 
 `#pipeline` is the board: saved, drafting, applied, interview, offer, closed. Drag a card, or press space on it, move it with the arrow keys and press space again. A card opens a side panel (note, next step and date, history, link). The header counter NEEDS YOU adds the cards whose next date is today or past to the matches waiting for review. API: `GET/POST /api/applications`, `POST /api/applications/:id/move`, `PATCH` and `DELETE /api/applications/:id`.
 
+## Profile and first run
+
+`#start` is the first run, `#profile` the screen after it. A person with no confirmed profile is sent to `#start` once, from the bare address. It asks where you live (a search box over the gazetteer), how far to look (near me, my country, Europe, anywhere), what role you want and your CV. golem's `intake` reads the CV and the page shows the run's steps live; the profile it returns is reviewed and edited, and nothing is saved as the profile until you press the button. The Profile screen edits every field by hand, sets the home, the scope and the "near" radius (30 km by default), and can read the stored CV again. A new home, radius or wanted roles sort all postings again.
+
+- **CV.** Paste text or choose a `.txt` or `.md` file. **PDF is not read**: neither Bun nor the installed packages extract PDF text, and a hand-written parser would not be sound, so the screen says PDF comes later. The original text stays in `people.cv`; what goes to golem passes `stripContacts` first (email, links, phone numbers, street addresses), as does the "what role" line.
+- **golem.** `server/main.ts` opens golem in one place, lazily (`server/golem/hub.ts` over `openRuns`): socket or `GOLEM_URL`. Without golem the server runs as before; an intake answers `503` with the reason (`golem did not answer`, a bad `GOLEM_URL`, a missing key), the screen says so, keeps the form, and the profile can be filled by hand. Each run is a row of `runs` (kind, golem's run id, status, started, finished, error, the profile it returned; `cost` stays empty until golem reports one).
+- **Live steps.** `GET /api/runs/:id/events` is server-sent events, one JSON object per `data:` line (`step`, `state`, `result`, `error`), ending with the run. A finished run is answered from the database.
+
+API: `GET`/`PUT /api/profile` (`{home, scope, radiusKm, profile}`, any of them), `GET /api/places?q=`, `POST /api/intake` (`{cv?, cvName?, wishes?}`; no `cv` reads the stored one), `GET /api/runs/:id`, `GET /api/runs/:id/events`, `POST /api/runs/:id/cancel`.
+
 ## Feeds
 
 `just ingest` reads the public job feeds once, no model and no golem. Flags: `just ingest --companies 40` (only that many followed companies, spread over the feeds), `--feeds greenhouse,remotive`, `--pages 3` (page cap for the feeds with pages). Then open `#sources`.

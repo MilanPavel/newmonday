@@ -3,6 +3,10 @@ import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { board, create, dueCount, edit, move, Refused, remove } from "./applications.ts";
 import { follow } from "./feeds/ingest.ts";
+import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
+import { cancelRun, relayRun, runRow, startIntake, type RunOut } from "./intake.ts";
+import { profileView, saveProfile } from "./profile.ts";
+import { searchPlaces } from "./feeds/places.ts";
 import { resolveHome, scopeSql } from "./feeds/home.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
 import { companies, postings, scopeOf, sources } from "./feeds/queries.ts";
@@ -20,13 +24,16 @@ export type Stats = {
   feeds: number;
   snapshot: string | null;
   scope: string;
+  /** The person's home place; empty until they set one (the default home is not theirs). */
+  home: string;
 };
 
 const one = (db: Database, sql: string): number => (db.query(sql).get() as { n: number }).n;
 
 /** NEEDS YOU: the matches waiting for review, and the pipeline cards whose next date is today or past. */
 export function stats(db: Database, now: Date = new Date()): Stats {
-  const scope = resolveHome(db).scope;
+  const person = resolveHome(db);
+  const scope = person.scope;
   const open = "closed_at IS NULL";
   return {
     read: one(db, `SELECT COUNT(*) AS n FROM postings WHERE ${open}`),
@@ -38,6 +45,7 @@ export function stats(db: Database, now: Date = new Date()): Stats {
     feeds: one(db, `SELECT COUNT(DISTINCT feed) AS n FROM postings WHERE ${open}`),
     snapshot: (db.query(`SELECT MAX(last_seen) AS t FROM postings WHERE ${open}`).get() as { t: string | null }).t,
     scope,
+    home: person.isDefault ? "" : person.place,
   };
 }
 
@@ -48,7 +56,40 @@ export type AppDeps = {
   http?: Http;
   /** The clock; tests pass a fixed one. */
   now?: () => Date;
+  /** How the app reaches golem. Without it every call that needs golem says so. */
+  golem?: GolemHub;
 };
+
+const NO_GOLEM: GolemHub = {
+  get: () => Promise.reject(new GolemUnavailable("this server was started without golem")),
+};
+
+const KEEPALIVE_MS = 8000;
+
+/** A run's events as server-sent events: one `data:` line of JSON each, a comment now and then, ending with the run. */
+function eventStream(events: AsyncGenerator<RunOut>): Response {
+  const enc = new TextEncoder();
+  let ping: ReturnType<typeof setInterval> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      ping = setInterval(() => controller.enqueue(enc.encode(": keepalive\n\n")), KEEPALIVE_MS);
+      try {
+        for await (const out of events) controller.enqueue(enc.encode(`data: ${JSON.stringify(out)}\n\n`));
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        controller.enqueue(enc.encode(`data: ${JSON.stringify({ kind: "error", message } satisfies RunOut)}\n\n`));
+      } finally {
+        clearInterval(ping);
+        controller.close();
+      }
+    },
+    async cancel() {
+      clearInterval(ping);
+      await events.return(undefined);
+    },
+  });
+  return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+}
 
 /** The request handler: the JSON API under /api, else the built page. */
 export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (req: Request) => Response | Promise<Response> {
@@ -95,11 +136,61 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (re
       throw err;
     }
   };
+  const hub = deps.golem ?? NO_GOLEM;
+  const body = async (req: Request): Promise<unknown> => req.json().catch(() => null);
+  /** The profile, the home, the CV and the runs of the first run and of "read my CV again". */
+  const profile = async (req: Request, path: string, q: URLSearchParams): Promise<Response | null> => {
+    try {
+      if (path === "/api/profile") {
+        if (req.method === "GET") return json(profileView(db));
+        if (req.method === "PUT") return json(saveProfile(db, await body(req), now()));
+        return json({ error: "method not allowed" }, 405);
+      }
+      if (path === "/api/places" && req.method === "GET") return json({ places: searchPlaces(q.get("q") ?? "") });
+      if (path === "/api/intake" && req.method === "POST") {
+        try {
+          return json({ run: await startIntake(db, hub, await body(req), now()) }, 201);
+        } catch (err) {
+          if (err instanceof Refused) throw err;
+          // golem is not there, or refused: say why, and keep what the person typed (the CV is stored).
+          return json({ error: err instanceof GolemUnavailable ? err.message : `golem could not start the run: ${err instanceof Error ? err.message : String(err)}`, golem: false }, 503);
+        }
+      }
+      const m = /^\/api\/runs\/([\w.:-]{1,80})(\/events|\/cancel)?$/.exec(path);
+      if (m) {
+        const id = m[1] ?? "";
+        if (m[2] === "/events" && req.method === "GET") {
+          if (!runRow(db, id)) throw new Refused("no such run", 404);
+          return eventStream(relayRun(db, hub, id, now));
+        }
+        if (m[2] === "/cancel" && req.method === "POST") {
+          try {
+            return json({ canceled: await cancelRun(db, hub, id, now()) });
+          } catch (err) {
+            if (err instanceof Refused) throw err;
+            return json({ error: err instanceof Error ? err.message : String(err) }, 503);
+          }
+        }
+        if (!m[2] && req.method === "GET") {
+          const row = runRow(db, id);
+          if (!row) throw new Refused("no such run", 404);
+          return json({ id, kind: row.kind, status: row.status, error: row.error, result: row.result ? JSON.parse(row.result) : null });
+        }
+        return json({ error: "method not allowed" }, 405);
+      }
+      return null;
+    } catch (err) {
+      if (err instanceof Refused) return json({ error: err.message }, err.status);
+      throw err;
+    }
+  };
   const api = async (req: Request, url: URL): Promise<Response> => {
     const path = url.pathname;
     const q = url.searchParams;
     const mine = await applications(req, path);
     if (mine) return mine;
+    const own = await profile(req, path, q);
+    if (own) return own;
     if (path === "/api/companies" && req.method === "POST") {
       const body = (await req.json().catch(() => null)) as { name?: unknown } | null;
       const name = typeof body?.name === "string" ? body.name.trim() : "";

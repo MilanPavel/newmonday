@@ -145,6 +145,19 @@ CREATE TABLE application_history (
 CREATE INDEX application_history_app ON application_history(application, id);
 `,
   },
+  {
+    id: 4,
+    sql: `
+ALTER TABLE people ADD COLUMN radius_km INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE people ADD COLUMN cv TEXT NOT NULL DEFAULT '';
+ALTER TABLE people ADD COLUMN cv_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE people ADD COLUMN wishes TEXT NOT NULL DEFAULT '';
+ALTER TABLE people ADD COLUMN confirmed_at TEXT;
+ALTER TABLE runs ADD COLUMN cost REAL;
+ALTER TABLE runs ADD COLUMN error TEXT;
+ALTER TABLE runs ADD COLUMN result TEXT;
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

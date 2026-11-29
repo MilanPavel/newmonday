@@ -43,18 +43,29 @@ export const ROUTES = [
     key: "profile",
     label: "profile",
     cmd: "whoami --everything",
-    title: "No profile yet.",
-    lede: "What newmonday knows about you: your CV, your home place, how far you will go. You can export or erase all of it.",
-    hint: "This is step 0 of newmonday.",
+    title: "What newmonday knows about you.",
+    lede: "Your home place, how far you will go, the roles you want, and your CV. Change any of it.",
+    hint: "Start with your CV, or fill it in by hand.",
   },
 ] as const;
 
-export type RouteKey = (typeof ROUTES)[number]["key"];
+/** The first run. It is not in the rail: the page sends a person without a profile here once. */
+export const START = {
+  key: "start",
+  label: "start",
+  cmd: "init --first-run",
+  title: "Start with your CV. That's the whole form.",
+  lede: "",
+  hint: "",
+} as const;
+
+export type RouteKey = (typeof ROUTES)[number]["key"] | typeof START.key;
 
 export const DEFAULT_ROUTE: RouteKey = "today";
 
 /** The route a location hash names; anything else is the default. */
 export function routeOf(hash: string): RouteKey {
   const key = hash.replace(/^#\/?/, "");
+  if (key === START.key) return START.key;
   return ROUTES.find((r) => r.key === key)?.key ?? DEFAULT_ROUTE;
 }

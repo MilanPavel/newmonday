@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { fetchStats, NO_STATS, type Stats } from "./api.ts";
+import { fetchProfile, fetchStats, NO_STATS, type ProfileView, type Stats } from "./api.ts";
 import { GolemBadge } from "./golem-badge.tsx";
 import { PipelineScreen } from "./pipeline.tsx";
-import { ROUTES, routeOf, type RouteKey } from "./routes.ts";
+import { ProfileScreen } from "./profile.tsx";
+import { ROUTES, routeOf, START, type RouteKey } from "./routes.ts";
 import { SourcesScreen } from "./sources.tsx";
+import { StartScreen } from "./start.tsx";
 
 function useRoute(): RouteKey {
   const [route, setRoute] = useState(() => routeOf(window.location.hash));
@@ -15,7 +17,7 @@ function useRoute(): RouteKey {
   return route;
 }
 
-function useStats(): { stats: Stats; live: boolean; refresh: () => void } {
+function useStats(): { stats: Stats; live: boolean; tick: number; refresh: () => void } {
   const [state, setState] = useState<{ stats: Stats; live: boolean }>({ stats: NO_STATS, live: false });
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((n) => n + 1), []);
@@ -29,7 +31,27 @@ function useStats(): { stats: Stats; live: boolean; refresh: () => void } {
       alive = false;
     };
   }, [tick]);
-  return { ...state, refresh };
+  return { ...state, tick, refresh };
+}
+
+/** The profile once, to send a person who has none to the first run (only from the bare address). */
+function useFirstRun(tick: number): ProfileView | null {
+  const [view, setView] = useState<ProfileView | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetchProfile().then(
+      (v) => {
+        if (!alive) return;
+        setView(v);
+        if (!v.onboarded && window.location.hash === "") window.location.hash = "#start";
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [tick]);
+  return view;
 }
 
 const reduced = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -50,6 +72,7 @@ function useTyped(text: string): string {
   return typed.text === text ? text.slice(0, typed.n) : "";
 }
 
+const city = (place: string) => place.split(",")[0] ?? place;
 const fmt = (n: number) => n.toLocaleString("en");
 
 const SCOPE_WORDS: Record<string, string> = { near: "near me", country: "my country", europe: "Europe", anywhere: "anywhere" };
@@ -81,9 +104,10 @@ function Stat({ label, value, acc = false }: { label: string; value: string; acc
 
 export function App() {
   const route = useRoute();
-  const { stats, live, refresh } = useStats();
+  const { stats, live, tick, refresh } = useStats();
   const clock = useClock();
-  const current = ROUTES.find((r) => r.key === route) ?? ROUTES[0];
+  const profile = useFirstRun(tick);
+  const current = route === START.key ? START : (ROUTES.find((r) => r.key === route) ?? ROUTES[0]);
   const typed = useTyped(current.cmd);
 
   return (
@@ -97,7 +121,10 @@ export function App() {
           </span>
           <span>newmonday — ~/jobs — {current.cmd}</span>
           <span className="sp" />
-          <span className="dim">{fmt(stats.feeds)} feeds</span>
+          <span className="dim">
+            {stats.home ? `home ${city(stats.home)} · ` : ""}
+            {fmt(stats.feeds)} feeds
+          </span>
         </div>
         <div className="hud">
           <div>
@@ -159,12 +186,12 @@ export function App() {
           <div className="crumbline">
             newmonday / <b>{current.label}</b>
           </div>
-          {route === "sources" || route === "pipeline" ? (
+          {route === "sources" || route === "pipeline" || route === "profile" || route === "start" ? (
             <>
               <h1 className="big" id="view-title">
                 {current.title}
               </h1>
-              {route === "sources" ? <SourcesScreen /> : <PipelineScreen onChange={refresh} />}
+              {route === "sources" ? <SourcesScreen /> : route === "pipeline" ? <PipelineScreen onChange={refresh} /> : route === "profile" ? <ProfileScreen onChange={refresh} /> : <StartScreen view={profile} onSaved={refresh} />}
             </>
           ) : (
             <div className="card">
