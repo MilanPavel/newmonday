@@ -1,0 +1,60 @@
+# newmonday and golem on a private network. golem publishes no port: only the app reaches it.
+#
+# THIS CANNOT RUN YET. The golem image below is pushed to GHCR only when golem is released with a
+# version tag, and no such release exists. Until then use the Mac setup in README.md.
+#
+# Once the image exists:
+#   mkdir -p secrets && printf '%s' 'gk_app_...' > secrets/golem_key     # never commit secrets/
+#   ANTHROPIC_API_KEY=... docker compose up --build
+# The key is the one `docker compose exec golem golem serve keys create --name newmonday` prints (once).
+# Start golem first (`docker compose up -d golem`), create the key, write it to secrets/golem_key, then
+# `docker compose up -d app`.
+#
+# Also missing: a Dockerfile for the app (Bun and the built page), and the server binds 127.0.0.1 only,
+# so the published port below needs a bind address the server can be told (not in this change).
+services:
+  golem:
+    image: ghcr.io/milanpavel/golem:latest # replace `latest` with the version tag you release
+    init: true # reaps golem's children, as `golem serve` asks
+    environment:
+      GOLEM_APP: /app
+      GOLEM_HOME: /data
+      GOLEM_RUN: /run/golem
+      ANTHROPIC_API_KEY: # taken from your shell; never written to a file
+    volumes:
+      - ./golem:/app:ro # this repo's golem/ folder: config.toml, workflows, agents
+      - golem-data:/data # what golem writes
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      retries: 6
+    restart: unless-stopped
+
+  app:
+    build: . # a Dockerfile for the app is not written yet; it needs Bun and the built page
+    environment:
+      GOLEM_URL: http://golem:8080
+      GOLEM_KEY_FILE: /run/secrets/golem_key
+      NEWMONDAY_DATA: /data/newmonday.db
+    secrets: [golem_key]
+    volumes:
+      - app-data:/data
+    ports:
+      - "127.0.0.1:4747:4747" # the app's own page, for you; golem has none
+    depends_on:
+      golem:
+        condition: service_healthy
+    networks: [private]
+    restart: unless-stopped
+
+secrets:
+  golem_key:
+    file: ./secrets/golem_key
+
+volumes:
+  golem-data:
+  app-data:
+
+networks:
+  private: {}
