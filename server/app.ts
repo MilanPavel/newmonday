@@ -2,6 +2,8 @@ import type { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { board, create, dueCount, edit, move, Refused, remove } from "./applications.ts";
+import { dismiss, isVerdict, listMatches, matchDetail, strongWaiting, toPipeline } from "./matches.ts";
+import { Scorer } from "./scoring.ts";
 import { follow } from "./feeds/ingest.ts";
 import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import { cancelRun, relayRun, runRow, startIntake, type RunOut } from "./intake.ts";
@@ -30,7 +32,7 @@ export type Stats = {
 
 const one = (db: Database, sql: string): number => (db.query(sql).get() as { n: number }).n;
 
-/** NEEDS YOU: the matches waiting for review, and the pipeline cards whose next date is today or past. */
+/** NEEDS YOU: the strong matches not yet moved or sent away, and the pipeline cards whose next date is today or past. */
 export function stats(db: Database, now: Date = new Date()): Stats {
   const person = resolveHome(db);
   const scope = person.scope;
@@ -39,8 +41,8 @@ export function stats(db: Database, now: Date = new Date()): Stats {
     read: one(db, `SELECT COUNT(*) AS n FROM postings WHERE ${open}`),
     inArea: one(db, `SELECT COUNT(*) AS n FROM postings WHERE ${open} AND ${scopeSql(scope)}`),
     yourKind: one(db, `SELECT COUNT(*) AS n FROM postings WHERE ${open} AND ${scopeSql(scope)} AND prescore >= ${KIND_MIN}`),
-    matches: one(db, "SELECT COUNT(*) AS n FROM matches"),
-    needsYou: one(db, "SELECT COUNT(*) AS n FROM matches WHERE state = 'review'") + dueCount(db, now),
+    matches: one(db, "SELECT COUNT(*) AS n FROM matches WHERE state = 'new'"),
+    needsYou: strongWaiting(db) + dueCount(db, now),
     applications: one(db, "SELECT COUNT(*) AS n FROM applications"),
     feeds: one(db, `SELECT COUNT(DISTINCT feed) AS n FROM postings WHERE ${open}`),
     snapshot: (db.query(`SELECT MAX(last_seen) AS t FROM postings WHERE ${open}`).get() as { t: string | null }).t,
@@ -67,7 +69,7 @@ const NO_GOLEM: GolemHub = {
 const KEEPALIVE_MS = 8000;
 
 /** A run's events as server-sent events: one `data:` line of JSON each, a comment now and then, ending with the run. */
-function eventStream(events: AsyncGenerator<RunOut>): Response {
+function eventStream(events: AsyncGenerator<unknown>): Response {
   const enc = new TextEncoder();
   let ping: ReturnType<typeof setInterval> | undefined;
   const body = new ReadableStream<Uint8Array>({
@@ -184,6 +186,53 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (re
       throw err;
     }
   };
+  const scorer = new Scorer(db, hub, deps.http, now);
+  /** The matches: the list, one match, the batch of scoring runs and the two actions. */
+  const matches = async (req: Request, path: string, q: URLSearchParams): Promise<Response | null> => {
+    const m = /^\/api\/matches(?:\/(score(?:\/events|\/stop)?|\d+(?:\/(?:pipeline|dismiss|restore))?))?$/.exec(path);
+    if (!m) return null;
+    const sub = m[1] ?? "";
+    try {
+      if (sub === "" && req.method === "GET") {
+        const verdict = q.get("verdict");
+        const view = listMatches(db, { scope: scopeOf(db, q.get("scope")), verdict: isVerdict(verdict) ? verdict : null, dismissed: q.get("show") === "dismissed" }, now());
+        const person = db.query("SELECT confirmed_at AS confirmedAt FROM people ORDER BY id LIMIT 1").get() as { confirmedAt: string | null } | null;
+        const golem = await hub.get().then(
+          () => ({ available: true, reason: null }),
+          (e: unknown) => ({ available: false, reason: e instanceof Error ? e.message : String(e) }),
+        );
+        return json({ ...view, confirmed: Boolean(person?.confirmedAt), golem, batch: scorer.running() ? scorer.view() : null });
+      }
+      if (sub === "score" && req.method === "POST") {
+        try {
+          return json({ batch: await scorer.start(await body(req)) }, 202);
+        } catch (err) {
+          if (err instanceof Refused) throw err;
+          return json({ error: err instanceof GolemUnavailable ? err.message : `golem is not reachable: ${err instanceof Error ? err.message : String(err)}`, golem: false }, 503);
+        }
+      }
+      if (sub === "score/stop" && req.method === "POST") return json({ batch: await scorer.stop() });
+      if (sub === "score/events" && req.method === "GET") return eventStream(
+        (async function* () {
+          for await (const batch of scorer.watch()) yield { kind: "batch", batch };
+        })(),
+      );
+      const one = /^(\d+)(?:\/(pipeline|dismiss|restore))?$/.exec(sub);
+      if (one) {
+        const id = Number(one[1]);
+        if (!one[2] && req.method === "GET") return json({ match: matchDetail(db, id, now()) });
+        if (req.method === "POST" && one[2]) {
+          if (one[2] === "pipeline") toPipeline(db, id, now());
+          else dismiss(db, id, one[2] === "restore");
+          return json({ ok: true });
+        }
+      }
+      return json({ error: "method not allowed" }, 405);
+    } catch (err) {
+      if (err instanceof Refused) return json({ error: err.message }, err.status);
+      throw err;
+    }
+  };
   const api = async (req: Request, url: URL): Promise<Response> => {
     const path = url.pathname;
     const q = url.searchParams;
@@ -191,6 +240,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): (re
     if (mine) return mine;
     const own = await profile(req, path, q);
     if (own) return own;
+    const scoring = await matches(req, path, q);
+    if (scoring) return scoring;
     if (path === "/api/companies" && req.method === "POST") {
       const body = (await req.json().catch(() => null)) as { name?: unknown } | null;
       const name = typeof body?.name === "string" ? body.name.trim() : "";

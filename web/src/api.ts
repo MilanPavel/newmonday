@@ -198,3 +198,90 @@ export async function followRun(id: string, on: (out: RunOut) => void, signal: A
   if (buffer.trim()) take(buffer);
   if (!ended && !signal.aborted) on({ kind: "error", message: "the connection to newmonday ended before the run did" });
 }
+
+// ---- matches ---------------------------------------------------------------------------------------------------------
+
+export type Verdict = "strong" | "maybe" | "skip";
+
+export type MatchRow = {
+  posting: number;
+  title: string;
+  company: string;
+  place: string;
+  cls: string;
+  url: string | null;
+  postedAt: string | null;
+  ageDays: number | null;
+  prescore: number;
+  score: number;
+  verdict: Verdict;
+  stale: boolean;
+  state: "new" | "moved" | "dismissed";
+  hadText: boolean;
+  scoredAt: string;
+};
+export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string };
+export type Candidate = { posting: number; title: string; company: string; place: string; cls: string; url: string | null; postedAt: string | null; ageDays: number | null; prescore: number; stale: boolean };
+
+export type BatchItem = { posting: number; title: string; company: string; status: "queued" | "text" | "scoring" | "done" | "failed" | "canceled"; score?: number; verdict?: Verdict; error?: string; hadText?: boolean };
+export type BatchView = { id: string; state: "running" | "done" | "stopped" | "aborted"; startedAt: string; total: number; done: number; failed: number; canceled: number; items: BatchItem[]; error: string | null };
+
+export type MatchList = {
+  scope: Scope;
+  matches: MatchRow[];
+  counts: { all: number; strong: number; maybe: number; skip: number; dismissed: number; stale: number; waiting: number };
+  candidates: Candidate[];
+  confirmed: boolean;
+  golem: { available: boolean; reason: string | null };
+  batch: BatchView | null;
+};
+
+const isMatchList = (v: unknown): v is MatchList => isObj(v) && Array.isArray(v["matches"]) && Array.isArray(v["candidates"]) && isObj(v["counts"]) && isObj(v["golem"]);
+
+export async function fetchMatches(q: { scope: Scope | null; verdict: Verdict | null; dismissed: boolean }): Promise<MatchList> {
+  const params = new URLSearchParams();
+  if (q.scope) params.set("scope", q.scope);
+  if (q.verdict) params.set("verdict", q.verdict);
+  if (q.dismissed) params.set("show", "dismissed");
+  const v = await call<unknown>("GET", `/api/matches?${params}`);
+  if (!isMatchList(v)) throw new ApiError("/api/matches: not the answer expected");
+  return v;
+}
+
+export async function fetchMatch(id: number): Promise<MatchDetail> {
+  const v = await call<{ match?: MatchDetail }>("GET", `/api/matches/${id}`);
+  if (!v.match) throw new ApiError(`/api/matches/${id}: not the answer expected`);
+  return v.match;
+}
+
+/** Start a batch: the best `limit` candidates, or one posting. Fails with `golem === false` when golem is not there. */
+export const scoreMatches = async (body: { limit?: number; posting?: number }) => (await call<{ batch: BatchView }>("POST", "/api/matches/score", body)).batch;
+export const stopScoring = () => call<{ batch: BatchView | null }>("POST", "/api/matches/score/stop");
+export const moveToPipeline = (id: number) => call<{ ok: boolean }>("POST", `/api/matches/${id}/pipeline`);
+export const dismissMatch = (id: number) => call<{ ok: boolean }>("POST", `/api/matches/${id}/dismiss`);
+export const restoreMatch = (id: number) => call<{ ok: boolean }>("POST", `/api/matches/${id}/restore`);
+
+/** Follow the batch's server-sent events: a snapshot per change, until the batch ends or `signal` aborts. */
+export async function followBatch(on: (batch: BatchView) => void, signal: AbortSignal): Promise<void> {
+  const res = await fetch("/api/matches/score/events", { signal });
+  if (!res.ok || !res.body) throw new ApiError(`the batch's events: ${res.status}`);
+  const reader = res.body.getReader();
+  const decode = new TextDecoder();
+  let buffer = "";
+  const take = (block: string) => {
+    const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("\n");
+    if (!data) return;
+    const out = JSON.parse(data) as { kind: string; batch?: BatchView; message?: string };
+    if (out.kind === "batch" && out.batch) on(out.batch);
+    else if (out.kind === "error") throw new ApiError(out.message ?? "the batch's events failed");
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += decode.decode(value, { stream: true });
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop() ?? "";
+    blocks.forEach(take);
+    if (done) break;
+  }
+  if (buffer.trim()) take(buffer);
+}
