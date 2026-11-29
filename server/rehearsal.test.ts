@@ -28,7 +28,6 @@ async function until(cond: () => boolean, what = "the condition"): Promise<void>
 
 /** A GolemRuns that only chats: it records each call and answers from `scripts`. Never a model. */
 class ChatRuns implements GolemRuns {
-  readonly canChat = true;
   calls: { agent: string; messages: ChatMessage[]; user: string }[] = [];
   /** The pieces of each answer, in order; an empty queue answers "Next question?". */
   scripts: string[][] = [];
@@ -485,24 +484,149 @@ describe("without golem", () => {
   });
 });
 
-describe("the socket client", () => {
-  const socket = () => socketRuns({ ready: Promise.resolve() } as never, "/app/golem");
+/** golem's socket as the app sees it: it lists `rehearse_turn`, runs it on request and answers from `replies`. Never a daemon or a model. */
+class FakeSocket {
+  readonly ready = Promise.resolve();
+  listed = true;
+  started: { workflow: string; inputs: any }[] = [];
+  cancelled: string[] = [];
+  /** The message each run answers with, in order; "hold" leaves the run working until it is canceled; "fail:x" fails with x. */
+  replies: string[] = [];
+  private runs = new Map<string, { status: string; result?: unknown; error?: string }>();
+  private listeners = new Set<(n: any) => void>();
+  async listWorkflows(folders: string[]) {
+    return { workflows: this.listed ? [{ id: "wf_turn", name: "rehearse_turn", project: folders[0], state: "ok" }] : [] };
+  }
+  async startWorkflow(workflow: string, inputs: unknown) {
+    this.started.push({ workflow, inputs });
+    const id = `wr_${this.started.length}`;
+    const reply = this.replies.shift() ?? "Next question?";
+    if (reply === "hold") this.runs.set(id, { status: "running" });
+    else if (reply.startsWith("fail:")) this.runs.set(id, { status: "failed", error: reply.slice(5) });
+    else this.runs.set(id, { status: "done", result: { message: reply } });
+    return { workflow_run_id: id };
+  }
+  async workflowStatus(id: string) {
+    return { run: { workflow_run_id: id, ...this.runs.get(id) }, reviews: [] };
+  }
+  async cancelWorkflow(id: string) {
+    this.cancelled.push(id);
+    this.runs.set(id, { status: "cancelled" });
+    for (const l of this.listeners) l({ kind: "run", params: { workflow_run_id: id, status: "cancelled" } });
+    return { cancelled: true };
+  }
+  async answerWorkflowReview() {
+    throw new Error("no reviews here");
+  }
+  onWorkflowEvent(l: (n: any) => void) {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  }
+}
 
-  test("cannot chat, and the screen says why and refuses to start", async () => {
-    const runs = socket();
-    expect(runs.canChat).toBe(false);
-    await expect(runs.chat("interviewer", [{ role: "user", content: "hi" }], { user: "person-1" })[Symbol.asyncIterator]().next()).rejects.toThrow(/socket has no call to chat with a named agent/);
-    const s = setup({ hub: hubOf(runs) });
+describe("over golem's socket, through the workflow rehearse_turn", () => {
+  const over = (socket: FakeSocket) => socketRuns(socket as never, "/app/golem");
+
+  test("a turn is one run: the briefing and the whole history in, the answer in one piece, the summary at the end", async () => {
+    const socket = new FakeSocket();
+    const s = setup({ hub: hubOf(over(socket)) });
+    await fill(s);
+    await s.card();
+    const r = await s.start();
+    socket.replies = ["Tell me about a pipeline you built."];
+    const first = await s.say(r.id);
+    expect(first.outs.map((o) => o.kind)).toEqual(["delta", "done"]);
+    expect(first.outs[0].text).toBe("Tell me about a pipeline you built.");
+    socket.replies = ["Strong: concrete. Thin: no numbers. What did it cost?"];
+    await s.say(r.id, "I moved a nightly job to streaming.");
+    socket.replies = ["What to keep\nClear.\nWhat to work on\nNumbers.\nQuestions to ask them\nWho is on call?"];
+    const last = await s.end(r.id);
+    expect(last.outs.at(-1)).toMatchObject({ kind: "summary", view: { status: "done" } });
+    expect(last.outs.at(-1).view.summary).toContain("What to work on");
+    expect(socket.started.map((c) => c.workflow)).toEqual(["wf_turn", "wf_turn", "wf_turn"]);
+    const second = socket.started[1]!.inputs;
+    expect(second.briefing).toContain("Senior Data Engineer at Acme");
+    expect(second.messages.map((m: any) => [m.role, m.content])).toEqual([
+      ["user", OPENING],
+      ["assistant", "Tell me about a pipeline you built."],
+      ["user", "I moved a nightly job to streaming."],
+    ]);
+    expect(socket.started[2]!.inputs.messages.at(-1)).toEqual({ role: "user", content: END_PROMPT });
+    expect((await s.call("GET", `/api/rehearsals/${r.id}`)).body.rehearsal).toMatchObject({ status: "done" });
+  });
+
+  test("no contact detail is sent to golem, in the briefing or in an answer", async () => {
+    const socket = new FakeSocket();
+    const s = setup({ hub: hubOf(over(socket)) });
+    await fill(s);
+    await s.card();
+    const r = await s.start();
+    await s.say(r.id);
+    await s.say(r.id, `Write to me at ${EMAIL} or call ${PHONE}, I live at ${STREET}.`);
+    const sent = JSON.stringify(socket.started);
+    for (const secret of [EMAIL, PHONE, STREET, LINK, "jobs@acme.example.test", "press@acme.example.test"]) expect(sent).not.toContain(secret);
+    expect(sent).toContain("Acme makes anvils");
+  });
+
+  test("stop cancels the run, keeps the rehearsal open and gives the answer back", async () => {
+    const socket = new FakeSocket();
+    const s = setup({ hub: hubOf(over(socket)) });
+    await s.card();
+    const r = await s.start();
+    await s.say(r.id);
+    socket.replies = ["hold"];
+    const held = s.say(r.id, "My answer.");
+    await until(() => socket.started.length === 2, "the run to start");
+    await sleep(20);
+    expect((await s.call("POST", `/api/rehearsals/${r.id}/stop`)).body).toEqual({ stopped: true });
+    expect((await held).outs.at(-1)).toMatchObject({ kind: "stopped", message: null, restore: "My answer." });
+    expect(socket.cancelled).toEqual(["wr_2"]);
+    expect((await s.call("GET", `/api/rehearsals/${r.id}`)).body.rehearsal).toMatchObject({ status: "open", answers: 0, running: false });
+  });
+
+  test("a failed run is said with golem's reason and loses nothing", async () => {
+    const socket = new FakeSocket();
+    const s = setup({ hub: hubOf(over(socket)) });
+    await s.card();
+    const r = await s.start();
+    await s.say(r.id);
+    await s.say(r.id, "A first answer.");
+    socket.replies = ["fail:the model fell over"];
+    const failed = await s.say(r.id, "My answer.");
+    expect(failed.outs.at(-1)).toMatchObject({ kind: "error", message: "the model fell over", restore: "My answer." });
+    socket.replies = ["fail:the model fell over"];
+    expect((await s.end(r.id)).outs.at(-1)).toMatchObject({ kind: "error", message: "the model fell over" });
+    expect((await s.call("GET", `/api/rehearsals/${r.id}`)).body.rehearsal).toMatchObject({ status: "open", summary: null, running: false });
+  });
+
+  test("one turn at a time", async () => {
+    const socket = new FakeSocket();
+    const s = setup({ hub: hubOf(over(socket)) });
+    await s.card();
+    const r = await s.start();
+    socket.replies = ["hold"];
+    const held = s.say(r.id);
+    await until(() => socket.started.length === 1, "the run to start");
+    expect((await s.say(r.id)).status).toBe(409);
+    expect((await s.end(r.id)).status).toBe(409);
+    await s.call("POST", `/api/rehearsals/${r.id}/stop`);
+    await held;
+    expect(socket.started).toHaveLength(1);
+  });
+
+  test("Start works on the socket, and says so when golem cannot run the workflow", async () => {
+    const socket = new FakeSocket();
+    const s = setup({ hub: hubOf(over(socket)) });
     await s.card();
     const home = (await s.call("GET", "/api/rehearsals")).body;
-    expect(home.golem.available).toBe(true);
-    expect(home.chat.supported).toBe(false);
-    expect(home.chat.reason).toContain("socket");
-    expect(home.cards).toHaveLength(1);
-    const start = await s.call("POST", "/api/rehearsals", { posting: s.posting });
-    expect(start.status).toBe(503);
-    expect(start.body.error).toContain("socket");
+    expect(home).toEqual({ cards: expect.any(Array), golem: { available: true, reason: null } });
+    socket.listed = false;
+    const refused = await s.call("POST", "/api/rehearsals", { posting: s.posting });
+    expect(refused.status).toBe(503);
+    expect(refused.body.error).toContain("trust the folder");
     expect(s.db.query("SELECT COUNT(*) AS n FROM rehearsals").get()).toEqual({ n: 0 });
+    socket.listed = true;
+    expect((await s.call("POST", "/api/rehearsals", { posting: s.posting })).status).toBe(201);
   });
 });
 

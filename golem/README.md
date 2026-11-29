@@ -8,8 +8,9 @@ The part of newmonday that golem runs: workflows and agents. In serve mode this 
 | `workflows/score_one.py` | A profile and one posting in, `{score, reasons, gaps, verdict}` out. One model call. |
 | `workflows/nightly_scout.py` | A profile and the filtered postings in, a score for each and a brief of the top few out. |
 | `workflows/prepare_application.py` | Research (an agent with web tools), CV changes, letter and form answers, then a review. |
+| `workflows/rehearse_turn.py` | One turn of an interview rehearsal over the socket: the briefing and the conversation in, the interviewer's next message out (the `interviewer` agent, no tools). Over `golem serve` the app uses chat completions instead. |
 | `agents/researcher.md` | Reads public pages with `web_search` and `web_fetch`. Nothing else. |
-| `agents/interviewer.md` | Interview rehearsal (`server/rehearsal.ts`): chat only, no tools. One question at a time with a short note on each answer, and a three-part summary at the end. The app puts the posting, the research and the profile in a `system` message. Needs `golem serve`: the socket cannot chat with an agent. |
+| `agents/interviewer.md` | Interview rehearsal (`server/rehearsal.ts`): chat only, no tools. One question at a time with a short note on each answer, and a three-part summary at the end. The app puts the posting, the research and the profile in a `system` message. Over `golem serve` the app chats with it directly; over the socket it runs it through `workflows/rehearse_turn.py`, so the folder must be trusted (below). |
 | `agents/coach.md` | For later. Chat only, no tools. |
 | `schemas/<workflow>.input.json`, `.output.json` | JSON schemas of each workflow's input and output. They are written from the models in the workflow files: `NEWMONDAY_WRITE_SCHEMAS=1 just test-workflows` rewrites them. |
 
@@ -28,7 +29,7 @@ extra_dirs = ["/Users/you/repos/newmonday/golem/agents"]
 
 - golem lists `<folder>/workflows/*.py` of every trusted project folder, and the app asks for this folder by name (`workflow.list` with `folders`). An untrusted folder is listed but never imported.
 - golem reads a project's agents from `<folder>/.golem/agents`, not `<folder>/agents`. This folder keeps the plain name, so `[agents] extra_dirs` points at it. The run's folder is this one, so `researcher` is found for `run.agent`.
-- Restart the daemon after editing the config. It rescans workflow files every few seconds. Check with `golem workflow list` or the Workflows page: four newmonday workflows with state `ok`.
+- Restart the daemon after editing the config. It rescans workflow files every few seconds. Check with `golem workflow list` or the Workflows page: five newmonday workflows with state `ok` (the rehearsal needs `rehearse_turn`; without the trust, Start in Rehearse says to trust the folder).
 
 Gap: none that blocks step 0. The two settings above are the price of the folder being called `agents` and of the folder being trusted; a served golem (21.1) reads `/app` itself and needs neither.
 

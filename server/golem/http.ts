@@ -212,7 +212,6 @@ export function httpRuns(options: HttpOptions): GolemRuns {
   }
 
   return {
-    canChat: true,
     chat,
     async start(name, input, who) {
       const res = await call("POST", `/v1/workflows/${encodeURIComponent(name)}/runs`, {

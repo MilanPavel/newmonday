@@ -1,0 +1,49 @@
+{
+  "$defs": {
+    "Turn": {
+      "properties": {
+        "role": {
+          "enum": [
+            "user",
+            "assistant"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "content"
+      ],
+      "title": "Turn",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "briefing": {
+      "description": "Who is interviewed for what, contact details removed.",
+      "minLength": 1,
+      "title": "Briefing",
+      "type": "string"
+    },
+    "messages": {
+      "description": "The conversation so far; the last is the person's.",
+      "items": {
+        "$ref": "#/$defs/Turn"
+      },
+      "minItems": 1,
+      "title": "Messages",
+      "type": "array"
+    }
+  },
+  "required": [
+    "briefing",
+    "messages"
+  ],
+  "title": "Input",
+  "type": "object"
+}

@@ -8,7 +8,6 @@ import type { GolemRuns, RunEvent, WorkflowName } from "./golem/types.ts";
 
 /** A GolemRuns that starts nothing real: it records what it was sent and plays a script of events. */
 class FakeRuns implements GolemRuns {
-  readonly canChat = false;
   chat(): AsyncIterable<string> {
     throw new Error("this fake does not chat");
   }

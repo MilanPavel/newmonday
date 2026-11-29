@@ -318,7 +318,6 @@ describe("chat", () => {
     try {
       fake.chat.pieces = ["One ", "question", "?"];
       const c = runs();
-      expect(c.canChat).toBe(true);
       expect(await said(c.chat("interviewer", ask, { user: "person-7" }))).toEqual(["One ", "question", "?"]);
       const [seen] = fake.calls("POST", /^\/v1\/chat\/completions$/);
       expect(seen!.body).toEqual({ model: "interviewer", messages: ask, stream: true, user: "person-7" });
