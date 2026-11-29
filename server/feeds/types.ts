@@ -39,6 +39,8 @@ export type FeedPosting = {
   /** YYYY-MM-DD or null. */
   postedAt: string | null;
   place: PlaceInput;
+  /** The posting's text as plain text, when the list call already carries it. */
+  text?: string;
 };
 
 export type FetchResult = {
@@ -56,6 +58,9 @@ export type Http = {
   getJson(url: string, opts?: { conditional?: boolean }): Promise<{ json: unknown } | { notModified: true }>;
 };
 
+/** What a detail call needs to find one posting again. */
+export type PostingRef = { feedId: string; source: string; url: string };
+
 export type Adapter = {
   feed: FeedId;
   /** Shown on the Sources screen. */
@@ -63,6 +68,11 @@ export type Adapter = {
   group: "boards" | "remote";
   /** (company or nothing) → postings: a company feed takes the company, a board feed takes nothing. */
   fetch(company: Followed | undefined, http: Http, opts?: { maxPages?: number }): Promise<FetchResult>;
+  /**
+   * The posting's text from the feed's own detail call, as the feed gives it (HTML or text; the caller
+   * makes it plain). Only for feeds whose list call carries no text. Throws when the call fails.
+   */
+  detail?(ref: PostingRef, http: Http): Promise<string>;
 };
 
 export const COMPANY_FEEDS: FeedId[] = ["greenhouse", "lever", "ashby", "smartrecruiters", "workable"];

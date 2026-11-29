@@ -63,8 +63,9 @@ export function upsertPosting(db: Database, p: FeedPosting, source: string, run:
   if (byId) {
     db.query(
       `UPDATE postings SET title = ?, url = ?, posted_at = ?, place_raw = ?, places = ?, remote = ?, scope_hint = ?, cc_hint = ?, unread = ?,
-         place_label = ?, scope_class = ?, prescore = ?, dedup_key = ?, last_seen = ?, last_run = ?, closed_at = NULL WHERE id = ?`,
-    ).run(p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, prescore(p.title, person.roles), key, refresh.now, refresh.run, byId.id);
+         place_label = ?, scope_class = ?, prescore = ?, dedup_key = ?, last_seen = ?, last_run = ?, closed_at = NULL,
+         text = CASE WHEN ? <> '' THEN ? ELSE text END, text_from = CASE WHEN ? <> '' THEN 'list' ELSE text_from END WHERE id = ?`,
+    ).run(p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, prescore(p.title, person.roles), key, refresh.now, refresh.run, p.text ?? "", p.text ?? "", p.text ?? "", byId.id);
     return "seen";
   }
   const twin = db.query("SELECT id FROM postings WHERE dedup_key = ? AND feed <> ? LIMIT 1").get(key, p.feed) as { id: number } | null;
@@ -74,10 +75,10 @@ export function upsertPosting(db: Database, p: FeedPosting, source: string, run:
   }
   db.query(
     `INSERT INTO postings (feed, feed_id, source, company, title, url, posted_at, place_raw, places, remote, scope_hint, cc_hint, unread, place_label,
-       scope_class, prescore, dedup_key, raw, first_seen, last_seen, last_run)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?, ?)
+       scope_class, prescore, dedup_key, raw, first_seen, last_seen, last_run, text, text_from)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?, ?, ?, ?)
      ON CONFLICT (feed, url) DO UPDATE SET last_seen = excluded.last_seen, last_run = excluded.last_run, closed_at = NULL`,
-  ).run(p.feed, p.feedId, source, p.company, p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, prescore(p.title, person.roles), key, now, now, run);
+  ).run(p.feed, p.feedId, source, p.company, p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, prescore(p.title, person.roles), key, now, now, run, p.text ?? "", p.text ? "list" : "");
   return "added";
 }
 

@@ -11,9 +11,9 @@ export const ROUTES = [
     key: "matches",
     label: "matches",
     cmd: "matches --sort fit",
-    title: "No matches yet.",
-    lede: "Roles that fit your profile appear here, best fit first, each with the reasons and the honest gaps.",
-    hint: "Matches come from the nightly sweep of your sources.",
+    title: "The roles worth reading, best fit first.",
+    lede: "Roles that fit your profile, best fit first, each with the reasons and the honest gaps.",
+    hint: "Press the button to have golem score the best of what the feeds gave.",
   },
   {
     key: "pipeline",

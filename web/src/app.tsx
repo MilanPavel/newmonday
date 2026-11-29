@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchProfile, fetchStats, NO_STATS, type ProfileView, type Stats } from "./api.ts";
 import { GolemBadge } from "./golem-badge.tsx";
+import { MatchesScreen } from "./matches.tsx";
 import { PipelineScreen } from "./pipeline.tsx";
 import { ProfileScreen } from "./profile.tsx";
 import { ROUTES, routeOf, START, type RouteKey } from "./routes.ts";
@@ -186,12 +187,12 @@ export function App() {
           <div className="crumbline">
             newmonday / <b>{current.label}</b>
           </div>
-          {route === "sources" || route === "pipeline" || route === "profile" || route === "start" ? (
+          {route === "sources" || route === "matches" || route === "pipeline" || route === "profile" || route === "start" ? (
             <>
               <h1 className="big" id="view-title">
                 {current.title}
               </h1>
-              {route === "sources" ? <SourcesScreen /> : route === "pipeline" ? <PipelineScreen onChange={refresh} /> : route === "profile" ? <ProfileScreen onChange={refresh} /> : <StartScreen view={profile} onSaved={refresh} />}
+              {route === "sources" ? <SourcesScreen /> : route === "matches" ? <MatchesScreen onChange={refresh} /> : route === "pipeline" ? <PipelineScreen onChange={refresh} /> : route === "profile" ? <ProfileScreen onChange={refresh} /> : <StartScreen view={profile} onSaved={refresh} />}
             </>
           ) : (
             <div className="card">

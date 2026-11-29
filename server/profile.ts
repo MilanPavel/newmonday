@@ -119,8 +119,12 @@ export function saveProfile(db: Database, body: unknown, now: Date): Saved {
   }
   if (body["profile"] !== undefined) {
     const profile = readProfile(body["profile"], true);
+    // A changed profile is a new version: scores made against an older one are marked stale.
+    const before = stored(db);
+    const changed = !before || JSON.stringify(before.profile) !== JSON.stringify(profile);
     sets.push("profile = ?", "confirmed_at = COALESCE(confirmed_at, ?)");
     args.push(JSON.stringify(profile), now.toISOString());
+    if (changed) sets.push("profile_version = profile_version + 1");
   }
   ensurePerson(db);
   if (sets.length) db.query(`UPDATE people SET ${sets.join(", ")} WHERE id = ?`).run(...args, PERSON);
