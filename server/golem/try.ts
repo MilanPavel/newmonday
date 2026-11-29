@@ -1,5 +1,5 @@
 /**
- * `just try <workflow> <input.json>`: runs one letsgo workflow on the running daemon and
+ * `just try <workflow> <input.json>`: runs one newmonday workflow on the running daemon and
  * prints its output. A review the run raises is shown and asked on the terminal.
  */
 import { readFileSync } from "node:fs";

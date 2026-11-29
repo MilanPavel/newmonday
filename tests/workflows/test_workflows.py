@@ -1,7 +1,7 @@
-"""The letsgo reference app's workflows (golem/), run with a scripted model (#2018).
+"""The newmonday reference app's workflows (golem/), run with a scripted model (#2018).
 
 Each workflow is loaded from its file as golem loads it. ``Model`` answers by looking at the
-prompt, so the order of a ``run.parallel`` does not matter. Set ``LETSGO_WRITE_SCHEMAS=1`` to
+prompt, so the order of a ``run.parallel`` does not matter. Set ``NEWMONDAY_WRITE_SCHEMAS=1`` to
 rewrite ``golem/schemas`` from the workflows' models.
 """
 
@@ -25,7 +25,7 @@ from golem.store.workflow_runs import WorkflowRuns
 from golem.workflows.llm import LlmAnswer
 from golem.workflows.service import WorkflowService
 
-LETSGO = Path(__file__).resolve().parents[2] / "golem"
+NEWMONDAY = Path(__file__).resolve().parents[2] / "golem"
 NAMES = ("intake", "score_one", "nightly_scout", "prepare_application")
 
 PROFILE = {
@@ -53,8 +53,8 @@ APPLY = {
 
 
 def module(name: str) -> Any:
-    path = LETSGO / "workflows" / f"{name}.py"
-    spec = importlib.util.spec_from_file_location(f"letsgo_{name}", path)
+    path = NEWMONDAY / "workflows" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"newmonday_{name}", path)
     assert spec is not None and spec.loader is not None
     loaded = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(loaded)
@@ -124,13 +124,13 @@ class World:
         return made
 
     async def start(self, service: WorkflowService, name: str, inputs: dict[str, Any]) -> str:
-        path = LETSGO / "workflows" / f"{name}.py"
+        path = NEWMONDAY / "workflows" / f"{name}.py"
         run_id = await self.store.create_run(
             f"{path}::{name}",
             name,
             str(path),
             "2026-11-29T10:00:00Z",
-            project=str(LETSGO),
+            project=str(NEWMONDAY),
             inputs_json=json.dumps(inputs),
         )
         await self.store.set_run_session(run_id, "s_wf")
@@ -195,7 +195,7 @@ def build(
 
 def test_no_workflow_names_a_model_or_a_tool_that_writes() -> None:
     for name in NAMES:
-        source = (LETSGO / "workflows" / f"{name}.py").read_text()
+        source = (NEWMONDAY / "workflows" / f"{name}.py").read_text()
         assert not re.search(r"\bmodel\s*=", source), f"{name} names a model"
         for word in ("run.tool", "run.skill", "shell", "write_file", "edit_file", "worktree="):
             assert word not in source, f"{name} uses {word}"
@@ -203,22 +203,22 @@ def test_no_workflow_names_a_model_or_a_tool_that_writes() -> None:
 
 def test_the_agents_parse_and_the_researcher_only_reads_the_web() -> None:
     for name in ("researcher", "coach", "interviewer"):
-        agent = parse_agent(LETSGO / "agents" / f"{name}.md")
+        agent = parse_agent(NEWMONDAY / "agents" / f"{name}.md")
         assert agent.errors == (), (name, agent.errors)
-    researcher = parse_agent(LETSGO / "agents" / "researcher.md")
+    researcher = parse_agent(NEWMONDAY / "agents" / "researcher.md")
     assert set(researcher.tools) == {"web_search", "web_fetch"}
-    assert parse_agent(LETSGO / "agents" / "coach.md").tools == ()
+    assert parse_agent(NEWMONDAY / "agents" / "coach.md").tools == ()
 
 
 def test_the_schema_files_are_the_workflows_models() -> None:
     for name in NAMES:
         loaded = module(name)
         for side in ("Input", "Output"):
-            path = LETSGO / "schemas" / f"{name}.{side.lower()}.json"
+            path = NEWMONDAY / "schemas" / f"{name}.{side.lower()}.json"
             wanted = json.dumps(getattr(loaded, side).model_json_schema(), indent=2) + "\n"
-            if os.environ.get("LETSGO_WRITE_SCHEMAS"):
+            if os.environ.get("NEWMONDAY_WRITE_SCHEMAS"):
                 path.write_text(wanted)
-            assert path.read_text() == wanted, f"run with LETSGO_WRITE_SCHEMAS=1: {path.name}"
+            assert path.read_text() == wanted, f"run with NEWMONDAY_WRITE_SCHEMAS=1: {path.name}"
 
 
 def test_nightly_scout_asks_what_score_one_asks() -> None:

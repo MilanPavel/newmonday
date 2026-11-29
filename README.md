@@ -1,8 +1,6 @@
-# letsgo
+# newmonday
 
 A job-search app built on golem. The agent reads every job ad overnight; you read the few that matter; nothing is sent without you. It is the reference application for `golem serve`.
-
-("letsgo" is a working name.)
 
 ## The three steps
 
@@ -26,7 +24,7 @@ Today the app is at step 0: the shell, the data, six screens, and golem's four w
 ```
 repos/
   golem/      # a checkout with its packages installed
-  letsgo/     # this repo
+  newmonday/     # this repo
 ```
 
 ```sh
@@ -44,16 +42,16 @@ just test-workflows   # Python workflow tests, see below
 just check            # typecheck, lint, test
 ```
 
-Data lives in one SQLite file, `$LETSGO_DATA` (default `~/.letsgo/letsgo.db`). Numbered migrations run at start. `LETSGO_PORT` changes the port.
+Data lives in one SQLite file, `$NEWMONDAY_DATA` (default `~/.newmonday/newmonday.db`). Numbered migrations run at start. `NEWMONDAY_PORT` changes the port.
 
 ## Let golem see it (step 0)
 
 Two lines in `~/.golem/config.toml`, with the absolute path of this repo's `golem/` folder:
 
 ```toml
-trusted_projects = ["/Users/you/repos/letsgo/golem"]
+trusted_projects = ["/Users/you/repos/newmonday/golem"]
 [agents]
-extra_dirs = ["/Users/you/repos/letsgo/golem/agents"]
+extra_dirs = ["/Users/you/repos/newmonday/golem/agents"]
 ```
 
 Restart the daemon after editing. More in `golem/README.md`.
@@ -64,4 +62,4 @@ Restart the daemon after editing. More in `golem/README.md`.
 
 ## Credits
 
-Built on [golem](https://github.com/) and its client, `@golem/client`.
+Built on [golem](https://github.com/MilanPavel/golem) and its client, `@golem/client`.

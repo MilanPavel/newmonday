@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { migrate } from "./migrations.ts";
 
 export function dataPath(env: Record<string, string | undefined> = process.env): string {
-  return env["LETSGO_DATA"] || join(homedir(), ".letsgo", "letsgo.db");
+  return env["NEWMONDAY_DATA"] || join(homedir(), ".newmonday", "newmonday.db");
 }
 
 /** Open (and create) the database file, then migrate it. ":memory:" works too. */

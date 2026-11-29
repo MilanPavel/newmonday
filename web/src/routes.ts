@@ -5,7 +5,7 @@ export const ROUTES = [
     cmd: "brief --today",
     title: "Nothing to read yet.",
     lede: "Each morning this page holds the few jobs that made the cut, and what golem did overnight to find them.",
-    hint: "Tell letsgo who you are first, and the night shift has something to work from.",
+    hint: "Tell newmonday who you are first, and the night shift has something to work from.",
   },
   {
     key: "matches",
@@ -36,7 +36,7 @@ export const ROUTES = [
     label: "sources",
     cmd: "feeds --status",
     title: "No sources read yet.",
-    lede: "The job feeds letsgo reads each night, and how many ads each one gave.",
+    lede: "The job feeds newmonday reads each night, and how many ads each one gave.",
     hint: "The first sweep fills this page.",
   },
   {
@@ -44,8 +44,8 @@ export const ROUTES = [
     label: "profile",
     cmd: "whoami --everything",
     title: "No profile yet.",
-    lede: "What letsgo knows about you: your CV, your home place, how far you will go. You can export or erase all of it.",
-    hint: "This is step 0 of letsgo.",
+    lede: "What newmonday knows about you: your CV, your home place, how far you will go. You can export or erase all of it.",
+    hint: "This is step 0 of newmonday.",
   },
 ] as const;
 

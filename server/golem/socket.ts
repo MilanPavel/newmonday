@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { connectGolem, resolveSocketPath, type GolemClient, type WorkflowNotice } from "@golem/client/node";
 import { ENDED, type GolemRuns, type Review, type RunEvent, type RunState, type RunStatus, type WorkflowName } from "./types.ts";
 
-/** Where golem finds letsgo's workflows and agents: the folder the app's `golem/` holds. */
+/** Where golem finds newmonday's workflows and agents: the folder the app's `golem/` holds. */
 export const GOLEM_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "golem");
 
 /** The part of the socket client this file uses, so a test can hand in a fake. */
@@ -125,6 +125,6 @@ async function* events(client: WorkflowClient, id: string, status: (id: string) 
 
 /** Connects to the daemon's socket (`GOLEM_HOME` or `~/.golem`) and returns the runs over it. */
 export function connectRuns(options: { socketPath?: string; folder?: string } = {}): { runs: GolemRuns; close: () => void } {
-  const client = connectGolem({ socketPath: options.socketPath ?? resolveSocketPath(), clientName: "letsgo", reconnect: true });
+  const client = connectGolem({ socketPath: options.socketPath ?? resolveSocketPath(), clientName: "newmonday", reconnect: true });
   return { runs: socketRuns(client, options.folder), close: () => client.close() };
 }

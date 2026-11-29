@@ -89,14 +89,14 @@ export function App() {
             <i />
             <i />
           </span>
-          <span>letsgo — ~/jobs — {current.cmd}</span>
+          <span>newmonday — ~/jobs — {current.cmd}</span>
           <span className="sp" />
           <span className="dim">{fmt(stats.feeds)} feeds</span>
         </div>
         <div className="hud">
           <div>
             <div className="brand">
-              lets<em>go</em>
+              new<em>monday</em>
               <span>/ job search</span>
             </div>
             <div className="sub">
@@ -151,7 +151,7 @@ export function App() {
       <main className="main">
         <section className="view" data-route={route} aria-labelledby="view-title">
           <div className="crumbline">
-            letsgo / <b>{current.label}</b>
+            newmonday / <b>{current.label}</b>
           </div>
           <div className="card">
             <h1 className="big" id="view-title">
@@ -165,7 +165,7 @@ export function App() {
 
       <footer className="foot">
         <div className="prompt">
-          <b>~/letsgo $</b> <span>{typed}</span>
+          <b>~/newmonday $</b> <span>{typed}</span>
           <i aria-hidden="true">█</i>
         </div>
         <GolemBadge />
@@ -188,7 +188,7 @@ export function App() {
           <span>
             <a href="#sources">sources</a> · <a href="#profile">privacy &amp; export</a>
           </span>
-          <span>letsgo v0.1</span>
+          <span>newmonday v0.1</span>
         </div>
       </footer>
     </div>

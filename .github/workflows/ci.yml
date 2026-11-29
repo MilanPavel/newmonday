@@ -6,35 +6,36 @@ on:
 
 # Only the TypeScript side runs here. The workflow tests (tests/workflows) need a golem checkout
 # and its venv, so they stay local for now: `just test-workflows`.
-# package.json links @golem/client to ../golem, so CI checks that out beside this repo.
-# TODO: point it at the real golem repository once it is public or a token is set up.
+# package.json links @golem/client to ../golem/packages/client, so golem (public) is checked out
+# beside this repo. The pins (just aside) are copied from golem's own CI.
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          path: letsgo
-      - uses: actions/checkout@v4
+          path: newmonday
+      - uses: actions/checkout@v7
         with:
-          repository: OWNER/golem
+          repository: MilanPavel/golem
           path: golem
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
-          version: 10
-      - uses: actions/setup-node@v4
+          version: 10.29.3
+      - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: "24"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.3.10
-      - run: pnpm install
-        working-directory: letsgo
-      - run: pnpm install
-        working-directory: golem/packages/client
+          bun-version: "1.3.10"
+      # @golem/client imports `ws`, which lives in its own node_modules.
+      - run: pnpm install --filter @golem/client...
+        working-directory: golem
+      - run: pnpm install --frozen-lockfile
+        working-directory: newmonday
       - run: pnpm typecheck
-        working-directory: letsgo
+        working-directory: newmonday
       - run: pnpm lint
-        working-directory: letsgo
+        working-directory: newmonday
       - run: pnpm test
-        working-directory: letsgo
+        working-directory: newmonday

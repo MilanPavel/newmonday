@@ -1,6 +1,6 @@
-# letsgo / golem
+# newmonday / golem
 
-The part of letsgo that golem runs: workflows and agents. In serve mode this folder becomes `/app`. Until then (step 0, on one Mac) the daemon reads it where it is. No change to golem is needed.
+The part of newmonday that golem runs: workflows and agents. In serve mode this folder becomes `/app`. Until then (step 0, on one Mac) the daemon reads it where it is. No change to golem is needed.
 
 | Path | What |
 |---|---|
@@ -10,7 +10,7 @@ The part of letsgo that golem runs: workflows and agents. In serve mode this fol
 | `workflows/prepare_application.py` | Research (an agent with web tools), CV changes, letter and form answers, then a review. |
 | `agents/researcher.md` | Reads public pages with `web_search` and `web_fetch`. Nothing else. |
 | `agents/coach.md`, `agents/interviewer.md` | For later. Chat only, no tools. |
-| `schemas/<workflow>.input.json`, `.output.json` | JSON schemas of each workflow's input and output. They are written from the models in the workflow files: `LETSGO_WRITE_SCHEMAS=1 just test-workflows` rewrites them. |
+| `schemas/<workflow>.input.json`, `.output.json` | JSON schemas of each workflow's input and output. They are written from the models in the workflow files: `NEWMONDAY_WRITE_SCHEMAS=1 just test-workflows` rewrites them. |
 
 No workflow names a model (golem's default, or the run's choice, is used) and none has a shell or a file-write tool. The app removes email addresses, phone numbers and street addresses from the CV text first (`server/golem/strip.ts`); nothing the app does not send reaches golem.
 
@@ -19,15 +19,15 @@ No workflow names a model (golem's default, or the run's choice, is used) and no
 Two things, both in `~/.golem/config.toml`; use the absolute path of this folder:
 
 ```toml
-trusted_projects = ["/Users/you/repos/letsgo/golem"]
+trusted_projects = ["/Users/you/repos/newmonday/golem"]
 
 [agents]
-extra_dirs = ["/Users/you/repos/letsgo/golem/agents"]
+extra_dirs = ["/Users/you/repos/newmonday/golem/agents"]
 ```
 
 - golem lists `<folder>/workflows/*.py` of every trusted project folder, and the app asks for this folder by name (`workflow.list` with `folders`). An untrusted folder is listed but never imported.
 - golem reads a project's agents from `<folder>/.golem/agents`, not `<folder>/agents`. This folder keeps the plain name, so `[agents] extra_dirs` points at it. The run's folder is this one, so `researcher` is found for `run.agent`.
-- Restart the daemon after editing the config. It rescans workflow files every few seconds. Check with `golem workflow list` or the Workflows page: four letsgo workflows with state `ok`.
+- Restart the daemon after editing the config. It rescans workflow files every few seconds. Check with `golem workflow list` or the Workflows page: four newmonday workflows with state `ok`.
 
 Gap: none that blocks step 0. The two settings above are the price of the folder being called `agents` and of the folder being trusted; a served golem (21.1) reads `/app` itself and needs neither.
 

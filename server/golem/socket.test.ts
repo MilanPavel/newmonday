@@ -14,12 +14,12 @@ const ID = "/app/golem/workflows/prepare_application.py::prepare_application";
 
 type Call = { method: string; params: Record<string, unknown> };
 
-/** A daemon on a Unix socket that answers the few methods letsgo uses, from `answers`. */
+/** A daemon on a Unix socket that answers the few methods newmonday uses, from `answers`. */
 class FakeDaemon {
   readonly calls: Call[] = [];
   readonly sockets: Socket[] = [];
   answers: Record<string, (params: Record<string, unknown>) => unknown> = {};
-  readonly dir = mkdtempSync(join(tmpdir(), "letsgo-"));
+  readonly dir = mkdtempSync(join(tmpdir(), "newmonday-"));
   readonly path = join(this.dir, "golem.sock");
   private server: Server;
 
@@ -107,7 +107,7 @@ afterEach(() => {
 
 const called = (method: string) => daemon.calls.filter((c) => c.method === method);
 
-test("start finds the workflow in letsgo's folder, sends the input and returns the run id", async () => {
+test("start finds the workflow in newmonday's folder, sends the input and returns the run id", async () => {
   const runs = await connect();
   daemon.answers["workflow.start"] = () => ({ workflow_run_id: "wr_1" });
   const id = await runs.start("prepare_application", { cv: "text" }, { user: "u1" });

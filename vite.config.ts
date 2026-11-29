@@ -1,7 +1,7 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-const API = `http://127.0.0.1:${process.env["LETSGO_PORT"] ?? "4747"}`;
+const API = `http://127.0.0.1:${process.env["NEWMONDAY_PORT"] ?? "4747"}`;
 
 export default defineConfig({
   root: "web",
