@@ -43,6 +43,10 @@ class FakeTimer implements Timer {
 
 /** A GolemRuns for `nightly_scout`: it records what it was sent. Never a model. */
 class ScoutRuns implements GolemRuns {
+  readonly canChat = false;
+  chat(): AsyncIterable<string> {
+    throw new Error("this fake does not chat");
+  }
   started: { id: string; name: WorkflowName; input: any; user: string }[] = [];
   state: "completed" | "failed" | "canceled" = "completed";
   error = "the model did not answer";
@@ -593,6 +597,10 @@ describe("the API", () => {
 
 /** The score_one runs a batch makes, for the comparison with the night. */
 class BatchRuns implements GolemRuns {
+  readonly canChat = false;
+  chat(): AsyncIterable<string> {
+    throw new Error("this fake does not chat");
+  }
   n = 0;
   private by = new Map<string, number>();
   async start(_name: WorkflowName, input: Record<string, unknown>) {

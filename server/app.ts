@@ -11,6 +11,7 @@ import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import { cancelRun, relayRun, runRow, startIntake, type RunOut } from "./intake.ts";
 import { DEFAULT_HOUR, profileView, saveProfile } from "./profile.ts";
 import { answerPreparation, cancelPreparation, preparation, relayPreparation, startPreparation, studioOf, waitingCount } from "./studio.ts";
+import { beginTurn, chatState, rehearsal, rehearsalCards, rehearsalsOfCard, startRehearsal, stopTurn } from "./rehearsal.ts";
 import { searchPlaces } from "./feeds/places.ts";
 import { resolveHome, scopeSql } from "./feeds/home.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
@@ -85,7 +86,7 @@ const NO_GOLEM: GolemHub = {
 const KEEPALIVE_MS = 8000;
 
 /** A run's events as server-sent events: one `data:` line of JSON each, a comment now and then, ending with the run. */
-function eventStream(events: AsyncGenerator<unknown>): Response {
+function eventStream(events: AsyncGenerator<unknown>, onCancel?: () => void): Response {
   const enc = new TextEncoder();
   let ping: ReturnType<typeof setInterval> | undefined;
   const body = new ReadableStream<Uint8Array>({
@@ -103,6 +104,7 @@ function eventStream(events: AsyncGenerator<unknown>): Response {
     },
     async cancel() {
       clearInterval(ping);
+      onCancel?.();
       await events.return(undefined);
     },
   });
@@ -330,6 +332,50 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       throw err;
     }
   };
+  /** Interview rehearsal: the cards, a card's earlier rehearsals, and one rehearsal's turns (each a stream of the answer as it comes). */
+  const rehearsals = async (req: Request, path: string, q: URLSearchParams): Promise<Response | null> => {
+    const m = /^\/api\/rehearsals(?:\/(card\/\d+|\d+(?:\/(?:turn|end|stop))?))?$/.exec(path);
+    if (!m) return null;
+    const sub = m[1] ?? "";
+    try {
+      if (sub === "" && req.method === "GET") return json({ cards: rehearsalCards(db, q.get("all") === "1"), ...(await chatState(hub)) });
+      if (sub === "" && req.method === "POST") {
+        const b = (await body(req)) as { posting?: unknown } | null;
+        if (typeof b?.posting !== "number" || !Number.isInteger(b.posting)) throw new Refused("say which card to rehearse");
+        try {
+          return json({ rehearsal: await startRehearsal(db, hub, b.posting, now()) }, 201);
+        } catch (err) {
+          if (err instanceof Refused) throw err;
+          return json({ error: err instanceof GolemUnavailable ? err.message : `golem could not start the rehearsal: ${err instanceof Error ? err.message : String(err)}`, golem: false }, 503);
+        }
+      }
+      const card = /^card\/(\d+)$/.exec(sub);
+      if (card && req.method === "GET") return json(rehearsalsOfCard(db, Number(card[1])));
+      const one = /^(\d+)(?:\/(turn|end|stop))?$/.exec(sub);
+      if (one) {
+        const id = Number(one[1]);
+        const act = one[2];
+        if (!act && req.method === "GET") return json({ rehearsal: rehearsal(db, id) });
+        if (act === "stop" && req.method === "POST") {
+          rehearsal(db, id);
+          return json({ stopped: stopTurn(id) });
+        }
+        if ((act === "turn" || act === "end") && req.method === "POST") {
+          try {
+            const turn = await beginTurn(db, hub, id, await body(req), act === "end", now);
+            return eventStream(turn.events(), () => turn.stop());
+          } catch (err) {
+            if (err instanceof Refused) throw err;
+            return json({ error: err instanceof GolemUnavailable ? err.message : `golem is not reachable: ${err instanceof Error ? err.message : String(err)}`, golem: false }, 503);
+          }
+        }
+      }
+      return json({ error: "method not allowed" }, 405);
+    } catch (err) {
+      if (err instanceof Refused) return json({ error: err.message }, err.status);
+      throw err;
+    }
+  };
   const api = async (req: Request, url: URL): Promise<Response> => {
     const path = url.pathname;
     const q = url.searchParams;
@@ -341,6 +387,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (scoring) return scoring;
     const prep = await studio(req, path);
     if (prep) return prep;
+    const rehearse = await rehearsals(req, path, q);
+    if (rehearse) return rehearse;
     const tonight = await nights(req, path);
     if (tonight) return tonight;
     if (path === "/api/companies" && req.method === "POST") {

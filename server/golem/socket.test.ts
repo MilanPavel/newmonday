@@ -265,3 +265,11 @@ async function socketHarness(): Promise<Harness> {
 }
 
 runContract("socket", socketHarness);
+
+test("chat is not supported on the socket: it says so and sends the daemon nothing", async () => {
+  const runs = await connect();
+  expect(runs.canChat).toBe(false);
+  const call = runs.chat("interviewer", [{ role: "user", content: "hello" }], { user: "u1" })[Symbol.asyncIterator]().next();
+  await expect(call).rejects.toMatchObject({ kind: "unsupported", message: expect.stringContaining("GOLEM_URL") });
+  expect(daemon.calls).toEqual([]);
+});

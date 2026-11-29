@@ -447,3 +447,98 @@ export async function followNight(on: (night: Night) => void, signal: AbortSigna
   }
   if (buffer.trim()) take(buffer);
 }
+
+// ---- interview rehearsal ------------------------------------------------------------------------------------------------
+
+export type RehearsalCard = { application: number; posting: number; title: string; company: string; stage: Stage; rehearsals: number; last: string | null; open: number | null };
+export type RehearsalHome = {
+  cards: RehearsalCard[];
+  golem: { available: boolean; reason: string | null };
+  /** Whether the client newmonday uses can chat with an agent at all (the socket cannot). */
+  chat: { supported: boolean; reason: string | null };
+};
+export type RehearsalMsg = { id: number; role: "assistant" | "user"; content: string; stopped: boolean; at: string };
+export type Rehearsal = {
+  id: number;
+  posting: number;
+  title: string;
+  company: string;
+  status: "open" | "done";
+  startedAt: string;
+  endedAt: string | null;
+  summary: string | null;
+  messages: RehearsalMsg[];
+  answers: number;
+  running: boolean;
+};
+export type RehearsalRow = { id: number; status: "open" | "done"; startedAt: string; endedAt: string | null; answers: number; hasSummary: boolean };
+/** What the server says while a turn runs: pieces of the answer, then how the turn ended. */
+export type TurnOut =
+  | { kind: "delta"; text: string }
+  | { kind: "done"; message: RehearsalMsg }
+  | { kind: "summary"; view: Rehearsal }
+  | { kind: "stopped"; message: RehearsalMsg | null; restore: string | null }
+  | { kind: "error"; message: string; kept: RehearsalMsg | null; restore: string | null };
+
+export async function fetchRehearsalHome(all: boolean): Promise<RehearsalHome> {
+  const v = await call<unknown>("GET", `/api/rehearsals${all ? "?all=1" : ""}`);
+  if (!isObj(v) || !Array.isArray(v["cards"]) || !isObj(v["golem"]) || !isObj(v["chat"])) throw new ApiError("/api/rehearsals: not the answer expected");
+  return v as RehearsalHome;
+}
+export async function fetchRehearsalCard(posting: number): Promise<{ card: RehearsalCard; rehearsals: RehearsalRow[] }> {
+  const v = await call<unknown>("GET", `/api/rehearsals/card/${posting}`);
+  if (!isObj(v) || !isObj(v["card"]) || !Array.isArray(v["rehearsals"])) throw new ApiError("a rehearsal card: not the answer expected");
+  return v as { card: RehearsalCard; rehearsals: RehearsalRow[] };
+}
+const rehearsalOf = (v: unknown): Rehearsal => {
+  if (!isObj(v) || !isObj(v["rehearsal"]) || !Array.isArray(v["rehearsal"]["messages"])) throw new ApiError("a rehearsal: not the answer expected");
+  return v["rehearsal"] as Rehearsal;
+};
+export const startRehearsal = async (posting: number) => rehearsalOf(await call<unknown>("POST", "/api/rehearsals", { posting }));
+export const fetchRehearsal = async (id: number) => rehearsalOf(await call<unknown>("GET", `/api/rehearsals/${id}`));
+export const stopRehearsalTurn = (id: number) => call<{ stopped: boolean }>("POST", `/api/rehearsals/${id}/stop`);
+
+/**
+ * Run one turn (`text` is the answer, or nothing for the opening question) or, with `end`, the summary,
+ * and hand each server-sent event to `on`. Resolves when the stream ends; rejects with the server's reason
+ * when the turn is refused before it starts. Aborting `signal` closes the stream, which stops the turn.
+ */
+export async function runRehearsalTurn(id: number, what: { text?: string; end?: boolean }, on: (out: TurnOut) => void, signal: AbortSignal): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/rehearsals/${id}/${what.end ? "end" : "turn"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(what.end ? {} : what.text === undefined ? {} : { text: what.text }), signal });
+  } catch (e) {
+    if (signal.aborted) return;
+    throw new ApiError(e instanceof Error && e.name !== "TypeError" ? e.message : "the newmonday server did not answer");
+  }
+  if (!res.ok || !res.body) {
+    const answer: unknown = await res.json().catch(() => null);
+    throw new ApiError(isObj(answer) && typeof answer["error"] === "string" ? answer["error"] : `the rehearsal: ${res.status}`, isObj(answer) && answer["golem"] === false ? false : null);
+  }
+  const reader = res.body.getReader();
+  const decode = new TextDecoder();
+  let buffer = "";
+  let ended = false;
+  const take = (block: string) => {
+    const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("\n");
+    if (!data) return;
+    const out = JSON.parse(data) as TurnOut;
+    if (out.kind !== "delta") ended = true;
+    on(out);
+  };
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (value) buffer += decode.decode(value, { stream: true });
+      const blocks = buffer.split("\n\n");
+      buffer = blocks.pop() ?? "";
+      blocks.forEach(take);
+      if (done) break;
+    }
+  } catch (e) {
+    if (signal.aborted) return;
+    throw e;
+  }
+  if (buffer.trim()) take(buffer);
+  if (!ended && !signal.aborted) on({ kind: "error", message: "the connection to newmonday ended before the answer did", kept: null, restore: null });
+}

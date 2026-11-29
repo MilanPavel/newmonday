@@ -9,7 +9,8 @@ The part of newmonday that golem runs: workflows and agents. In serve mode this 
 | `workflows/nightly_scout.py` | A profile and the filtered postings in, a score for each and a brief of the top few out. |
 | `workflows/prepare_application.py` | Research (an agent with web tools), CV changes, letter and form answers, then a review. |
 | `agents/researcher.md` | Reads public pages with `web_search` and `web_fetch`. Nothing else. |
-| `agents/coach.md`, `agents/interviewer.md` | For later. Chat only, no tools. |
+| `agents/interviewer.md` | Interview rehearsal (`server/rehearsal.ts`): chat only, no tools. One question at a time with a short note on each answer, and a three-part summary at the end. The app puts the posting, the research and the profile in a `system` message. Needs `golem serve`: the socket cannot chat with an agent. |
+| `agents/coach.md` | For later. Chat only, no tools. |
 | `schemas/<workflow>.input.json`, `.output.json` | JSON schemas of each workflow's input and output. They are written from the models in the workflow files: `NEWMONDAY_WRITE_SCHEMAS=1 just test-workflows` rewrites them. |
 
 No workflow names a model (golem's default, or the run's choice, is used) and none has a shell or a file-write tool. The app removes email addresses, phone numbers and street addresses from the CV text first (`server/golem/strip.ts`); nothing the app does not send reaches golem.
