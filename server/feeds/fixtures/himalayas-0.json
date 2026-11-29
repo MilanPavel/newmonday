@@ -1,0 +1,94 @@
+{
+ "totalCount": 120156,
+ "nextCursor": "CUR1",
+ "jobs": [
+  {
+   "title": "Director, Global Real Estate Transaction Services",
+   "companyName": "RTX",
+   "companySlug": "rtx",
+   "companyLogo": "https://cdn-images.himalayas.app/x5w7ff5sveyxb57w8jli1v0tu1bx",
+   "employmentType": "Full Time",
+   "minSalary": 186200,
+   "maxSalary": 353800,
+   "salaryPeriod": "annual",
+   "seniority": [
+    "Director"
+   ],
+   "currency": "USD",
+   "locationRestrictions": [
+    "United States"
+   ],
+   "categories": [
+    "Real-Estate-Transaction-Services",
+    "Global-Real-Estate-Services-Director",
+    "Lease-Administration-Director",
+    "Real-Estate-Operations-Manager"
+   ],
+   "parentCategories": [],
+   "pubDate": 1795949303,
+   "expiryDate": 1801133303,
+   "applicationLink": "https://himalayas.app/companies/rtx/jobs/director-global-real-estate-transaction-services?utm_source=api",
+   "guid": "https://himalayas.app/companies/rtx/jobs/director-global-real-estate-transaction-services"
+  },
+  {
+   "title": "Java Developer",
+   "companyName": "MicroSourcing",
+   "companySlug": "microsourcing",
+   "companyLogo": "https://cdn-images.himalayas.app/ljb1cfz67e0mktgbg8fiz42jr9hk",
+   "employmentType": "Full Time",
+   "minSalary": null,
+   "maxSalary": null,
+   "salaryPeriod": "annual",
+   "seniority": [
+    "Mid-level"
+   ],
+   "currency": null,
+   "locationRestrictions": [
+    "Philippines"
+   ],
+   "categories": [
+    "Java-Developer",
+    "Software-Engineer",
+    "Backend-Engineer",
+    "Application-Developer"
+   ],
+   "parentCategories": [
+    "Developer"
+   ],
+   "pubDate": 1795949282,
+   "expiryDate": 1801133282,
+   "applicationLink": "https://himalayas.app/companies/microsourcing/jobs/java-developer?utm_source=api",
+   "guid": "https://himalayas.app/companies/microsourcing/jobs/java-developer"
+  },
+  {
+   "title": "Développeuse ou développeur SDK sénior, Monétisation / Senior SDK Developer, Mon",
+   "companyName": "Unity",
+   "companySlug": "unity",
+   "companyLogo": "https://cdn-images.himalayas.app/qkmcbfqwf70xrujgz8utr0br038w",
+   "employmentType": "Full Time",
+   "minSalary": 125300,
+   "maxSalary": 203000,
+   "salaryPeriod": "annual",
+   "seniority": [
+    "Senior"
+   ],
+   "currency": "CAD",
+   "locationRestrictions": [
+    "Canada"
+   ],
+   "categories": [
+    "SDK-Developer",
+    "Mobile-Application-Developer",
+    "Unity-Developer",
+    "Software-Engineer"
+   ],
+   "parentCategories": [
+    "Developer"
+   ],
+   "pubDate": 1795949256,
+   "expiryDate": 1801133256,
+   "applicationLink": "https://himalayas.app/companies/unity/jobs/developpeuse-ou-developpeur-sdk-senior-monetisation-senior-sdk-developer-mon?utm_source=api",
+   "guid": "https://himalayas.app/companies/unity/jobs/developpeuse-ou-developpeur-sdk-senior-monetisation-senior-sdk-developer-mon"
+  }
+ ]
+}

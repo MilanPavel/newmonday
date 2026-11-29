@@ -35,9 +35,9 @@ export const ROUTES = [
     key: "sources",
     label: "sources",
     cmd: "feeds --status",
-    title: "No sources read yet.",
+    title: "Where I look. No secret sauce.",
     lede: "The job feeds newmonday reads each night, and how many ads each one gave.",
-    hint: "The first sweep fills this page.",
+    hint: "Run `just ingest` and this page fills.",
   },
   {
     key: "profile",

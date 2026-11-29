@@ -1,0 +1,52 @@
+{
+ "jobs": [
+  {
+   "absolute_url": "https://job-boards.greenhouse.io/wolt/jobs/8419084",
+   "internal_job_id": 3633876,
+   "location": {
+    "name": "Brno, Czechia; Prague, Czechia; Warsaw, Poland"
+   },
+   "id": 8419084,
+   "updated_at": "2026-11-26T14:13:50-05:00",
+   "requisition_id": "2026.10958",
+   "title": "Consumer Growth, Strategy Manager CEE",
+   "company_name": "Wolt - English",
+   "first_published": "2026-11-26T14:13:50-05:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://job-boards.greenhouse.io/wolt/jobs/8177557",
+   "internal_job_id": 3538932,
+   "location": {
+    "name": "Berlin, Germany; Helsinki, Finland"
+   },
+   "id": 8177557,
+   "updated_at": "2026-11-25T09:07:11-05:00",
+   "requisition_id": "2026.08213",
+   "title": "B2B Demand Generation Specialist",
+   "company_name": "Wolt - English",
+   "first_published": "2026-09-07T03:18:10-04:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://job-boards.greenhouse.io/wolt/jobs/8155294",
+   "internal_job_id": 3529154,
+   "location": {
+    "name": "Belgrade - Savski Venac, Serbia"
+   },
+   "id": 8155294,
+   "updated_at": "2026-11-24T10:41:01-05:00",
+   "requisition_id": "P-111819",
+   "title": "Account Executive ",
+   "company_name": "Wolt - English",
+   "first_published": "2026-08-25T04:00:30-04:00",
+   "language": "en",
+   "application_deadline": null
+  }
+ ],
+ "meta": {
+  "total": 3
+ }
+}

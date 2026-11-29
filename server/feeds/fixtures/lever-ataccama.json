@@ -1,0 +1,56 @@
+[
+ {
+  "categories": {
+   "commitment": "Full time",
+   "department": "Sales",
+   "location": "Multiple (USA)",
+   "team": "Direct Sales",
+   "allLocations": [
+    "Multiple (USA)"
+   ]
+  },
+  "createdAt": 1789597419252,
+  "id": "3359ec48-55e2-4699-890d-00d4251e7d3d",
+  "text": "Account Executive",
+  "country": "US",
+  "workplaceType": "remote",
+  "hostedUrl": "https://jobs.lever.co/ataccama/3359ec48-55e2-4699-890d-00d4251e7d3d",
+  "applyUrl": "https://jobs.lever.co/ataccama/3359ec48-55e2-4699-890d-00d4251e7d3d/apply"
+ },
+ {
+  "categories": {
+   "commitment": "Full time",
+   "department": "Sales",
+   "location": "Remote",
+   "team": "Direct Sales",
+   "allLocations": [
+    "Remote"
+   ]
+  },
+  "createdAt": 1794625998740,
+  "id": "12e27f17-01ff-4156-b5c4-121f6bd8063d",
+  "text": "Account Executive -  Western Canada & Northwest US",
+  "country": "CA",
+  "workplaceType": "remote",
+  "hostedUrl": "https://jobs.lever.co/ataccama/12e27f17-01ff-4156-b5c4-121f6bd8063d",
+  "applyUrl": "https://jobs.lever.co/ataccama/12e27f17-01ff-4156-b5c4-121f6bd8063d/apply"
+ },
+ {
+  "categories": {
+   "commitment": "Full time",
+   "department": "Engineering",
+   "location": "Prague, Czechia",
+   "team": "Core",
+   "allLocations": [
+    "Prague, Czechia"
+   ]
+  },
+  "createdAt": 1793727821518,
+  "id": "171f2580-33d7-45d8-9359-2201acb18d1e",
+  "text": "Fullstack Engineer (Java/TypeScript)",
+  "country": "CZ",
+  "workplaceType": "hybrid",
+  "hostedUrl": "https://jobs.lever.co/ataccama/171f2580-33d7-45d8-9359-2201acb18d1e",
+  "applyUrl": "https://jobs.lever.co/ataccama/171f2580-33d7-45d8-9359-2201acb18d1e/apply"
+ }
+]
