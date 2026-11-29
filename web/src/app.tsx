@@ -8,6 +8,7 @@ import { ROUTES, routeOf, START, STUDIO, studioOf, type RouteKey } from "./route
 import { SourcesScreen } from "./sources.tsx";
 import { StartScreen } from "./start.tsx";
 import { StudioScreen } from "./studio.tsx";
+import { TodayScreen } from "./today.tsx";
 
 function useRoute(): { route: RouteKey; posting: number | null } {
   const [hash, setHash] = useState(() => window.location.hash);
@@ -79,16 +80,19 @@ const fmt = (n: number) => n.toLocaleString("en");
 
 const SCOPE_WORDS: Record<string, string> = { near: "near me", country: "my country", europe: "Europe", anywhere: "anywhere" };
 
-/** Time to the next 02:00, the night shift. */
-function useClock(): string {
+/** Time to the next night shift: the server's time when it is still ahead, else the next time the clock shows the hour. */
+function useClock(hour: number, nextNight: string | null): string {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
-  const next = new Date(now);
-  next.setHours(2, 0, 0, 0);
-  if (next <= now) next.setDate(next.getDate() + 1);
+  const given = nextNight ? new Date(nextNight) : null;
+  const next = given && +given > +now ? given : new Date(now);
+  if (next !== given) {
+    next.setHours(hour, 0, 0, 0);
+    if (next <= now) next.setDate(next.getDate() + 1);
+  }
   const s = Math.floor((+next - +now) / 1000);
   const p = (x: number) => String(x).padStart(2, "0");
   return `${Math.floor(s / 3600)}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`;
@@ -107,7 +111,8 @@ function Stat({ label, value, acc = false }: { label: string; value: string; acc
 export function App() {
   const { route, posting } = useRoute();
   const { stats, live, tick, refresh } = useStats();
-  const clock = useClock();
+  const hour = typeof stats.nightHour === "number" ? stats.nightHour : 2;
+  const clock = useClock(hour, stats.nextNight ?? null);
   const profile = useFirstRun(tick);
   const current = route === START.key ? START : route === STUDIO.key ? STUDIO : (ROUTES.find((r) => r.key === route) ?? ROUTES[0]);
   const typed = useTyped(current.cmd);
@@ -170,7 +175,7 @@ export function App() {
           </h5>
           <div>
             <span>sweep</span>
-            <b>02:00</b>
+            <b>{`${String(hour).padStart(2, "0")}:00`}</b>
           </div>
           <div>
             <span>feeds</span>
@@ -188,12 +193,12 @@ export function App() {
           <div className="crumbline">
             newmonday / <b>{current.label}</b>
           </div>
-          {route === "sources" || route === "matches" || route === "pipeline" || route === "profile" || route === "start" || route === "studio" ? (
+          {route === "today" || route === "sources" || route === "matches" || route === "pipeline" || route === "profile" || route === "start" || route === "studio" ? (
             <>
               <h1 className="big" id="view-title">
                 {current.title}
               </h1>
-              {route === "sources" ? <SourcesScreen /> : route === "matches" ? <MatchesScreen onChange={refresh} /> : route === "pipeline" ? <PipelineScreen onChange={refresh} /> : route === "profile" ? <ProfileScreen onChange={refresh} /> : route === "studio" && posting !== null ? <StudioScreen key={posting} posting={posting} onChange={refresh} /> : <StartScreen view={profile} onSaved={refresh} />}
+              {route === "today" ? <TodayScreen onChange={refresh} /> : route === "sources" ? <SourcesScreen /> : route === "matches" ? <MatchesScreen onChange={refresh} /> : route === "pipeline" ? <PipelineScreen onChange={refresh} /> : route === "profile" ? <ProfileScreen onChange={refresh} /> : route === "studio" && posting !== null ? <StudioScreen key={posting} posting={posting} onChange={refresh} /> : <StartScreen view={profile} onSaved={refresh} />}
             </>
           ) : (
             <div className="card">

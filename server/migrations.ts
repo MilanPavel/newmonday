@@ -205,6 +205,32 @@ CREATE INDEX preparations_posting ON preparations(posting, id);
 CREATE UNIQUE INDEX preparations_open ON preparations(posting) WHERE status IN ('running', 'waiting');
 `,
   },
+  {
+    id: 7,
+    sql: `
+ALTER TABLE people ADD COLUMN night_budget INTEGER NOT NULL DEFAULT 20;
+ALTER TABLE people ADD COLUMN night_hour INTEGER NOT NULL DEFAULT 2;
+CREATE TABLE nights (
+  id INTEGER PRIMARY KEY,
+  person INTEGER NOT NULL REFERENCES people(id),
+  trigger TEXT NOT NULL,
+  status TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  steps TEXT NOT NULL DEFAULT '[]',
+  feeds INTEGER NOT NULL DEFAULT 0,
+  added INTEGER NOT NULL DEFAULT 0,
+  picked INTEGER NOT NULL DEFAULT 0,
+  scored INTEGER NOT NULL DEFAULT 0,
+  cost REAL,
+  run TEXT,
+  brief TEXT NOT NULL DEFAULT '',
+  top TEXT NOT NULL DEFAULT '[]',
+  error TEXT
+);
+CREATE INDEX nights_started ON nights(person, started_at);
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

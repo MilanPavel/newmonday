@@ -15,5 +15,20 @@ const webDir = resolve(import.meta.dir, "..", "web", "dist");
 // golem is opened on first use: the app runs without it, and an intake then says plainly that golem is not there.
 const golem = lazyHub(() => openRuns(process.env, personUser(PERSON)));
 // idleTimeout: a run's events stay open while a model thinks.
-const server = Bun.serve({ hostname: "127.0.0.1", port, idleTimeout: 120, fetch: createApp(db, webDir, { http: createHttp({ validators: validatorStore(db) }), golem }) });
+const app = createApp(db, webDir, { http: createHttp({ validators: validatorStore(db) }), golem });
+const server = Bun.serve({ hostname: "127.0.0.1", port, idleTimeout: 120, fetch: app });
+// The night shift: the timer starts here, never in createApp, so a test never has one running.
+app.night.start();
+let closing = false;
+const close = (): void => {
+  if (closing) return;
+  closing = true;
+  app.night.stop();
+  void server.stop().then(() => {
+    db.close();
+    process.exit(0);
+  });
+};
+process.on("SIGINT", close);
+process.on("SIGTERM", close);
 console.log(`newmonday: http://${server.hostname}:${server.port}  data: ${file}  page: ${join(webDir, "index.html")}`);

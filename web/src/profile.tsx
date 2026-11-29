@@ -10,9 +10,11 @@ function Home({ view, note, onSaved }: { view: ProfileView; note: Note | null; o
   const [place, setPlace] = useState(view.home.place);
   const [scope, setScope] = useState<Scope>(view.home.scope);
   const [radius, setRadius] = useState(view.home.radiusKm);
+  const [budget, setBudget] = useState(view.night.budget);
+  const [hour, setHour] = useState(view.night.hour);
   const save = async () => {
     try {
-      const v = await saveProfile({ home: place, scope, radiusKm: radius });
+      const v = await saveProfile({ home: place, scope, radiusKm: radius, nightBudget: budget, nightHour: hour });
       onSaved(v, { ok: true, text: v.reclassified ? "Saved. Every posting is sorted again for the new home." : "Saved." });
     } catch (e) {
       onSaved(null, { ok: false, text: msg(e) });
@@ -27,6 +29,23 @@ function Home({ view, note, onSaved }: { view: ProfileView; note: Note | null; o
       <div className="field">
         <label htmlFor="radius">“Near” means within (km)</label>
         <input id="radius" className="inp short" type="number" min={1} max={300} value={radius} onChange={(e) => setRadius(Math.round(Number(e.target.value)) || 1)} />
+      </div>
+      <div className="field">
+        <label htmlFor="night-budget">Postings golem scores a night</label>
+        <input id="night-budget" className="inp short" type="number" min={0} max={60} value={budget} onChange={(e) => setBudget(Math.min(60, Math.max(0, Math.round(Number(e.target.value)) || 0)))} aria-describedby="night-budget-hint" />
+        <p className="cmt" id="night-budget-hint">
+          // 0 turns scoring off, 60 is the most. The feeds are read every night either way.
+        </p>
+      </div>
+      <div className="field">
+        <label htmlFor="night-hour">The night shift starts at</label>
+        <select id="night-hour" className="inp short" value={hour} onChange={(e) => setHour(Number(e.target.value))}>
+          {Array.from({ length: 24 }, (_, h) => (
+            <option key={h} value={h}>
+              {String(h).padStart(2, "0")}:00
+            </option>
+          ))}
+        </select>
       </div>
       <button className="btn" type="button" onClick={() => void save()}>
         Save home
@@ -192,7 +211,7 @@ export function ProfileScreen({ onChange }: { onChange: () => void }) {
       )}
       <div className="pgrid">
         <div className="col">
-          <Home key={JSON.stringify(view.home)} view={view} note={notes.home} onSaved={saved("home")} />
+          <Home key={JSON.stringify([view.home, view.night])} view={view} note={notes.home} onSaved={saved("home")} />
           <Cv view={view} onSaved={saved("about")} />
         </div>
         <About key={JSON.stringify(view.profile)} view={view} note={notes.about} onSaved={saved("about")} />

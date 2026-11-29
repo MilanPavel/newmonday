@@ -1,0 +1,419 @@
+import type { Database } from "bun:sqlite";
+import { Refused } from "./applications.ts";
+import { ADAPTERS } from "./feeds/adapters.ts";
+import { ingest } from "./feeds/ingest.ts";
+import type { Adapter, Http } from "./feeds/types.ts";
+import type { GolemHub } from "./golem/hub.ts";
+import { personUser } from "./golem/select.ts";
+import { ENDED, type GolemRuns } from "./golem/types.ts";
+import { candidates, personScope, type Pick } from "./matches.ts";
+import { DEFAULT_BUDGET, DEFAULT_HOUR, MAX_BUDGET, ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
+import { finishRun, memo, postingText, profilePayload, readScore, saveMatch, type Score } from "./scoring.ts";
+
+/** How many postings the brief is about. */
+export const TOP = 3;
+/** A start that finds the last night older than this runs one at once. */
+export const CATCH_UP_MS = 20 * 3600_000;
+/** The timer does not start a night this soon after another one. */
+export const TOO_SOON_MS = 4 * 3600_000;
+/** When the timer finds a batch running, it asks again after this long. */
+export const RETRY_MS = 15 * 60_000;
+const MAX_BRIEF = 4000;
+
+export type StepKey = "ingest" | "pick" | "scout";
+export type StepStatus = "waiting" | "running" | "done" | "failed" | "skipped";
+export type NightStep = { key: StepKey; title: string; status: StepStatus; note: string };
+export type Trigger = "timer" | "manual" | "catch-up";
+export type NightState = "running" | "done" | "failed";
+
+export type NightView = {
+  id: number;
+  trigger: Trigger;
+  status: NightState;
+  startedAt: string;
+  finishedAt: string | null;
+  steps: NightStep[];
+  /** Feeds that answered, postings new to the database, postings picked for scoring, scores saved. */
+  feeds: number;
+  added: number;
+  picked: number;
+  scored: number;
+  /** Null: golem does not say what a run cost. */
+  cost: number | null;
+  brief: string;
+  top: number[];
+  error: string | null;
+};
+
+/** What the night shift needs of time: the clock and a timer. Tests pass their own, so no test waits for real time. */
+export type Timer = {
+  set(fn: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+};
+
+/** The real timer. It never keeps the process alive. */
+export const REAL_TIMER: Timer = {
+  set(fn, ms) {
+    const t = setTimeout(fn, ms);
+    t.unref();
+    return t;
+  },
+  clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+};
+
+/** The next time the clock shows `hour`:00, local time, after `now`. */
+export function nextRunAt(now: Date, hour: number): Date {
+  const next = new Date(now);
+  next.setHours(hour, 0, 0, 0);
+  if (+next <= +now) next.setDate(next.getDate() + 1);
+  return next;
+}
+
+export type NightDeps = {
+  db: Database;
+  hub: GolemHub;
+  http: Http | undefined;
+  now: () => Date;
+  /** The Matches batch: a night does not start while it runs. */
+  batchRunning: () => boolean;
+  timer?: Timer;
+  /** The feed adapters `ingest` reads; all of them by default. */
+  adapters?: Adapter[];
+};
+
+type Row = {
+  id: number;
+  trigger: string;
+  status: string;
+  started_at: string;
+  finished_at: string | null;
+  steps: string;
+  feeds: number;
+  added: number;
+  picked: number;
+  scored: number;
+  cost: number | null;
+  brief: string;
+  top: string;
+  error: string | null;
+};
+
+const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+const json = <T>(text: string, fallback: T): T => {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return fallback;
+  }
+};
+
+const STEPS: { key: StepKey; title: string }[] = [
+  { key: "ingest", title: "Read the feeds" },
+  { key: "pick", title: "Pick what to score" },
+  { key: "scout", title: "golem scores and writes the brief" },
+];
+
+function view(r: Row): NightView {
+  return {
+    id: r.id,
+    trigger: r.trigger as Trigger,
+    status: r.status as NightState,
+    startedAt: r.started_at,
+    finishedAt: r.finished_at,
+    steps: json<NightStep[]>(r.steps, []),
+    feeds: r.feeds,
+    added: r.added,
+    picked: r.picked,
+    scored: r.scored,
+    cost: r.cost,
+    brief: r.brief,
+    top: json<number[]>(r.top, []),
+    error: r.error,
+  };
+}
+
+/** One live night: its view and the ones waiting for it to change. */
+type Live = { night: NightView; rev: number; waiters: Set<() => void> };
+
+/**
+ * The night shift: read the feeds, pick the candidates, have golem's `nightly_scout` score them and write the
+ * brief. One job with three recorded steps. It runs by a timer at the person's hour, once at the start when the
+ * last night is old, or when the person asks. Never two at once, and not while a Matches batch runs.
+ */
+export class NightShift {
+  private live: Live | null = null;
+  private handle: unknown = null;
+  private stopped = true;
+  private job: Promise<void> = Promise.resolve();
+  private readonly timer: Timer;
+
+  constructor(private readonly d: NightDeps) {
+    this.timer = d.timer ?? REAL_TIMER;
+  }
+
+  running(): boolean {
+    return this.live?.night.status === "running";
+  }
+
+  /** Why a night cannot start now, or null. */
+  blocked(): string | null {
+    if (this.running()) return "a night is already running";
+    if (this.d.batchRunning()) return "a batch is running in Matches; the night shift waits until it ends";
+    return null;
+  }
+
+  /** The night under way, else the last one. */
+  current(): NightView | null {
+    if (this.live) return { ...this.live.night, steps: this.live.night.steps.map((s) => ({ ...s })) };
+    return this.recent(1)[0] ?? null;
+  }
+
+  /** The last nights, newest first. */
+  recent(n: number): NightView[] {
+    return (this.d.db.query("SELECT * FROM nights WHERE person = ? ORDER BY id DESC LIMIT ?").all(PERSON, n) as Row[]).map(view);
+  }
+
+  /** Resolves when the night under way (if any) is over. For tests and for a clean stop. */
+  idle(): Promise<void> {
+    return this.job;
+  }
+
+  /** The hour the person set, local time. */
+  hour(): number {
+    const row = this.d.db.query("SELECT night_hour AS h FROM people WHERE id = ?").get(PERSON) as { h: number } | null;
+    return row?.h ?? DEFAULT_HOUR;
+  }
+
+  nextAt(): Date {
+    return nextRunAt(this.d.now(), this.hour());
+  }
+
+  /** Begin the timer. A night the server missed runs at once when the last one is older than 20 hours. */
+  start(): void {
+    this.stopped = false;
+    // A night that was running when the process stopped will never finish.
+    this.d.db.query("UPDATE nights SET status = 'failed', error = 'the server stopped during this night', finished_at = ? WHERE status = 'running'").run(this.d.now().toISOString());
+    if (this.catchUp()) void this.begin("catch-up").catch(() => undefined);
+    this.arm();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.handle !== null) this.timer.clear(this.handle);
+    this.handle = null;
+  }
+
+  /** Set the timer again, after the hour changed. */
+  rearm(): void {
+    if (!this.stopped) this.arm();
+  }
+
+  private lastStart(): number | null {
+    const row = this.d.db.query("SELECT MAX(started_at) AS t FROM nights WHERE person = ?").get(PERSON) as { t: string | null };
+    return row.t ? Date.parse(row.t) : null;
+  }
+
+  private catchUp(): boolean {
+    const last = this.lastStart();
+    if (last === null) {
+      // The very first start: there is nothing to catch up on until the person has a confirmed profile.
+      const row = this.d.db.query("SELECT confirmed_at AS c FROM people WHERE id = ?").get(PERSON) as { c: string | null } | null;
+      return Boolean(row?.c);
+    }
+    return +this.d.now() - last > CATCH_UP_MS;
+  }
+
+  private arm(): void {
+    if (this.handle !== null) this.timer.clear(this.handle);
+    this.handle = this.timer.set(() => this.fire(), Math.max(0, +this.nextAt() - +this.d.now()));
+  }
+
+  private fire(): void {
+    this.handle = null;
+    if (this.stopped) return;
+    if (this.blocked()) {
+      this.handle = this.timer.set(() => this.fire(), RETRY_MS);
+      return;
+    }
+    const last = this.lastStart();
+    if (last === null || +this.d.now() - last >= TOO_SOON_MS) void this.begin("timer").catch(() => undefined);
+    this.arm();
+  }
+
+  /** The person's button. Throws `Refused` when a night or a batch is running. */
+  async runNow(): Promise<NightView> {
+    return this.begin("manual");
+  }
+
+  private async begin(trigger: Trigger): Promise<NightView> {
+    const blocked = this.blocked();
+    if (blocked) throw new Refused(blocked, 409);
+    ensurePerson(this.d.db);
+    const steps: NightStep[] = STEPS.map((s) => ({ ...s, status: "waiting", note: "" }));
+    const id = Number(this.d.db.query("INSERT INTO nights (person, trigger, status, started_at, steps) VALUES (?, ?, 'running', ?, ?)").run(PERSON, trigger, this.d.now().toISOString(), JSON.stringify(steps)).lastInsertRowid);
+    const night = this.read(id);
+    this.live = { night, rev: 0, waiters: new Set() };
+    this.job = this.drive(this.live).catch(() => undefined);
+    return this.current() as NightView;
+  }
+
+  private read(id: number): NightView {
+    return view(this.d.db.query("SELECT * FROM nights WHERE id = ?").get(id) as Row);
+  }
+
+  /** Write what changed in the night, tell the watchers. */
+  private save(l: Live, patch: Partial<Omit<NightView, "id" | "trigger" | "startedAt">>): void {
+    const n = Object.assign(l.night, patch);
+    this.d.db
+      .query("UPDATE nights SET status = ?, finished_at = ?, steps = ?, feeds = ?, added = ?, picked = ?, scored = ?, cost = ?, brief = ?, top = ?, error = ? WHERE id = ?")
+      .run(n.status, n.finishedAt, JSON.stringify(n.steps), n.feeds, n.added, n.picked, n.scored, n.cost, n.brief, JSON.stringify(n.top), n.error, n.id);
+    l.rev++;
+    const waiting = [...l.waiters];
+    l.waiters.clear();
+    for (const w of waiting) w();
+  }
+
+  private step(l: Live, key: StepKey, status: StepStatus, note = ""): void {
+    this.save(l, { steps: l.night.steps.map((s) => (s.key === key ? { ...s, status, note } : s)) });
+  }
+
+  /** The night as it changes: a snapshot now, one after each change, ending with the night. Nothing when there was none. */
+  async *watch(): AsyncGenerator<NightView> {
+    const l = this.live;
+    if (!l) return;
+    for (;;) {
+      const rev = l.rev;
+      const snapshot = this.current() as NightView;
+      yield snapshot;
+      if (snapshot.status !== "running") return;
+      if (l.rev === rev) await new Promise<void>((resolve) => l.waiters.add(resolve));
+    }
+  }
+
+  private async drive(l: Live): Promise<void> {
+    try {
+      await this.ingestStep(l);
+      const picked = await this.pickStep(l);
+      if (picked) await this.scoutStep(l, picked);
+    } catch (e) {
+      l.night.error = `the night stopped: ${reason(e)}`;
+    } finally {
+      const failed = l.night.steps.some((s) => s.status === "failed") || l.night.error !== null;
+      // A step that never got its turn is not left looking as if it were about to run.
+      const steps = l.night.steps.map((s) => (s.status === "waiting" || s.status === "running" ? { ...s, status: "skipped" as const, note: s.note || "not reached" } : s));
+      this.save(l, { steps, status: failed ? "failed" : "done", finishedAt: this.d.now().toISOString() });
+    }
+  }
+
+  private async ingestStep(l: Live): Promise<void> {
+    this.step(l, "ingest", "running");
+    if (!this.d.http) {
+      this.step(l, "ingest", "failed", "this server has no network access to the feeds");
+      return;
+    }
+    try {
+      const res = await ingest(this.d.db, { http: this.d.http, adapters: this.d.adapters ?? ADAPTERS, now: this.d.now });
+      const asked = res.feeds.filter((f) => f.asked > 0);
+      const answered = asked.filter((f) => f.answered > 0).length;
+      const added = res.feeds.reduce((n, f) => n + f.added, 0);
+      this.save(l, { feeds: answered, added });
+      const firstError = res.feeds.find((f) => f.error)?.error ?? null;
+      if (asked.length > 0 && answered === 0) this.step(l, "ingest", "failed", `no feed answered${firstError ? `: ${firstError}` : ""}`);
+      else this.step(l, "ingest", "done", `${answered} of ${asked.length} feeds answered, ${added} postings new${firstError ? `; first error: ${firstError}` : ""}`);
+    } catch (e) {
+      this.step(l, "ingest", "failed", reason(e));
+    }
+  }
+
+  /** Choose and read the candidates. Null when nothing is to be scored: the steps say why. */
+  private async pickStep(l: Live): Promise<{ runs: GolemRuns; rows: Pick[]; profile: Profile; version: number } | null> {
+    const db = this.d.db;
+    this.step(l, "pick", "running");
+    const row = db.query("SELECT profile, confirmed_at AS confirmedAt, profile_version AS version, night_budget AS budget FROM people WHERE id = ?").get(PERSON) as { profile: string; confirmedAt: string | null; version: number; budget: number };
+    const skip = (why: string): null => {
+      this.step(l, "pick", "skipped", `scoring skipped: ${why}`);
+      this.step(l, "scout", "skipped", `scoring skipped: ${why}`);
+      return null;
+    };
+    if (!row.confirmedAt) return skip("there is no confirmed profile yet, and nothing is scored without one");
+    const budget = Math.min(Math.max(row.budget ?? DEFAULT_BUDGET, 0), MAX_BUDGET);
+    if (budget === 0) return skip("the night's budget is 0");
+    let runs: GolemRuns;
+    try {
+      runs = await this.d.hub.get();
+    } catch (e) {
+      return skip(`golem is not reachable (${reason(e)})`);
+    }
+    const rows = candidates(db, { scope: personScope(db), limit: budget });
+    if (rows.length === 0) {
+      this.step(l, "pick", "done", "nothing new to score");
+      this.step(l, "scout", "skipped", "nothing to score");
+      return null;
+    }
+    const http = memo(this.d.http);
+    const texts = await Promise.all(rows.map((r) => postingText(db, http, r)));
+    rows.forEach((r, i) => (r.text = texts[i] ?? ""));
+    this.save(l, { picked: rows.length });
+    this.step(l, "pick", "done", `${rows.length} picked of at most ${budget}, ${texts.filter(Boolean).length} with their text`);
+    const profile = readProfile(json<unknown>(row.profile, {}), false) ?? readProfile({}, false)!;
+    return { runs, rows, profile, version: row.version };
+  }
+
+  private async scoutStep(l: Live, p: { runs: GolemRuns; rows: Pick[]; profile: Profile; version: number }): Promise<void> {
+    const db = this.d.db;
+    this.step(l, "scout", "running");
+    const sent = new Map(p.rows.map((r) => [String(r.id), r]));
+    let id: string;
+    try {
+      id = await p.runs.start(
+        "nightly_scout",
+        { profile: profilePayload(p.profile), postings: p.rows.map((r) => ({ id: String(r.id), title: r.title, company: r.company, place: r.place, text: r.text })), top: TOP },
+        { user: personUser(PERSON) },
+      );
+    } catch (e) {
+      this.step(l, "scout", "failed", `golem did not start the run: ${reason(e)}`);
+      return;
+    }
+    db.query("INSERT OR REPLACE INTO runs (golem_run_id, kind, person, status, started_at) VALUES (?, 'nightly_scout', ?, 'submitted', ?)").run(id, PERSON, this.d.now().toISOString());
+    db.query("UPDATE nights SET run = ? WHERE id = ?").run(id, l.night.id);
+    const fail = (why: string) => {
+      finishRun(db, id, "failed", why, null, this.d.now());
+      this.step(l, "scout", "failed", why);
+    };
+    try {
+      let end: { state: string; error: string | null } | null = null;
+      for await (const ev of p.runs.events(id)) {
+        if (ev.kind === "state" && ENDED.includes(ev.state)) {
+          end = ev;
+          break;
+        }
+      }
+      if (!end) return fail("golem stopped sending events before the run ended");
+      if (end.state === "canceled") return fail("the run was canceled");
+      if (end.state === "failed") return fail(end.error ?? "golem gave no reason");
+      const out = (await p.runs.output(id)) as { scores?: unknown; top?: unknown; brief?: unknown } | null;
+      const saved: { posting: number; score: Score }[] = [];
+      for (const item of Array.isArray(out?.scores) ? (out.scores as unknown[]) : []) {
+        const key = typeof item === "object" && item !== null ? String((item as { id?: unknown }).id) : "";
+        const row = sent.get(key);
+        const score = readScore(item);
+        if (row && score && !saved.some((s) => s.posting === row.id)) saved.push({ posting: row.id, score });
+      }
+      if (saved.length === 0) return fail("golem returned no usable score");
+      const hadText = new Map(p.rows.map((r) => [r.id, r.text !== ""]));
+      db.transaction(() => {
+        for (const s of saved) saveMatch(db, s.posting, s.score, p.version, hadText.get(s.posting) ?? false, id, this.d.now());
+      })();
+      const ids = new Set(saved.map((s) => s.posting));
+      const named = (Array.isArray(out?.top) ? (out.top as unknown[]) : []).map((t) => Number(t)).filter((n, i, all) => ids.has(n) && all.indexOf(n) === i);
+      const top = (named.length ? named : [...saved].sort((a, b) => b.score.score - a.score.score).map((s) => s.posting)).slice(0, TOP);
+      const brief = typeof out?.brief === "string" ? out.brief.trim().slice(0, MAX_BRIEF) : "";
+      finishRun(db, id, "completed", null, { scores: saved.length }, this.d.now());
+      this.save(l, { scored: saved.length, top, brief });
+      this.step(l, "scout", "done", `${saved.length} of ${p.rows.length} scored${brief ? ", brief written" : ", golem wrote no brief"}`);
+    } catch (e) {
+      fail(reason(e));
+    }
+  }
+}
