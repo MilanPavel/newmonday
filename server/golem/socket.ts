@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connectGolem, resolveSocketPath, type GolemClient, type WorkflowNotice } from "@golem/client/node";
+import { GolemError } from "./errors.ts";
 import { ENDED, type GolemRuns, type Review, type RunEvent, type RunState, type RunStatus, type WorkflowName } from "./types.ts";
 
 /** Where golem finds newmonday's workflows and agents: the folder the app's `golem/` holds. */
@@ -11,6 +12,9 @@ export type WorkflowClient = Pick<
   GolemClient,
   "ready" | "listWorkflows" | "startWorkflow" | "workflowStatus" | "cancelWorkflow" | "answerWorkflowReview" | "onWorkflowEvent"
 >;
+
+export const CHAT_OVER_SOCKET =
+  "golem's socket has no call to chat with a named agent, so rehearsing needs golem serve: start newmonday with GOLEM_URL and GOLEM_KEY";
 
 const STATES: Record<string, RunState> = {
   pending: "submitted",
@@ -61,6 +65,12 @@ export function socketRuns(client: WorkflowClient, folder: string = GOLEM_DIR): 
   }
 
   return {
+    canChat: false,
+    // The socket runs a chat only as a session of the person's own app with its tools and prompt;
+    // there is no call for one turn of a named agent. Say so, and let the screen say it too.
+    async *chat() {
+      throw new GolemError(CHAT_OVER_SOCKET, "unsupported", 0, "", null);
+    },
     async start(name, input) {
       const workflow = await idOf(name);
       return (await client.startWorkflow(workflow, input)).workflow_run_id;

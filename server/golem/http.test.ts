@@ -304,6 +304,103 @@ describe("http", () => {
   });
 });
 
+async function said(iterable: AsyncIterable<string>): Promise<string[]> {
+  const out: string[] = [];
+  for await (const piece of iterable) out.push(piece);
+  return out;
+}
+
+describe("chat", () => {
+  const ask = [{ role: "system" as const, content: "briefing" }, { role: "user" as const, content: "hello" }];
+
+  test("posts the agent, the history and the user, and gives the text pieces in order", async () => {
+    fake = new FakeServe();
+    try {
+      fake.chat.pieces = ["One ", "question", "?"];
+      const c = runs();
+      expect(c.canChat).toBe(true);
+      expect(await said(c.chat("interviewer", ask, { user: "person-7" }))).toEqual(["One ", "question", "?"]);
+      const [seen] = fake.calls("POST", /^\/v1\/chat\/completions$/);
+      expect(seen!.body).toEqual({ model: "interviewer", messages: ask, stream: true, user: "person-7" });
+      expect(seen!.headers.get("authorization")).toBe(`Bearer ${KEY}`);
+      expect(seen!.headers.get("accept")).toBe("text/event-stream");
+    } finally {
+      fake.stop();
+    }
+  });
+
+  test("aborting the signal ends the stream quietly and closes the connection to golem", async () => {
+    fake = new FakeServe();
+    try {
+      fake.chat.hang = true;
+      const ctl = new AbortController();
+      const got: string[] = [];
+      for await (const piece of runs().chat("interviewer", ask, { user: "p" }, ctl.signal)) {
+        got.push(piece);
+        if (got.length === 2) ctl.abort();
+      }
+      expect(got).toEqual(["Tell me about", " a pipeline you built."]);
+      for (let i = 0; i < 100 && fake.chat.cancelled === 0; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(fake.chat.cancelled).toBe(1);
+      // Aborted before the call: nothing is said and no error is thrown.
+      const early = new AbortController();
+      early.abort();
+      expect(await said(runs().chat("interviewer", ask, { user: "p" }, early.signal))).toEqual([]);
+    } finally {
+      fake.stop();
+    }
+  });
+
+  test("an error before the first text is golem's problem document as an error", async () => {
+    fake = new FakeServe();
+    try {
+      fake.chat.agents = [];
+      const error = await said(runs().chat("interviewer", ask, { user: "p" })).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(GolemError);
+      expect(error).toMatchObject({ kind: "not_found", code: "model_not_found", status: 404 });
+      fake.chat.agents = ["interviewer"];
+      await expect(said(runs().chat("interviewer", [{ role: "assistant", content: "x" }], { user: "p" }))).rejects.toMatchObject({ kind: "invalid" });
+      // A bad key is said as such, not retried.
+      const wrong = httpRuns({ url: fake.url, key: "gk_app_wrong", user: "p", sleep: async () => undefined });
+      await expect(said(wrong.chat("interviewer", ask, { user: "p" }))).rejects.toMatchObject({ kind: "unauthorized" });
+    } finally {
+      fake.stop();
+    }
+  });
+
+  test("an error after the text began, or a stream that stops short, is an error after the pieces", async () => {
+    fake = new FakeServe();
+    try {
+      fake.chat.pieces = ["Half an"];
+      fake.chat.failAfter = "the model fell over";
+      const got: string[] = [];
+      const failed = (async () => {
+        for await (const piece of runs().chat("interviewer", ask, { user: "p" })) got.push(piece);
+      })();
+      await expect(failed).rejects.toThrow(/the model fell over \[model_failed\]/);
+      expect(got).toEqual(["Half an"]);
+      fake.chat.failAfter = null;
+      fake.chat.cutOff = true;
+      await expect(said(runs().chat("interviewer", ask, { user: "p" }))).rejects.toMatchObject({ kind: "unreachable", message: expect.stringContaining("cut off") });
+    } finally {
+      fake.stop();
+    }
+  });
+
+  test("a busy golem is asked again, and a golem that is not there is said so", async () => {
+    fake = new FakeServe();
+    try {
+      fake.queue.push(problem(429, "rate_limited", { "retry-after": "2" }));
+      expect(await said(runs().chat("interviewer", ask, { user: "p" }))).toHaveLength(2);
+      expect(sleeps).toEqual([2000]);
+      const dead = httpRuns({ url: "http://127.0.0.1:1", key: KEY, user: "p", sleep: async () => undefined });
+      await expect(said(dead.chat("interviewer", ask, { user: "p" }))).rejects.toMatchObject({ kind: "unreachable" });
+    } finally {
+      fake.stop();
+    }
+  });
+});
+
 describe("server-sent events", () => {
   const body = (text: string) => new Response(text).body as ReadableStream<Uint8Array>;
 

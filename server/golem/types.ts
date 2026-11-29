@@ -31,7 +31,22 @@ export type RunEvent =
 
 export type Verdict = "approve" | "edit" | "reject";
 
+/** One message of a chat with an agent, in the OpenAI shape that `golem serve` speaks. */
+export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+
 export interface GolemRuns {
+  /**
+   * Whether `chat` works over this client. Over golem's socket it does not: the daemon has no call
+   * that runs one turn of a named agent without a session, so only `golem serve` can chat.
+   */
+  readonly canChat: boolean;
+  /**
+   * One turn of a chat with an agent, as the pieces of its answer in order. The call is stateless:
+   * `messages` is everything the agent should see, and the last one must be the person's. `system`
+   * is extra context for the agent, never a replacement for its own instructions. Aborting `signal`
+   * ends the stream quietly (the turn is canceled at golem). Rejects with a `GolemError`.
+   */
+  chat(agent: string, messages: ChatMessage[], who: { user: string }, signal?: AbortSignal): AsyncIterable<string>;
   /** Start a workflow. Resolves with the run id once golem has accepted it. */
   start(name: WorkflowName, input: Record<string, unknown>, who: { user: string }): Promise<string>;
   status(id: string): Promise<RunStatus>;

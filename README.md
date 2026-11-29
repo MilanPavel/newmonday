@@ -97,6 +97,23 @@ API: `GET /api/today`, `POST /api/night/run` (202, or 409 with the reason), `GET
 
 ![Today on the first day](docs/screenshots/today-empty.png)
 
+## Interview prep
+
+`#prep` lists the pipeline cards from "applied" on (every card with "Show every card"), interview first. `#prep/12` is one card, by its posting. **Start a rehearsal** has golem's `interviewer` agent ask one question at a time; you answer, and it says briefly what was strong and what was thin before the next question. **Stop** ends an answer that is under way and keeps what was said. **End and sum up** asks for a short summary: what to keep, what to work on, questions to ask them. Earlier rehearsals of the card are listed and can be read again; one that was not ended can be gone on with. Everything golem says is shown as plain text, never as HTML.
+
+- **Chat with an agent** is `GolemRuns.chat(agent, messages, who, signal)`: the pieces of the answer's text, in order. Over HTTP it is `POST /v1/chat/completions` (streamed, `model` is the agent's name, `user` is `person-1`), and aborting the signal closes the connection, which cancels the turn at golem. **Over the socket it is not supported**: the daemon has no call that runs one turn of a named agent (a session is the person's own chat, with its tools and prompt), so `canChat` is false, `chat` rejects with a plain message, and the screen says rehearsing needs `golem serve` (`GOLEM_URL`, `GOLEM_KEY`). Earlier rehearsals open on the socket all the same.
+- **The conversation is newmonday's** (`rehearsals`, `rehearsal_messages`), because golem's chat is stateless. Every turn sends the history: the briefing as one `system` message (golem adds it to the agent's own instructions), a fixed opening line, then the last 16 messages of the conversation and at most 12,000 characters of them, so a long rehearsal stays in the model's window. When turns are left out the briefing says so.
+- **The briefing** is built on the server (`server/rehearsal.ts`) when the rehearsal starts: the posting's title, company, place and text, the research and the kept draft's letter and answers from the application studio when there are any, and the profile (`profilePayload`). **Contact details are taken out** of all of it, and of every answer you give, before it goes to golem (`stripContacts`). Your answers stay as you wrote them on this machine and on your screen. The CV is never sent.
+- **One turn at a time** for a rehearsal: a second turn, or End, while golem is still answering is refused with `409`. A turn is a server-sent stream (`delta`, then `done`, `summary`, `stopped` or `error`). A stop or an error before any text takes your answer back, so you can send it again; after some text, what came is kept and marked "(stopped)".
+- **Without golem** the screen says so and why, Start is off, and earlier rehearsals and their summaries open.
+- **The agent** is `golem/agents/interviewer.md`: one question per message, a "Strong: ... Thin: ..." note on each answer, and a summary under the three headings the page splits at.
+
+API: `GET /api/rehearsals?all=1` (cards, whether golem is there and can chat), `GET /api/rehearsals/card/:posting`, `POST /api/rehearsals` (`{posting}`), `GET /api/rehearsals/:id`, `POST /api/rehearsals/:id/turn` (`{text}`, none for the first question) and `/end` (server-sent events), `POST /api/rehearsals/:id/stop`.
+
+![A rehearsal under way](docs/screenshots/rehearsal.png)
+
+![The summary](docs/screenshots/rehearsal-summary.png)
+
 ## Feeds
 
 `just ingest` reads the public job feeds once, no model and no golem. Flags: `just ingest --companies 40` (only that many followed companies, spread over the feeds), `--feeds greenhouse,remotive`, `--pages 3` (page cap for the feeds with pages). Then open `#sources`.
@@ -134,13 +151,13 @@ Set two variables and the server runs its workflows on a served golem instead of
 
 `server/golem/http.ts` implements the same `GolemRuns` as the socket, with `fetch` and a small server-sent-events reader, and no code from golem's repository. The person's id goes in `user` on every call: the row's id as a string (`person-1`), never a name or an email. Over HTTP:
 
-- A problem document becomes a `GolemError` with `kind` (`unauthorized`, `not_found`, `invalid`, `conflict`, `gone`, `busy`, `server`, `unreachable`), `code` and `requestId`. A `401` says the key is wrong.
+- A problem document becomes a `GolemError` with `kind` (`unauthorized`, `not_found`, `invalid`, `conflict`, `gone`, `busy`, `server`, `unreachable`, `unsupported`), `code` and `requestId`. A `401` says the key is wrong.
 - `429` and `503` are retried with back-off, honouring `Retry-After` (at most 60 s a wait, 4 tries). A spent budget (`budget_exceeded`) is not retried. Nothing else is.
 - `start` sends an `Idempotency-Key`; a retry of it starts the same run.
 - `events` follows the run's SSE stream and, after a dropped connection, asks again with `Last-Event-ID` (with back-off) until the final event.
 - `answer` sends `POST /v1/runs/{id}/resume`. **It needs a golem with step 21.10** (answering a review); until then the call fails with `404`. golem wants every open review of a run answered in one call, so `answer` holds an answer until all the run's open reviews have one.
 
-`just try intake cv.json` works against either.
+`chat` posts to `/v1/chat/completions` and reads the stream's `delta.content` pieces up to `[DONE]`; an error before the text is the problem document, one after it ends the stream with an error. `just try intake cv.json` works against either.
 
 ### Run it beside golem on a Mac
 

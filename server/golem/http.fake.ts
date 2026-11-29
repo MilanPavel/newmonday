@@ -30,6 +30,21 @@ export class FakeServe {
   streamsOpened = 0;
   /** Leave the run `input-required` after a resume, so a test can answer again. */
   keepWaiting = false;
+  /** What `POST /v1/chat/completions` answers. */
+  readonly chat = {
+    /** The agents the fake knows; any other `model` is a 404 `model_not_found`. */
+    agents: ["interviewer"],
+    /** The text pieces of the answer. A function gets the request's messages, so a test can answer by history. */
+    pieces: ["Tell me about", " a pipeline you built."] as string[] | ((messages: { role: string; content: string }[]) => string[]),
+    /** Send the pieces, then stay open until the client goes away. */
+    hang: false,
+    /** After the pieces, send an error object instead of `[DONE]`. */
+    failAfter: null as string | null,
+    /** Close the stream after the pieces with no `[DONE]`. */
+    cutOff: false,
+    /** How many answer streams the client closed before they ended. */
+    cancelled: 0,
+  };
   private streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
   private server: ReturnType<typeof Bun.serve>;
 
@@ -94,6 +109,7 @@ export class FakeServe {
     if (queued !== undefined) return queued;
     if (req.headers.get("authorization") !== `Bearer ${KEY}`) return problem(401, "invalid_key", "The key is wrong.");
     const body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+    if (url.pathname === "/v1/chat/completions" && req.method === "POST") return this.complete(body);
     const start = /^\/v1\/workflows\/([^/]+)\/runs$/.exec(url.pathname);
     if (start && req.method === "POST") {
       if (typeof body["user"] !== "string") return problem(400, "user_required", "user is required");
@@ -119,6 +135,41 @@ export class FakeServe {
       return this.json(reply, 202);
     }
     return this.stream(req);
+  }
+
+  private complete(body: Record<string, unknown>): Response {
+    const user = body["safety_identifier"] ?? body["user"];
+    if (typeof user !== "string" || user === "") return problem(400, "user_required", "a chat request needs a user");
+    if (typeof body["model"] !== "string" || !this.chat.agents.includes(body["model"])) return problem(404, "model_not_found", `no agent named ${String(body["model"])}`);
+    if ("tools" in body) return problem(400, "tools_not_supported", "tools are not supported");
+    const messages = Array.isArray(body["messages"]) ? (body["messages"] as { role: string; content: string }[]) : [];
+    if (messages.at(-1)?.role !== "user") return problem(400, "invalid_request", "the last message must be from the user");
+    if (body["stream"] !== true) return this.json({ choices: [{ message: { role: "assistant", content: "" } }] });
+    const pieces = typeof this.chat.pieces === "function" ? this.chat.pieces(messages) : this.chat.pieces;
+    const enc = new TextEncoder();
+    const line = (data: unknown) => enc.encode(`data: ${typeof data === "string" ? data : JSON.stringify(data)}\n\n`);
+    const chunk = (delta: unknown, finish: string | null = null) => ({ id: "chatcmpl_1", object: "chat.completion.chunk", model: body["model"], choices: [{ index: 0, delta, finish_reason: finish }] });
+    let at = -1;
+    const out = new ReadableStream<Uint8Array>({
+      pull: async (controller) => {
+        at++;
+        if (at === 0) return controller.enqueue(line(chunk({ role: "assistant" })));
+        if (at <= pieces.length) return controller.enqueue(line(chunk({ content: pieces[at - 1] })));
+        if (this.chat.hang) await new Promise<void>(() => undefined);
+        if (this.chat.failAfter !== null) {
+          controller.enqueue(line({ error: { message: this.chat.failAfter, type: "server_error", code: "model_failed" } }));
+          return controller.close();
+        }
+        if (this.chat.cutOff) return controller.close();
+        if (at === pieces.length + 1) return controller.enqueue(line(chunk({}, "stop")));
+        controller.enqueue(line("[DONE]"));
+        controller.close();
+      },
+      cancel: () => {
+        this.chat.cancelled++;
+      },
+    });
+    return new Response(out, { headers: { "content-type": "text/event-stream", "x-request-id": "req_1" } });
   }
 
   private stream(req: Request): Response {

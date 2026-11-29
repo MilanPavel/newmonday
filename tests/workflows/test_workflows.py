@@ -210,6 +210,16 @@ def test_the_agents_parse_and_the_researcher_only_reads_the_web() -> None:
     assert parse_agent(NEWMONDAY / "agents" / "coach.md").tools == ()
 
 
+def test_the_interviewer_chats_only_and_asks_one_question_and_writes_the_three_part_summary() -> None:
+    path = NEWMONDAY / "agents" / "interviewer.md"
+    assert parse_agent(path).tools == ()
+    text = path.read_text()
+    assert "exactly one question per message" in text
+    # The page splits the summary at these three headings (web/src/rehearsal.tsx).
+    for heading in ("What to keep", "What to work on", "Questions to ask them"):
+        assert f"\n{heading}\n" in text
+
+
 def test_the_schema_files_are_the_workflows_models() -> None:
     for name in NAMES:
         loaded = module(name)

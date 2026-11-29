@@ -27,9 +27,9 @@ export const ROUTES = [
     key: "prep",
     label: "interview prep",
     cmd: "rehearse --next",
-    title: "No interview to prepare for.",
-    lede: "When an application reaches an interview, you can rehearse the questions here.",
-    hint: "Start from a match in the pipeline.",
+    title: "Say it out loud before they ask.",
+    lede: "Pick a card from your pipeline. golem plays the interviewer for that posting, one question at a time.",
+    hint: "Nothing you say here is sent to the company.",
   },
   {
     key: "sources",
@@ -77,6 +77,7 @@ export const DEFAULT_ROUTE: RouteKey = "today";
 export function routeOf(hash: string): RouteKey {
   const key = hash.replace(/^#\/?/, "");
   if (key === START.key) return START.key;
+  if (prepOf(hash) !== null) return "prep";
   if (studioOf(hash) !== null) return STUDIO.key;
   return ROUTES.find((r) => r.key === key)?.key ?? DEFAULT_ROUTE;
 }
@@ -84,5 +85,11 @@ export function routeOf(hash: string): RouteKey {
 /** The posting a `#studio/12` hash names, or null for any other hash. */
 export function studioOf(hash: string): number | null {
   const m = /^#\/?studio\/(\d{1,9})$/.exec(hash);
+  return m ? Number(m[1]) : null;
+}
+
+/** The card a `#prep/12` hash names (by posting), or null for `#prep` and any other hash. */
+export function prepOf(hash: string): number | null {
+  const m = /^#\/?prep\/(\d{1,9})$/.exec(hash);
   return m ? Number(m[1]) : null;
 }

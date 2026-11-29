@@ -8,6 +8,10 @@ import type { GolemRuns, RunEvent, WorkflowName } from "./golem/types.ts";
 
 /** A GolemRuns that starts nothing real: it records what it was sent and plays a script of events. */
 class FakeRuns implements GolemRuns {
+  readonly canChat = false;
+  chat(): AsyncIterable<string> {
+    throw new Error("this fake does not chat");
+  }
   started: { name: WorkflowName; input: Record<string, unknown>; user: string }[] = [];
   script: RunEvent[] = [{ kind: "state", state: "working", error: null }, { kind: "step", key: "profile", title: "Write the profile", status: "done" }, { kind: "state", state: "completed", error: null }];
   result: unknown = { profile: { roles: ["Data Engineer", "data engineer"], skills: ["SQL", "Python"], years: 9, languages: ["English"], home_place: "Brno, Czechia", wishes: ["remote"], avoid: ["on-call"] } };
