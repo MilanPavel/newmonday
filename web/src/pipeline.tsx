@@ -30,6 +30,9 @@ export const shortDate = (d: string): string => {
 /** "late" when the next date is past, "today" when it is today. */
 export const dueOf = (a: Application, today: string): "late" | "today" | null => (a.nextDate === null || a.stage === "closed" ? null : a.nextDate < today ? "late" : a.nextDate === today ? "today" : null);
 
+/** What a card says of its application draft. A dropped, failed or canceled one says nothing. */
+const DRAFT_WORDS: Record<string, string> = { running: "draft: golem is writing", waiting: "draft: waiting for you", kept: "draft ready", revised: "draft ready" };
+
 const inStage = (a: Application): string => (a.days === 0 ? `new in ${a.stage} today` : `${a.days} day${a.days === 1 ? "" : "s"} in ${a.stage}`);
 
 type Over = { stage: Stage; index: number };
@@ -62,6 +65,7 @@ function Card({ a, today, selected, lifted, dragging, onOpen, onDragStart, onDra
           {due ? <em className="due">{due === "late" ? "overdue" : "due today"}</em> : null}
         </span>
         <span className="days">{inStage(a)}</span>
+        {a.studio && DRAFT_WORDS[a.studio.status] ? <span className={`draftflag ${a.studio.status}`}>{DRAFT_WORDS[a.studio.status]}</span> : null}
       </button>
     </li>
   );
@@ -104,6 +108,11 @@ function Panel({ a, today, onClose, onSave, onMove, onDelete }: {
         {due ? <em className="due">{due === "late" ? "overdue" : "due today"}</em> : null}
       </p>
       <p className="muted">{a.url ? <a href={a.url} target="_blank" rel="noreferrer">the posting</a> : <span className="faint">no link to the posting</span>}</p>
+      <p className="muted">
+        <a className="btn" href={`#studio/${a.posting}`}>
+          {a.studio && (a.studio.status === "kept" || a.studio.status === "revised") ? "Open the draft" : a.studio && (a.studio.status === "running" || a.studio.status === "waiting") ? "Open the studio" : "Prepare the application"}
+        </a>
+      </p>
       <label className="lbl">
         Move to
         <select className="inp" value={a.stage} onChange={(e) => onMove(e.target.value as Stage)}>

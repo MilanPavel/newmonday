@@ -361,8 +361,10 @@ async def test_prepare_application_researches_drafts_and_waits_at_the_review(
     [review] = await world.store.list_open_reviews(run_id)
     assert review.step_key == "review"
     pending = json.loads(review.pending_json)
-    assert pending["draft"] == DRAFT
+    assert pending["draft"] == {**DRAFT, "research": "Acme makes anvils."}
     assert "Acme" in pending["ask"]
+    assert pending["ask"].startswith("Keep this draft")
+    assert "Send" not in pending["ask"]
     assert "Acme makes anvils." in world.model.prompts[0]
 
 

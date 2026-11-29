@@ -4,18 +4,19 @@ import { GolemBadge } from "./golem-badge.tsx";
 import { MatchesScreen } from "./matches.tsx";
 import { PipelineScreen } from "./pipeline.tsx";
 import { ProfileScreen } from "./profile.tsx";
-import { ROUTES, routeOf, START, type RouteKey } from "./routes.ts";
+import { ROUTES, routeOf, START, STUDIO, studioOf, type RouteKey } from "./routes.ts";
 import { SourcesScreen } from "./sources.tsx";
 import { StartScreen } from "./start.tsx";
+import { StudioScreen } from "./studio.tsx";
 
-function useRoute(): RouteKey {
-  const [route, setRoute] = useState(() => routeOf(window.location.hash));
+function useRoute(): { route: RouteKey; posting: number | null } {
+  const [hash, setHash] = useState(() => window.location.hash);
   useEffect(() => {
-    const on = () => setRoute(routeOf(window.location.hash));
+    const on = () => setHash(window.location.hash);
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  return route;
+  return { route: routeOf(hash), posting: studioOf(hash) };
 }
 
 function useStats(): { stats: Stats; live: boolean; tick: number; refresh: () => void } {
@@ -104,11 +105,11 @@ function Stat({ label, value, acc = false }: { label: string; value: string; acc
 }
 
 export function App() {
-  const route = useRoute();
+  const { route, posting } = useRoute();
   const { stats, live, tick, refresh } = useStats();
   const clock = useClock();
   const profile = useFirstRun(tick);
-  const current = route === START.key ? START : (ROUTES.find((r) => r.key === route) ?? ROUTES[0]);
+  const current = route === START.key ? START : route === STUDIO.key ? STUDIO : (ROUTES.find((r) => r.key === route) ?? ROUTES[0]);
   const typed = useTyped(current.cmd);
 
   return (
@@ -156,7 +157,7 @@ export function App() {
       <aside className="rail">
         <nav className="nav" aria-label="Screens">
           {ROUTES.map((r) => (
-            <a key={r.key} href={`#${r.key}`} className={r.key === route ? "on" : undefined} aria-current={r.key === route ? "page" : undefined}>
+            <a key={r.key} href={`#${r.key}`} className={r.key === (route === STUDIO.key ? "matches" : route) ? "on" : undefined} aria-current={r.key === route ? "page" : undefined}>
               {r.label}
             </a>
           ))}
@@ -187,12 +188,12 @@ export function App() {
           <div className="crumbline">
             newmonday / <b>{current.label}</b>
           </div>
-          {route === "sources" || route === "matches" || route === "pipeline" || route === "profile" || route === "start" ? (
+          {route === "sources" || route === "matches" || route === "pipeline" || route === "profile" || route === "start" || route === "studio" ? (
             <>
               <h1 className="big" id="view-title">
                 {current.title}
               </h1>
-              {route === "sources" ? <SourcesScreen /> : route === "matches" ? <MatchesScreen onChange={refresh} /> : route === "pipeline" ? <PipelineScreen onChange={refresh} /> : route === "profile" ? <ProfileScreen onChange={refresh} /> : <StartScreen view={profile} onSaved={refresh} />}
+              {route === "sources" ? <SourcesScreen /> : route === "matches" ? <MatchesScreen onChange={refresh} /> : route === "pipeline" ? <PipelineScreen onChange={refresh} /> : route === "profile" ? <ProfileScreen onChange={refresh} /> : route === "studio" && posting !== null ? <StudioScreen key={posting} posting={posting} onChange={refresh} /> : <StartScreen view={profile} onSaved={refresh} />}
             </>
           ) : (
             <div className="card">

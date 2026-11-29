@@ -12,7 +12,7 @@ const tables = (db: ReturnType<typeof openDb>) =>
 describe("migrations", () => {
   test("create the tables on an empty file and do nothing the second time", () => {
     const db = openDb(":memory:");
-    expect(tables(db)).toEqual(["application_history", "applications", "companies", "feed_runs", "http_cache", "ingest_runs", "matches", "meta", "people", "postings", "runs", "schema_migrations"]);
+    expect(tables(db)).toEqual(["application_history", "applications", "companies", "feed_runs", "http_cache", "ingest_runs", "matches", "meta", "people", "postings", "preparations", "runs", "schema_migrations"]);
     expect(migrate(db)).toEqual([]);
     expect((db.query("SELECT COUNT(*) AS n FROM schema_migrations").get() as { n: number }).n).toBe(MIGRATIONS.length);
   });

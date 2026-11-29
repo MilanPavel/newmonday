@@ -59,7 +59,17 @@ export const START = {
   hint: "",
 } as const;
 
-export type RouteKey = (typeof ROUTES)[number]["key"] | typeof START.key;
+/** The application studio of one posting, `#studio/12`. It is not in the rail: a match or a card leads to it. */
+export const STUDIO = {
+  key: "studio",
+  label: "application studio",
+  cmd: "apply --prepare --review",
+  title: "A draft by golem, for you to check.",
+  lede: "",
+  hint: "",
+} as const;
+
+export type RouteKey = (typeof ROUTES)[number]["key"] | typeof START.key | typeof STUDIO.key;
 
 export const DEFAULT_ROUTE: RouteKey = "today";
 
@@ -67,5 +77,12 @@ export const DEFAULT_ROUTE: RouteKey = "today";
 export function routeOf(hash: string): RouteKey {
   const key = hash.replace(/^#\/?/, "");
   if (key === START.key) return START.key;
+  if (studioOf(hash) !== null) return STUDIO.key;
   return ROUTES.find((r) => r.key === key)?.key ?? DEFAULT_ROUTE;
+}
+
+/** The posting a `#studio/12` hash names, or null for any other hash. */
+export function studioOf(hash: string): number | null {
+  const m = /^#\/?studio\/(\d{1,9})$/.exec(hash);
+  return m ? Number(m[1]) : null;
 }

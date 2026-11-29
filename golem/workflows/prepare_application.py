@@ -1,7 +1,7 @@
 # golem/workflows/prepare_application.py
 """Research the company, draft CV changes, a letter and form answers, then wait for the person.
 
-The review answers: ``approve`` keeps the draft; ``edit`` carries what the person wants
+Nothing is sent; the app only keeps the draft for the person to use. The review answers: ``approve`` keeps the draft; ``edit`` carries what the person wants
 different in ``text`` and the draft is revised once with it; ``reject`` drops it.
 """
 
@@ -88,8 +88,9 @@ async def prepare_application(run: Run) -> dict[str, Any]:
         )
     )
     answer = await run.review(
-        draft.model_dump(mode="json"),
-        ask=f"Send this application to {posting.company or posting.title}?",
+        # The research rides with the draft so the person reads both at the review.
+        {**draft.model_dump(mode="json"), "research": research},
+        ask=f"Keep this draft of your application to {posting.company or posting.title}?",
         key="review",
         title="Check the application",
     )
