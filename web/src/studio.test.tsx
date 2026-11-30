@@ -208,12 +208,13 @@ describe("a draft that waits for the person", () => {
     expect(screen.getByText(/Acme makes anvils/)).toBeTruthy();
   });
 
-  test("a draft written without research says the researcher may not use the web, with the link", async () => {
+  test("a draft written without research says golem refused the web tools and what to add, with the copy control", async () => {
     server.info = info({ preparation: view("waiting", { research: "", links: [], researcher: "refused" }) });
     await shown();
     fireEvent.click(screen.getByRole("tab", { name: "Research" }));
-    expect(screen.getByText(/golem.s researcher may not use the web: allow web_search and web_fetch in golem/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: /golem\/README\.md/ }).getAttribute("href")).toContain("#let-the-researcher-use-the-web");
+    expect(screen.getByText(/golem refused the researcher's web tools, so no offices were read\./)).toBeTruthy();
+    expect(screen.getByText("Add two rules to golem's config: Settings, Config file, in the golem app.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "copy the rules" })).toBeTruthy();
     expect(screen.queryByText("golem gave no research.")).toBeNull();
   });
 

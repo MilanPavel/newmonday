@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import type { Today } from "./api.ts";
+import { RefusedHelp } from "./researcher.tsx";
 import { dayWords, type Problem } from "./words.ts";
 
 const dayOf = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -58,7 +59,7 @@ function ProblemItem({ p }: { p: Problem }) {
   return (
     <li className="t-prob">
       <b>{p.what}</b>
-      {p.todo ? <span className="t-do">{p.todo}</span> : null}
+      {p.refused ? <RefusedHelp /> : p.todo ? <span className="t-do">{p.todo}</span> : null}
       {p.raw ? (
         <>
           <button type="button" className="t-tlink t-tech" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>

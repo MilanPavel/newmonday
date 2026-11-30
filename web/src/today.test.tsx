@@ -210,8 +210,10 @@ describe("the night line", () => {
     expect(items).toHaveLength(2);
     expect(items[0]!.textContent).toContain("Scoring failed, so nothing new was scored.");
     expect(items[0]!.textContent).toContain("Run the night again.");
-    expect(items[1]!.textContent).toContain("golem's researcher may not use the web");
-    expect(items[1]!.textContent).toContain("Allow web_search and web_fetch in golem's settings.");
+    expect(items[1]!.textContent).toContain("golem refused the researcher's web tools, so no offices were read.");
+    expect(items[1]!.textContent).toContain("Add two rules to golem's config: Settings, Config file, in the golem app.");
+    expect(within(items[1]!).getByRole("button", { name: "copy the rules" })).toBeTruthy();
+    expect(items[1]!.textContent).toContain("This allows web search and web fetch for every chat and agent in golem.");
     // the raw text is nowhere on the page while the details are closed
     const details = within(items[0]!).getByRole("button", { name: "technical details" });
     expect(details.getAttribute("aria-expanded")).toBe("false");
@@ -395,7 +397,7 @@ describe("the problems of a night", () => {
   test("known cases get plain words and what to do", () => {
     const n = night({ status: "failed", steps: [step("scout", "failed", "boom in full", "boom"), step("places", "skipped", "offices not read: golem's researcher may not use the web: allow web_search and web_fetch in golem (golem/README.md)"), step("mcp", "skipped", "today's cap of 3 searches on this site is reached; it starts again tomorrow")] });
     const p = problems(n);
-    expect(p.map((x) => x.todo)).toEqual(["Run the night again.", "Allow web_search and web_fetch in golem's settings.", "It starts again tomorrow. You can raise today's limit in Profile → Night shift."]);
+    expect(p.map((x) => x.todo)).toEqual(["Run the night again.", "Add two rules to golem's config: Settings, Config file, in the golem app.", "It starts again tomorrow. You can raise today's limit in Profile → Night shift."]);
     expect(p[0]!.raw).toBe("boom in full");
   });
 

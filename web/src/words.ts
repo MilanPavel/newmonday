@@ -1,5 +1,6 @@
 /** The words of the Today page: dates, ages, scopes and the night's line. Kept apart from the components so a test can read them. */
 import type { Night, NightStep } from "./api.ts";
+import { REFUSED_TODO, REFUSED_WHAT } from "./researcher-words.ts";
 
 export const fmt = (n: number): string => n.toLocaleString("en");
 export const plural = (n: number, one: string, many = `${one}s`): string => `${fmt(n)} ${n === 1 ? one : many}`;
@@ -123,6 +124,8 @@ export type Problem = {
   raw: string;
   /** True when golem was not reachable: the page already says so in its own note. */
   golem: boolean;
+  /** True when golem refused the researcher's web tools: the page shows the rules to add, with a control that copies them. */
+  refused: boolean;
 };
 
 const sentence = (t: string): string => {
@@ -134,10 +137,10 @@ const sentence = (t: string): string => {
 const BENIGN = /^(?:nothing to score|nothing new to score|not reached)$/i;
 
 /** The plain words for the known cases; null for one the page has no words for. */
-function known(s: NightStep): Pick<Problem, "what" | "todo" | "golem"> | null {
+function known(s: NightStep): (Pick<Problem, "what" | "todo" | "golem"> & { refused?: true }) | null {
   const note = s.note;
   if (/golem is not reachable/i.test(note)) return { what: "Nothing was scored: golem was not reachable.", todo: "Start golem, then run the night again.", golem: true };
-  if (/may not use the web/i.test(note)) return { what: "The offices were not read: golem's researcher may not use the web.", todo: "Allow web_search and web_fetch in golem's settings.", golem: false };
+  if (/may not use the web/i.test(note)) return { what: REFUSED_WHAT, todo: REFUSED_TODO, golem: false, refused: true };
   if (s.key === "mcp" && /cap of \d+ searches/i.test(note)) return { what: "The job sites were not searched: today's cap of searches on a site is reached.", todo: "It starts again tomorrow. You can raise today's limit in Profile → Night shift.", golem: false };
   if (s.key === "scout" && s.status === "failed") return { what: "Scoring failed, so nothing new was scored.", todo: "Run the night again.", golem: false };
   return null;
@@ -161,11 +164,11 @@ export function problems(n: Night): Problem[] {
     // golem's text, whole, only when it says more than the sentence does.
     const full = s.note.replace(/\s+/g, " ").trim();
     const same = (t: string): boolean => t.toLowerCase().replace(/[.\s]+$/, "") === full.toLowerCase().replace(/[.\s]+$/, "");
-    out.push({ key: s.key, kind: s.status === "failed" ? "failed" : "skipped", what, todo: words?.todo ?? "", raw: full && !same(what) && (words || !same(why)) ? s.note.trim() : "", golem: words?.golem ?? false });
+    out.push({ key: s.key, kind: s.status === "failed" ? "failed" : "skipped", what, todo: words?.todo ?? "", raw: full && !same(what) && (words || !same(why)) ? s.note.trim() : "", golem: words?.golem ?? false, refused: words?.refused ?? false });
   }
   if (n.status === "failed" && out.every((p) => p.kind !== "failed")) {
     const e = n.error ?? "";
-    out.push({ key: "night", kind: "failed", what: e ? `The night failed: ${firstShort(e)}` : "The night failed.", todo: "Run the night again.", raw: e.trim().length > 120 ? e.trim() : "", golem: false });
+    out.push({ key: "night", kind: "failed", what: e ? `The night failed: ${firstShort(e)}` : "The night failed.", todo: "Run the night again.", raw: e.trim().length > 120 ? e.trim() : "", golem: false, refused: false });
   }
   return out;
 }

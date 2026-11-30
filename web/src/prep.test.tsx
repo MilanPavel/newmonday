@@ -298,13 +298,14 @@ describe("states", () => {
     expect(screen.getByRole("region", { name: /Likely questions/ })).toBeTruthy();
   });
 
-  test("research golem's researcher was refused says why where the research would be, with the link", async () => {
+  test("research golem's researcher was refused says why where the research would be, with what to add", async () => {
     packs[1] = pack({ missing: [{ part: "research", reason: "golem's researcher may not use the web: allow web_search and web_fetch in golem", kind: "refused" }], facts: [], sources: [] });
     open();
     const co = await screen.findByRole("region", { name: /What golem found/ });
-    expect(within(co).getByText(/golem.s researcher may not use the web: allow web_search and web_fetch in golem/)).toBeTruthy();
+    expect(within(co).getByText(/golem refused the researcher's web tools, so no offices were read\./)).toBeTruthy();
     expect(within(co).queryByText(/golem could not read about the company/)).toBeNull();
-    expect(within(co).getByRole("link", { name: /golem\/README\.md/ }).getAttribute("href")).toContain("#let-the-researcher-use-the-web");
+    expect(within(co).getByText("Add two rules to golem's config: Settings, Config file, in the golem app.")).toBeTruthy();
+    expect(within(co).getByRole("button", { name: "copy the rules" })).toBeTruthy();
     expect(within(co).getByRole("button", { name: "try again" })).toBeTruthy();
   });
 
