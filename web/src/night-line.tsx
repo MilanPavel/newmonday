@@ -1,147 +1,52 @@
-import { useId, useState } from "react";
-import type { Night, NightStep } from "./api.ts";
-import { nightFacts, nightWhen, stepShort, when } from "./words.ts";
+import type { Night } from "./api.ts";
+import { stageNumber } from "./first-api.ts";
+import { hourText, nightWhen, plural } from "./words.ts";
 
-const MARK: Record<NightStep["status"], string> = { waiting: "·", running: "…", done: "✓", failed: "✗", skipped: "–" };
-const TRIGGER: Record<Night["trigger"], string> = { timer: "", manual: "started by you", "catch-up": "at start, after a missed night" };
-
-/** One night in the history: its date and what it did; a failed night is red and says why. */
-function Past({ n }: { n: Night }) {
-  const facts = nightFacts(n, false);
-  const trigger = TRIGGER[n.trigger];
-  return (
-    <li className={n.status === "failed" ? "bad" : undefined}>
-      {n.status === "failed" ? <span className="sr">Failed: </span> : null}
-      {when(n.startedAt)} · {facts.join(" · ")}
-      {trigger ? <span className="t-faint"> · {trigger}</span> : null}
-    </li>
-  );
-}
-
-/** A step's note in a few words; "more" opens golem's whole text when there is more than the short form says. */
-function StepNote({ step }: { step: NightStep }) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  const short = stepShort(step);
-  if (!short) return null;
-  const more = step.note.replace(/\s+/g, " ").trim() !== short;
-  return (
-    <span className="t-faint">
-      : {short}
-      {more ? (
-        <>
-          {" "}
-          <button type="button" className="t-tlink t-more" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-            {open ? "less" : "more"}
-          </button>
-          <span className="t-full" id={id} hidden={!open}>
-            {step.note}
-          </span>
-        </>
-      ) : null}
-    </span>
-  );
-}
-
-/** The steps of a night under way. */
-function Steps({ night }: { night: Night }) {
-  const steps = night.steps;
-  if (steps.length === 0) return null;
-  return (
-    <ul className="t-steps" aria-label="The night's steps">
-      {steps.map((s) => (
-        <li key={s.key} className={s.status === "failed" ? "bad" : s.status === "done" ? "ok" : s.status === "running" ? "now" : undefined}>
-          <i aria-hidden="true">{MARK[s.status]}</i> <b>{s.title}</b>
-          <StepNote step={s} />
-        </li>
-      ))}
-    </ul>
-  );
-}
+const RUN = "#sources";
+const LINK = "Sources → Run";
 
 type Props = {
-  /** The night under way (live), else null. */
+  /** The run going, else null. */
   live: Night | null;
-  /** The last finished night, if any. */
+  /** The last finished run, if any. */
   last: Night | null;
-  log: Night[];
   hour: number;
+  /** No run has ever started. */
   first: boolean;
   now: Date;
-  onRun: () => void;
+  /** How many plain-word problems the last run has (they are listed in the brief card). */
+  problems: number;
+  /** The hour the server missed (its time), when it did. */
+  missed: { at: string } | null;
 };
 
-/** The step a running night is at, as "step 3 of 5: Search the job sites": the running step, else the one after the last finished. */
-export function stepLine(n: Night): string {
-  const all = n.steps;
-  if (all.length === 0) return "";
-  let at = all.findIndex((s) => s.status === "running");
-  if (at < 0) {
-    const waiting = all.findIndex((s) => s.status === "waiting");
-    at = waiting >= 0 ? waiting : all.length - 1;
-  }
-  return `step ${at + 1} of ${all.length}: ${all[at]!.title}`;
-}
-
 /**
- * The night line under the brief: how last night went (what went wrong is the problems list under it), "history" (the last nights, failures in red) and "run now".
- * The line itself is red when last night failed. While a night runs the line says so and its steps appear in place.
+ * The night line under the brief is one line: when the last run was, how many it scored, how many problems. It links to Sources,
+ * Run, where the history, "run now" and the stages are. While a run goes it says which of the six steps it is at; a missed night is said here too.
  */
-export function NightLine({ live, last, log, hour, first, now, onRun }: Props) {
-  const [open, setOpen] = useState(false);
-  const [details, setDetails] = useState(false);
-  const id = useId();
-  const stepsId = useId();
+export function NightLine({ live, last, hour, first, now, problems, missed }: Props) {
   const running = live !== null && live.status === "running";
   const failed = !running && last?.status === "failed";
-  // The history holds the nights before the one the line already says.
-  const before = log.filter((n) => n.status !== "running" && n.id !== (running ? undefined : last?.id));
+  const at = running && live ? stageNumber(live) : null;
   return (
-    <>
-      <div className={failed ? "t-night bad" : "t-night"}>
-        {running ? (
-          <span role="status">
-            <i className="t-pulse" aria-hidden="true" /> the night is running{live && stepLine(live) ? ` · ${stepLine(live)}` : ""}
+    <div className={failed ? "t-night bad" : "t-night"}>
+      {running ? (
+        <span role="status">
+          <i className="t-pulse" aria-hidden="true" /> A search is running{at ? `, step ${at.at} of ${at.of}` : ""}
+        </span>
+      ) : missed ? (
+        <span>The search of {nightWhen(missed.at, now)} did not run, because newMonday was not running then.</span>
+      ) : first ? (
+        <span>No search has run yet · the first is at {hourText(hour)}</span>
+      ) : last ? (
+        <span>
+          <span className={failed ? "mk bad" : "mk ok"} aria-hidden="true">
+            {failed ? "✗" : "✓"}
           </span>
-        ) : first ? (
-          <span>
-            no night has run yet · the first is at {String(hour).padStart(2, "0")}:00
-          </span>
-        ) : last ? (
-          <span>
-            <span className={failed ? "mk bad" : "mk ok"} aria-hidden="true">
-              {failed ? "✗" : "✓"}
-            </span>
-            <span className="sr">{failed ? "Failed: " : "Done: "}</span> {nightWhen(last.startedAt, now)} · {nightFacts(last, false).join(" · ")}
-          </span>
-        ) : null}
-        {before.length > 0 ? (
-          <button type="button" className="t-tlink" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-            history
-          </button>
-        ) : null}
-        {running && live && live.steps.length > 0 ? (
-          <button type="button" className="t-tlink" aria-expanded={details} aria-controls={stepsId} onClick={() => setDetails(!details)}>
-            details
-          </button>
-        ) : null}
-        <button type="button" className="t-tlink" onClick={onRun}>
-          run now
-        </button>
-      </div>
-      {running && live ? (
-        <div id={stepsId} hidden={!details}>
-          <Steps night={live} />
-        </div>
+          <span className="sr">{failed ? "Failed: " : "Done: "}</span> {nightWhen(last.startedAt, now)} · {plural(last.scored, "posting")} scored · {problems === 0 ? "no problems" : plural(problems, "problem")}
+        </span>
       ) : null}
-      <div className="t-hist" id={id} hidden={!open}>
-        <ul>
-          {before.map((n) => (
-            <Past key={n.id} n={n} />
-          ))}
-        </ul>
-      </div>
-    </>
+      <a href={RUN}>{LINK}</a>
+    </div>
   );
 }
-

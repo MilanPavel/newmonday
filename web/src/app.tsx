@@ -116,10 +116,10 @@ function Header({ route, stats, trouble }: { route: RouteKey; stats: Stats; trou
         {NAV.map((r) => link(r, "tab", r.key === "today" && stats.needsYou > 0 ? <span className="need" title={`${stats.needsYou} need${stats.needsYou === 1 ? "s" : ""} you`}>{fmt(stats.needsYou)}</span> : null))}
       </nav>
       <div className="hright">
-        <span className="sweep">
+        <a className="sweep" href="#sources" title="Sources, Run">
           <i aria-hidden="true" />
           next sweep <b>{sweep.at}</b> · in <b>{sweep.left}</b>
-        </span>
+        </a>
         <span className="hsep" aria-hidden="true" />
         <nav className="hlinks" aria-label="Sources and profile">
           {link(SIDE[0], "hl", trouble > 0 ? <span className="warnDot" title={`${trouble} feed${trouble === 1 ? "" : "s"} need${trouble === 1 ? "s" : ""} a look`} role="img" aria-label={`${trouble} feed${trouble === 1 ? "" : "s"} need${trouble === 1 ? "s" : ""} a look`}>!</span> : null)}

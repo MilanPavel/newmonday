@@ -127,9 +127,11 @@ describe("the headline: golem's brief", () => {
     expect(screen.getByText(/Tonight at 02:00 newMonday reads the feeds/)).toBeTruthy();
     expect(screen.getByText(/nothing \(the budget is 0\)/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Start with your CV" }).getAttribute("href")).toBe("#start");
-    expect(screen.getByText(/no night has run yet/)).toBeTruthy();
+    const line = document.querySelector(".t-night") as HTMLElement;
+    expect(line.textContent).toContain("No search has run yet · the first is at 02:00");
+    expect(within(line).getByRole("link", { name: "Sources → Run" }).getAttribute("href")).toBe("#sources");
     expect(screen.queryByRole("button", { name: "history" })).toBeNull();
-    expect(screen.getByRole("button", { name: "run now" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "run now" })).toBeNull();
   });
 
   test("says so when the server does not answer, and keeps a heading", async () => {
@@ -141,34 +143,63 @@ describe("the headline: golem's brief", () => {
 });
 
 describe("the night line", () => {
-  test("says how last night went, and offers history and run now", async () => {
+  test("is one line: when, how many scored, no problems, and a link to Sources, Run; history and run now live there", async () => {
     render(<App />);
     const b = await band();
     const line = b.querySelector(".t-night") as HTMLElement;
-    expect(line.textContent).toMatch(/last night \d\d:\d\d · 4 feeds read · 37 new · 12 of 12 scored/);
+    expect(line.textContent).toMatch(/last night \d\d:\d\d · 12 postings scored · no problems/);
     expect(line.className).not.toContain("bad");
-    expect(within(line).getByRole("button", { name: "history" })).toBeTruthy();
-    expect(within(line).getByRole("button", { name: "run now" })).toBeTruthy();
+    expect(within(line).getByRole("link", { name: "Sources → Run" }).getAttribute("href")).toBe("#sources");
+    expect(within(b).queryByRole("button", { name: "history" })).toBeNull();
+    expect(within(b).queryByRole("button", { name: "run now" })).toBeNull();
+    expect(b.querySelectorAll(".t-night")).toHaveLength(1);
   });
 
-  test("history lists the nights before, and a failed one is red and says why", async () => {
+  test("done with problems: the count is in the line and the plain words stay in the card", async () => {
+    const capped = night({ steps: [{ key: "ingest", title: "Read the feeds", status: "done", note: "ok" }, { key: "mcp", title: "Search the job sites", status: "skipped", note: "cap of 3 searches reached", short: "today's cap of 3 searches on this site is reached" }, { key: "places", title: "Place the postings", status: "failed", note: "offices read failed" }, { key: "scout", title: "golem scores and writes the brief", status: "done", note: "12 of 12 scored" }] });
+    fake.today = today({ night: capped, log: [capped] });
     render(<App />);
     const b = await band();
-    const button = within(b).getByRole("button", { name: "history" });
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-    const panel = b.querySelector(".t-hist") as HTMLElement;
-    expect(panel.hidden).toBe(true);
-    fireEvent.click(button);
-    expect(button.getAttribute("aria-expanded")).toBe("true");
-    expect(panel.hidden).toBe(false);
-    const items = within(panel).getAllByRole("listitem");
-    expect(items).toHaveLength(1);
-    expect(items[0]!.className).toBe("bad");
-    expect(items[0]!.textContent).toContain("scoring failed");
-    expect(items[0]!.textContent).not.toContain("the model did not answer");
-    expect(items[0]!.textContent).toContain("started by you");
-    fireEvent.click(button);
-    expect(panel.hidden).toBe(true);
+    expect((b.querySelector(".t-night") as HTMLElement).textContent).toMatch(/12 postings scored · 2 problems/);
+    expect(within(b).getByRole("list", { name: "What went wrong" })).toBeTruthy();
+  });
+
+  test("a run going: says so with its step of 6 and links to Sources, Run", async () => {
+    const stage = (key: string, status: string) => ({ key, title: key, status });
+    const running = { ...night({ id: 5, status: "running", brief: "", top: [] }), stages: [stage("feeds", "done"), stage("sites", "done"), stage("pick", "done"), stage("score", "running"), stage("places", "waiting"), stage("brief", "waiting")] };
+    fake.today = today({ night: running, log: [running] });
+    render(<App />);
+    await waitFor(() => expect(fake.calls).toContain("GET /api/night/events"));
+    const line = await waitFor(() => {
+      const l = document.querySelector(".t-night") as HTMLElement;
+      expect(l.textContent).toContain("A search is running, step 4 of 6");
+      return l;
+    });
+    expect(within(line).getByRole("link", { name: "Sources → Run" }).getAttribute("href")).toBe("#sources");
+    expect(screen.queryByRole("list", { name: "What went wrong" })).toBeNull();
+    const listCalls = fake.calls.filter(isList).length;
+    fake.today = today({ log: [night({ id: 5 }), night()], night: night({ id: 5 }) });
+    act(() => {
+      fake.push(night({ id: 5 }));
+      fake.end();
+    });
+    await waitFor(() => expect(document.querySelector(".t-night")!.textContent).not.toContain("A search is running"));
+    expect(fake.calls.filter((c) => c === "GET /api/today")).toHaveLength(2);
+    await waitFor(() => expect(fake.calls.filter(isList).length).toBeGreaterThan(listCalls));
+  });
+
+  test("a missed night is said in one line with the link", async () => {
+    const missedAt = night().startedAt;
+    fake.run = { missed: { at: missedAt }, model: null };
+    render(<App />);
+    const b = await band();
+    const line = await waitFor(() => {
+      const l = b.querySelector(".t-night") as HTMLElement;
+      expect(l.textContent).toMatch(/The search of last night \d\d:\d\d did not run, because newMonday was not running then\./);
+      return l;
+    });
+    expect(within(line).getByRole("link", { name: "Sources → Run" }).getAttribute("href")).toBe("#sources");
+    expect(b.querySelectorAll(".t-night")).toHaveLength(1);
   });
 
   test("the line itself is red when last night failed, and the reason is a plain problem under it", async () => {
@@ -178,7 +209,7 @@ describe("the night line", () => {
     await screen.findByRole("heading", { level: 1 });
     const line = document.querySelector(".t-night") as HTMLElement;
     expect(line.className).toContain("bad");
-    expect(line.textContent).toContain("reading the feeds failed");
+    expect(line.textContent).toMatch(/0 postings scored · 1 problem/);
     expect(line.textContent).not.toContain("no feed answered");
     expect(within(line).getByText("Failed:")).toBeTruthy();
     const list = screen.getByRole("list", { name: "What went wrong" });
@@ -229,9 +260,6 @@ describe("the night line", () => {
     expect(document.body.textContent!.split("field_29").length - 1).toBe(1);
     fireEvent.click(details);
     expect(full.hidden).toBe(true);
-    // the night can be run again whatever went wrong
-    fireEvent.click(screen.getByRole("button", { name: "run now" }));
-    await waitFor(() => expect(fake.calls).toContain("POST /api/night/run"));
   });
 
   test("a failed job-site step: a sentence with a few words per site, golem's text behind technical details", async () => {
@@ -263,9 +291,6 @@ describe("the night line", () => {
     expect(screen.getByText(/golem is not reachable: golem is not running here\. A night still reads the feeds/)).toBeTruthy();
     // the note says it; the problem list does not say it a second time
     expect(screen.queryByRole("list", { name: "What went wrong" })).toBeNull();
-    // run now still works without golem: the night reads the feeds
-    fireEvent.click(screen.getByRole("button", { name: "run now" }));
-    await waitFor(() => expect(fake.calls).toContain("POST /api/night/run"));
   });
 
   test("a night that did not fail but skipped a step shows the problem too", async () => {
@@ -279,64 +304,12 @@ describe("the night line", () => {
     expect((document.querySelector(".t-night") as HTMLElement).className).not.toContain("bad");
   });
 
-  test("shows the cost only when it is known", async () => {
+  test("the cost is not on the line", async () => {
     const paid = night({ cost: 0.09 });
     fake.today = today({ night: paid, log: [paid] });
     render(<App />);
     await screen.findByRole("heading", { level: 1 });
-    expect((document.querySelector(".t-night") as HTMLElement).textContent).toContain("12 of 12 scored · cost 0.09");
-  });
-
-  test("run now shows the steps as they happen, then reads the page and the list again", async () => {
-    render(<App />);
-    const b = await band();
-    fireEvent.click(within(b).getByRole("button", { name: "run now" }));
-    await waitFor(() => expect(fake.calls).toContain("GET /api/night/events"));
-    expect(fake.calls).toContain("POST /api/night/run");
-    const running = night({ id: 4, status: "running", brief: "", top: [], steps: [{ key: "ingest", title: "Read the feeds", status: "done", note: "4 of 4 feeds answered, 9 postings new" }, { key: "pick", title: "Pick what to score", status: "running", note: "" }, { key: "scout", title: "golem scores and writes the brief", status: "waiting", note: "" }] });
-    act(() => fake.push(running));
-    // one line: the step the night is at, and "details" for the list
-    expect(await within(b).findByText("the night is running · step 2 of 3: Pick what to score")).toBeTruthy();
-    const steps = within(b).getByRole("list", { name: "The night's steps", hidden: true });
-    expect((steps.parentElement as HTMLElement).hidden).toBe(true);
-    const details = within(b).getByRole("button", { name: "details" });
-    expect(details.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(details);
-    expect(details.getAttribute("aria-expanded")).toBe("true");
-    expect((steps.parentElement as HTMLElement).hidden).toBe(false);
-    expect(within(steps).getByText(/4 of 4 feeds answered, 9 postings new/)).toBeTruthy();
-    const listCalls = fake.calls.filter(isList).length;
-
-    fake.today = today({ log: [night({ id: 4, trigger: "manual" }), night()], night: night({ id: 4, trigger: "manual" }) });
-    act(() => {
-      fake.push(night({ id: 4, trigger: "manual" }));
-      fake.end();
-    });
-    await waitFor(() => expect(within(b).queryByText(/the night is running/)).toBeNull());
-    expect(fake.calls.filter((c) => c === "GET /api/today")).toHaveLength(2);
-    await waitFor(() => expect(fake.calls.filter(isList).length).toBeGreaterThan(listCalls));
-  });
-
-  test("run now says why when a night or a batch is running already, in place", async () => {
-    fake.runStatus = 409;
-    fake.runError = "postings are being scored; the night shift waits until that ends";
-    render(<App />);
-    const b = await band();
-    fireEvent.click(within(b).getByRole("button", { name: "run now" }));
-    expect((await within(b).findByRole("alert")).textContent).toBe("postings are being scored; the night shift waits until that ends");
-    expect(fake.calls).not.toContain("GET /api/night/events");
-  });
-
-  test("run now while a night runs says so instead of starting another", async () => {
-    const running = night({ id: 5, status: "running", brief: "", top: [] });
-    fake.today = today({ night: running, log: [running] });
-    render(<App />);
-    await waitFor(() => expect(fake.calls).toContain("GET /api/night/events"));
-    act(() => fake.push(running));
-    fireEvent.click(await screen.findByRole("button", { name: "run now" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/A night is running already/);
-    expect(fake.calls.filter((c) => c === "POST /api/night/run")).toHaveLength(0);
-    act(() => fake.end());
+    expect(document.querySelector(".t-night")).toBeTruthy();
   });
 });
 
@@ -474,6 +447,7 @@ describe("the header", () => {
   test("next sweep counts down to the server's next night", async () => {
     render(<App />);
     const sweep = screen.getByText(/next sweep/, { selector: ".sweep" });
+    expect(sweep.getAttribute("href")).toBe("#sources");
     await waitFor(() => expect(within(sweep).getAllByText(/^[23]:\d\d$/)).toHaveLength(1));
   });
 });
