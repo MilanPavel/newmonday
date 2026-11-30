@@ -100,6 +100,8 @@ export function nightFacts(n: Night, detail = true): string[] {
   if (n.scored > 0 || (n.picked > 0 && n.status !== "failed")) parts.push(`${fmt(n.scored)} of ${fmt(n.picked)} scored`);
   if (n.officesLine && (detail || !/^offices not read/.test(n.officesLine))) parts.push(n.officesLine);
   if (n.unscoredLine) parts.push(n.unscoredLine);
+  if (n.prep && n.prep.packs.length > 0) parts.push(`${plural(n.prep.packs.length, "prep pack")} refreshed`);
+  else if (n.prep && /^the packs were not refreshed/.test(n.prep.note)) parts.push("prep packs not refreshed");
   if (n.cost !== null) parts.push(`cost ${n.cost.toFixed(2)}`);
   if (n.status === "failed") parts.push(failure(n, detail));
   else if (detail) {

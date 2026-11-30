@@ -32,6 +32,8 @@ describe("the words of the page", () => {
     expect(nightWhen(new Date(2026, 10, 27, 2, 0).toISOString(), now)).toBe("27 Nov 02:00");
     expect(nightFacts(night({ cost: 0.09 }))).toEqual(["4 feeds read", "37 new", "12 of 12 scored", "cost 0.09"]);
     expect(nightFacts(night({ cost: 0.09, officesLine: "2 offices found" }))).toEqual(["4 feeds read", "37 new", "12 of 12 scored", "2 offices found", "cost 0.09"]);
+    expect(nightFacts(night({ prep: { day: "2026-12-01", cap: 3, packs: [{ id: 1, title: "A", status: "ready" }, { id: 2, title: "B", status: "ready" }], note: "" } }))).toContain("2 prep packs refreshed");
+    expect(nightFacts(night({ prep: { day: null, cap: 0, packs: [], note: "the packs were not refreshed: no golem" } }))).toContain("prep packs not refreshed");
     expect(nightFacts(night({ unscoredLine: "2 postings could not be scored" }))).toContain("2 postings could not be scored");
     expect(nightFacts(night({ officesLine: "offices not read: the researcher may not use the web" }))).toContain("offices not read: the researcher may not use the web");
   });
