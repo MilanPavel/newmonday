@@ -1951,75 +1951,6 @@ a.btn {
   margin-left: 0;
 }
 
-/* the map's place, until the map arrives */
-.t-map {
-  position: relative;
-  display: grid;
-  place-items: center;
-  min-width: 0;
-  padding: 24px;
-  overflow: hidden;
-  background: var(--sea);
-}
-.t-split.has-drawer .t-map {
-  padding-right: 504px;
-}
-/* the paper map: a faint grid and the scope's rings, drawn with borders, so no library is needed */
-.t-map {
-  background-color: var(--sea);
-  background-image: linear-gradient(#d9dad4 1px, transparent 1px), linear-gradient(90deg, #d9dad4 1px, transparent 1px);
-  background-size: 56px 56px;
-  background-position: center;
-}
-.t-ring {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  border: 1px dashed var(--accent);
-  border-radius: 50%;
-  opacity: 0.4;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
-.t-ring.r1 {
-  width: 300px;
-  height: 300px;
-}
-.t-ring.r2 {
-  width: 520px;
-  height: 520px;
-  opacity: 0.2;
-}
-.t-mapcard {
-  position: relative;
-  max-width: 340px;
-  padding: 18px 22px 20px;
-  text-align: center;
-  background: var(--paper);
-  border: 1px solid var(--line2);
-}
-.t-mapcard h2 {
-  margin: 8px 0 6px;
-  font-size: 13.5px;
-  font-weight: 720;
-}
-.t-mapcard p {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
-}
-.t-mapcard .t-btn {
-  margin-top: 14px;
-}
-.t-pin {
-  width: 22px;
-  height: 22px;
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.6;
-  stroke-linejoin: round;
-}
-
 /* the drawer: over the map, at the side of the list, a full-screen sheet on a phone */
 .t-drawer {
   position: absolute;
@@ -2333,9 +2264,6 @@ a.btn {
   .t-split.l-split .t-map {
     display: none;
   }
-  .t-map {
-    min-height: 60vh;
-  }
   .t-list {
     display: block;
     border-right: 0;
@@ -2349,9 +2277,6 @@ a.btn {
   }
   .t-split.l-list.has-drawer .t-list {
     margin-right: 0;
-  }
-  .t-split.has-drawer .t-map {
-    padding-right: 24px;
   }
   .t-drawer {
     position: fixed;
