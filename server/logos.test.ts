@@ -127,10 +127,9 @@ describe("logos", () => {
   test("without a feed logo the icon of the company's website is used, when company_facts exists", async () => {
     const db = openDb(":memory:");
     seed(db, "Birch Works", { score: 80 });
-    // no company_facts yet: nothing to try
+    // no website known yet: nothing to try
     expect(await drain(fetcher(db, {}))).toEqual(["none"]);
-    db.run("CREATE TABLE company_facts (company_key TEXT PRIMARY KEY, website TEXT, logo TEXT, wikidata_id TEXT, fetched_at TEXT)");
-    db.query("INSERT INTO company_facts (company_key, website) VALUES ('birch works', 'https://birch.example')").run();
+    db.query("INSERT INTO company_facts (company_key, website, fetched_at) VALUES ('birch works', 'https://birch.example', '2026-01-01T00:00:00Z')").run();
     db.query("DELETE FROM company_logos").run();
     const seen: string[] = [];
     const routes: Routes = { "https://birch.example/": { body: '<link rel="icon" href="/i.ico">', type: "text/html" }, "https://birch.example/i.ico": { body: ICO, type: "image/x-icon" } };

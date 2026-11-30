@@ -710,6 +710,64 @@ CREATE TABLE company_logos (
 );
 `,
   },
+  {
+    // 22.28.1 (id 27 is another change's). Places in the background: what each step tried, the facts about a company (shape kept simple for the map's logos),
+    // the headquarters Wikidata names, the cities Overpass answered, the cities the owner looked at on the map, and the day's request count.
+    id: 26,
+    sql: `
+CREATE TABLE company_facts (
+  company_key TEXT PRIMARY KEY,
+  website TEXT NOT NULL DEFAULT '',
+  logo TEXT NOT NULL DEFAULT '',
+  wikidata_id TEXT NOT NULL DEFAULT '',
+  fetched_at TEXT NOT NULL
+);
+CREATE TABLE wikidata_seats (
+  company_key TEXT NOT NULL,
+  lat REAL NOT NULL,
+  lon REAL NOT NULL
+);
+CREATE INDEX wikidata_seats_company ON wikidata_seats(company_key);
+CREATE TABLE overpass_cities (
+  city_key TEXT NOT NULL,
+  cc TEXT NOT NULL DEFAULT '',
+  fetched_at TEXT NOT NULL,
+  offices INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (city_key, cc)
+);
+CREATE TABLE overpass_offices (
+  id INTEGER PRIMARY KEY,
+  city_key TEXT NOT NULL,
+  cc TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  names TEXT NOT NULL DEFAULT '[]',
+  address TEXT NOT NULL DEFAULT '',
+  lat REAL NOT NULL,
+  lon REAL NOT NULL
+);
+CREATE INDEX overpass_offices_city ON overpass_offices(city_key, cc);
+CREATE TABLE place_steps (
+  company_key TEXT NOT NULL,
+  city_key TEXT NOT NULL,
+  step TEXT NOT NULL,
+  result TEXT NOT NULL,
+  tried_at TEXT NOT NULL,
+  PRIMARY KEY (company_key, city_key, step)
+);
+CREATE TABLE map_views (
+  spot TEXT PRIMARY KEY,
+  seen_at TEXT NOT NULL
+);
+CREATE TABLE places_bg_days (
+  day TEXT PRIMARY KEY,
+  requests INTEGER NOT NULL DEFAULT 0,
+  pairs INTEGER NOT NULL DEFAULT 0,
+  hits INTEGER NOT NULL DEFAULT 0
+);
+-- Outside requests the background worker may send a day (0 turns it off).
+ALTER TABLE people ADD COLUMN places_bg_cap INTEGER NOT NULL DEFAULT 1500;
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

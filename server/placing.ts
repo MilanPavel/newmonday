@@ -114,8 +114,13 @@ export function citiesOf(places: Place[], home: Spot | null): { key: string; pla
   return all.sort((a, b) => (far(a) === far(b) ? a.i - b.i : far(a) - far(b))).map(({ key, place }) => ({ key, place }));
 }
 
-/** Display order of the sources of an address: the person's own, a posting's text, OpenStreetMap, the company's page. */
-export const SOURCE_ORDER = ["hand", "text", "osm", "page"] as const;
+/**
+ * Display order of the sources of an address, best first: the person's own; a posting's text; the company's own site read by code
+ * (an address that names the city); OpenStreetMap (an office tagged there, or found by name); the company's page read by golem;
+ * the headquarters Wikidata names (coarse: one seat, near the city); the registered seat (the legal address, often not where people sit).
+ * golem's page read outranks the two seats because it names an office, not a seat.
+ */
+export const SOURCE_ORDER = ["hand", "text", "site", "osm", "page", "wikidata", "register"] as const;
 export const sourceRank = (s: string | undefined): number => {
   const i = (SOURCE_ORDER as readonly string[]).indexOf(s ?? "page");
   return i < 0 ? SOURCE_ORDER.length : i;
@@ -173,7 +178,7 @@ type Office = { id: number; city_key: string; lat: number; lon: number; source?:
 type Spot = { lat: number; lon: number };
 
 /** Where a point came from, as the API says it. */
-export const PLACE_SOURCES = ["text", "osm", "page", "hand"] as const;
+export const PLACE_SOURCES = ["text", "osm", "page", "hand", "site", "wikidata", "register"] as const;
 export type PlaceSource = (typeof PLACE_SOURCES)[number] | "";
 
 const parse = (s: string): Place[] => {
@@ -201,14 +206,14 @@ export function districtQuery(district: string, p: PostingPlace): { query: GeoQu
 }
 
 /**
- * Of the offices in the posting's city, the one to use: the person's own typed address first; else, among the page's and
- * OpenStreetMap's, the first kind that has offices. Two offices of a kind, and the posting does not say which: the one nearest the
+ * Of the offices in the posting's city, the one to use: the person's own typed address first; else the first kind that has offices
+ * (the company's site, golem's page read, OpenStreetMap, then the two seats; page before OpenStreetMap is older than the display order and kept). Two offices of a kind, and the posting does not say which: the one nearest the
  * city's centre (when the centre is known; else none, a guess without a centre is not a pin). The API then says `placeApprox`.
  */
 export function officeFor<T extends Office>(there: T[], centre?: Spot | null): T | undefined {
   const hand = there.filter((o) => o.source === "hand");
   if (hand.length) return hand.sort((a, b) => b.id - a.id)[0];
-  for (const kind of ["page", "osm"]) {
+  for (const kind of ["site", "page", "osm", "wikidata", "register"]) {
     const of = there.filter((o) => (o.source ?? "page") === kind);
     if (of.length === 1) return of[0];
     if (of.length && centre) return of.sort((a, b) => km(centre.lat, centre.lon, a.lat, a.lon) - km(centre.lat, centre.lon, b.lat, b.lon) || a.id - b.id)[0];
@@ -288,7 +293,7 @@ export function placePostings(db: Database, now: Date): number {
         } else if (hit?.found) ({ how, source, lat, lon } = { how: "address", source: "text", lat: hit.lat, lon: hit.lon });
         else {
           const only = officeFor(there, centre && centre.lat !== null && centre.lon !== null ? { lat: centre.lat, lon: centre.lon } : null);
-          if (only) ({ how, lat, lon, office, source } = { how: "office", lat: only.lat, lon: only.lon, office: only.id, source: (only.source === "osm" ? "osm" : "page") as PlaceSource });
+          if (only) ({ how, lat, lon, office, source } = { how: "office", lat: only.lat, lon: only.lon, office: only.id, source: ((PLACE_SOURCES as readonly string[]).includes(only.source ?? "") ? only.source : "page") as PlaceSource });
           else if (dist?.found && inCity(dist)) ({ how, source, lat, lon } = { how: "district", source: "text", lat: dist.lat, lon: dist.lon });
           else if (places.some((p) => p.city)) how = "city";
         }

@@ -286,7 +286,7 @@ export function clearByHand(db: Database, company: string, city: string, now: Da
 
 export type PlaceStats = {
   /** Open postings that are not remote, by where their point came from. */
-  postings: { total: number; text: number; osm: number; page: number; hand: number; cityOnly: number; noPlace: number; /** Of `text`, those with only a district's point. */ district: number };
+  postings: { total: number; text: number; osm: number; page: number; hand: number; site: number; wikidata: number; register: number; cityOnly: number; noPlace: number; /** Of `text`, those with only a district's point. */ district: number };
   /** The addresses kept for companies, by source, and OpenStreetMap's answers. */
   addresses: { page: number; osm: number; hand: number; osmAsked: number; osmFound: number; osmNotFound: number };
 };
@@ -303,6 +303,9 @@ export function placeStats(db: Database): PlaceStats {
       osm: by(`SELECT COUNT(*) AS n ${base} AND place_source = 'osm'`),
       page: by(`SELECT COUNT(*) AS n ${base} AND place_source = 'page'`),
       hand: by(`SELECT COUNT(*) AS n ${base} AND place_source = 'hand'`),
+      site: by(`SELECT COUNT(*) AS n ${base} AND place_source = 'site'`),
+      wikidata: by(`SELECT COUNT(*) AS n ${base} AND place_source = 'wikidata'`),
+      register: by(`SELECT COUNT(*) AS n ${base} AND place_source = 'register'`),
       cityOnly: by(`SELECT COUNT(*) AS n ${base} AND place_how = 'city'`),
       noPlace: by(`SELECT COUNT(*) AS n ${base} AND place_how = ''`),
       district: by(`SELECT COUNT(*) AS n ${base} AND place_how = 'district'`),
@@ -318,7 +321,7 @@ export type PlaceCompany = {
   lon: number | null;
   /** The address, or "" while only the city is known. */
   address: string;
-  /** text, osm, page or hand; "" for city only. */
+  /** text, site, osm, page, wikidata, register or hand; "" for city only. */
   source: string;
   how: string;
   postings: number;

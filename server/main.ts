@@ -38,7 +38,7 @@ function openGolem(): GolemHub & { start?: () => void } {
 const golem = openGolem();
 golem.start?.();
 // idleTimeout: a run's events stay open while a model thinks.
-const app = createApp(db, webDir, { http: createHttp({ validators: validatorStore(db) }), golem, geocoder: nominatim(), tilesFile: tilesPathFor(file) });
+const app = createApp(db, webDir, { http: createHttp({ validators: validatorStore(db) }), golem, geocoder: nominatim(), tilesFile: tilesPathFor(file), ...(process.env["NEWMONDAY_OVERPASS_URL"] ? { overpassUrl: process.env["NEWMONDAY_OVERPASS_URL"] } : {}) });
 const server = Bun.serve({ hostname: "127.0.0.1", port, idleTimeout: 120, fetch: app });
 // The night shift and the hourly read: the timers start here, never in createApp, so a test never has one running.
 app.night.start();
@@ -46,6 +46,8 @@ app.hourly.start();
 // Company logos: one slow fetch at a time, only for companies with an address or a score.
 const logos = new LogoFetcher({ db });
 logos.start();
+// Places in the background: a minute after the server is up. NEWMONDAY_PLACES_BACKGROUND=off keeps it from ever starting (a development or screenshot server).
+if (process.env["NEWMONDAY_PLACES_BACKGROUND"]?.trim().toLowerCase() !== "off") app.background.start();
 let closing = false;
 const close = (): void => {
   if (closing) return;
@@ -53,6 +55,7 @@ const close = (): void => {
   app.night.stop();
   app.hourly.stop();
   logos.stop();
+  void app.background.stop();
   void server.stop().then(() => {
     db.close();
     process.exit(0);

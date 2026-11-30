@@ -71,6 +71,24 @@
       font-variant-numeric: tabular-nums;
     }
   }
+  .pl-rates {
+    margin-bottom: var(--s3);
+  }
+  .pl-cap {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    label {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s2);
+    }
+    input {
+      width: 7ch;
+      font: inherit;
+      font-variant-numeric: tabular-nums;
+    }
+  }
   .pl-bar {
     display: flex;
     flex-wrap: wrap;
