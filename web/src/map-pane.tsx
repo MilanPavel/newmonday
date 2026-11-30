@@ -3,6 +3,7 @@ import type { MatchRow, Scope } from "./api.ts";
 import { fetchMapInfo, type MapInfo } from "./map-api.ts";
 import { CITY_ZOOM, onTheMap, placePins, type Pin } from "./map-data.ts";
 import { addPmtiles, loadLib } from "./map-load.ts";
+import { takeGoto } from "./map-goto.ts";
 import { MapView, styleFor, type Handlers } from "./map-view.ts";
 import "./map.css";
 
@@ -109,7 +110,15 @@ export function MapPane(p: Props) {
   // The map opens on the pins of the scope: once, when the first pins come; after that the person moves it, or presses "fit to matches".
   const framed = useRef(false);
   useEffect(() => {
-    if (!mv || framed.current || !pins.length) return;
+    if (!mv || framed.current) return;
+    // The Places tab sent the person to one city: open there, not on the pins.
+    const goto = takeGoto();
+    if (goto) {
+      mv.jumpToPoint(goto.lat, goto.lon, goto.zoom);
+      framed.current = true;
+      return;
+    }
+    if (!pins.length) return;
     framed.current = mv.fitPins(pins, false);
   }, [mv, pins]);
   useEffect(() => mv?.setScope(p.scope), [mv, p.scope]);

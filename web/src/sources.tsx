@@ -3,6 +3,7 @@ import "./sources.css";
 import { getFeeds, getOverview, getPlaces, getSites, SCOPE_KEYS, type McpView, type Overview, type Scope } from "./sources-api.ts";
 import { FeedsTab, SitesTab } from "./sources-feeds.tsx";
 import { CompaniesTab, PlacesTab, PostingsTab, type PostingFilter } from "./sources-lists.tsx";
+import { PlacesTab as AddressesTab } from "./places-tab.tsx";
 import { RunTab } from "./sources-run.tsx";
 import { OverviewTab } from "./sources-overview.tsx";
 import { hashOf, parseRoute, TABS, type SourcesRoute, type TabKey } from "./sources-route.ts";
@@ -72,6 +73,8 @@ export function SourcesScreen() {
       <div className="src-body" data-tab={route.tab}>
         {route.tab === "run" ? (
           <RunTab runId={route.id ? Number(route.id) : null} hrefOfRun={(id) => hashOf({ ...route, tab: "run", id: id === null ? null : String(id), ...NO_FILTERS })} />
+        ) : route.tab === "addresses" ? (
+          <AddressesTab />
         ) : route.tab === "overview" ? (
           ov.error && !data ? (
             <Failed what="The overview" error={ov.error} onRetry={ov.reload} />

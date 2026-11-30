@@ -1,0 +1,132 @@
+/* The Places tab of Sources: a real map, the four steps, the companies of the area. Under the screen's own root, like sources.css. */
+.view[data-route="sources"] {
+  .pl {
+    display: grid;
+    gap: var(--s4);
+  }
+  .pm {
+    position: relative;
+    height: 380px;
+    border: 1px solid var(--line);
+    background: var(--sea);
+  }
+  .pm-gl {
+    position: absolute;
+    inset: 0;
+  }
+  .pm-veil {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: var(--s2);
+    padding: var(--s4);
+    text-align: center;
+    color: var(--muted);
+    background: var(--sea);
+  }
+  .pm-city {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border-radius: 50%;
+    border: 1.5px solid var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font: 600 var(--t-micro) var(--mono);
+    cursor: pointer;
+    &:hover,
+    &:focus-visible {
+      background: #2747e633;
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+  }
+  .pl-ladder {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: var(--s3);
+    li {
+      display: grid;
+      gap: 4px;
+      align-content: start;
+      padding: var(--s3);
+      border: 1px solid var(--line);
+      font-size: var(--t-small);
+      color: var(--muted);
+    }
+    .lbl {
+      font: var(--t-label) var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--faint);
+    }
+    b {
+      font-size: var(--t-page);
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  .pl-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s3);
+    align-items: center;
+    margin-bottom: var(--s2);
+  }
+  .pl-prog {
+    margin: 0 0 var(--s3);
+    font-size: var(--t-small);
+    color: var(--muted);
+  }
+  .pl-acts {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--s1) var(--s3);
+  }
+  .lnk {
+    font: inherit;
+    font-size: var(--t-small);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: underline;
+    text-align: left;
+  }
+  .pl-city {
+    color: var(--faint);
+  }
+  .pl-hand {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    align-items: center;
+    margin-top: var(--s2);
+    label {
+      flex: 1 1 220px;
+    }
+    input {
+      width: 100%;
+      font: inherit;
+      padding: 4px 8px;
+      border: 1px solid var(--line2);
+      background: var(--paper);
+    }
+    p {
+      flex-basis: 100%;
+      margin: 0;
+      font-size: var(--t-small);
+    }
+  }
+  @media (max-width: 720px) {
+    .pm {
+      height: 300px;
+    }
+  }
+}

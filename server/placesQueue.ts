@@ -277,7 +277,7 @@ export function placeStats(db: Database): PlaceStats {
   };
 }
 
-export type PlaceCompany = { company: string; city: string; lat: number | null; lon: number | null; /** The address, or "" while only the city is known. */ address: string; /** text, osm, page or hand; "" for city only. */ source: string; how: string; postings: number; strong: boolean };
+export type PlaceCompany = { company: string; city: string; lat: number | null; lon: number | null; /** The address, or "" while only the city is known. */ address: string; /** text, osm, page or hand; "" for city only. */ source: string; how: string; postings: number; strong: boolean; /** OpenStreetMap was asked for this company in this city and had nothing. */ notFound: boolean; /** The point is one of several offices of the company in the city (the nearest the centre). */ approx: boolean };
 
 /**
  * The companies that have an open posting in the box (its own point, else its city's), with the address and where it came from.
@@ -289,10 +289,11 @@ export function companiesIn(db: Database, bounds: Box): PlaceCompany[] {
     .query(
       `SELECT p.company, p.places, p.lat, p.lon, p.place_how AS how, p.place_source AS source, p.place_address AS address, p.text_district AS district, p.office_id,
          (SELECT o.address FROM company_offices o WHERE o.id = p.office_id) AS officeAddress,
-         EXISTS (SELECT 1 FROM matches m WHERE m.posting = p.id AND m.verdict = 'strong' AND m.state <> 'dismissed') AS strong
+         EXISTS (SELECT 1 FROM matches m WHERE m.posting = p.id AND m.verdict = 'strong' AND m.state <> 'dismissed') AS strong,
+         (SELECT COUNT(*) FROM company_offices o2, company_offices o1 WHERE o1.id = p.office_id AND o2.company_key = o1.company_key AND o2.city_key = o1.city_key AND o2.source = o1.source AND o2.lat IS NOT NULL) AS officesHere
        FROM postings p WHERE p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = ?) AND p.remote IS NOT 1 AND p.place_how <> '' ORDER BY strong DESC, p.prescore DESC, p.id DESC`,
     )
-    .all(PERSON) as { company: string; places: string; lat: number | null; lon: number | null; how: string; source: string; address: string; district: string; officeAddress: string | null; strong: number }[];
+    .all(PERSON) as { company: string; places: string; lat: number | null; lon: number | null; how: string; source: string; address: string; district: string; officeAddress: string | null; strong: number; officesHere: number }[];
   const out = new Map<string, PlaceCompany>();
   for (const r of rows) {
     let city: Place | undefined;
@@ -313,7 +314,8 @@ export function companiesIn(db: Database, bounds: Box): PlaceCompany[] {
     }
     if (out.size >= 500) continue;
     const address = r.how === "office" ? (r.officeAddress ?? "") : r.how === "address" ? r.address : r.how === "district" ? r.district : "";
-    out.set(key, { company: r.company, city: city?.city ?? "", lat, lon, address, source: r.source, how: r.how, postings: 1, strong: r.strong === 1 });
+    const lookedUp = !address && city ? (db.query("SELECT found FROM osm_lookups WHERE company_key = ? AND city_key = ?").get(companyKey(r.company), cityKey(city.city as string, null)) as { found: number } | null) : null;
+    out.set(key, { company: r.company, city: city?.city ?? "", lat, lon, address, source: r.source, how: r.how, postings: 1, strong: r.strong === 1, notFound: lookedUp?.found === 0, approx: r.how === "office" && r.source !== "hand" && r.officesHere > 1 });
   }
   return [...out.values()];
 }

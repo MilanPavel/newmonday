@@ -222,6 +222,11 @@ export class MapView {
     return true;
   }
 
+  /** Open on a point, as the Places tab asks. */
+  jumpToPoint(lat: number, lon: number, zoom: number): void {
+    this.map.jumpTo({ center: [lon, lat], zoom });
+  }
+
   /** Fly to a pin, keeping it clear of the drawer. Never zooms out of where the person already is. */
   flyToPin(pin: Pin): void {
     const target = pin.kind === "place" ? 15.5 : 11;

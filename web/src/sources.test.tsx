@@ -94,8 +94,8 @@ describe("Sources, the overview", () => {
     expect(document.querySelector(".src-sub")?.textContent).toContain("1 failed · 1 need a look");
     expect(document.querySelectorAll(".fun .b.g")).toHaveLength(1);
     expect(screen.getByRole("img", { name: /New and closed postings for each of the last 14 nights/ })).toBeTruthy();
-    expect(screen.getByRole("img", { name: /Map of where the open postings are: 10 postings in 1 city/ })).toBeTruthy();
-    expect(screen.getAllByText(/Prague, CZ: 10 open postings/).length).toBeGreaterThan(0);
+    // The map of the open postings is the Places tab's now, on the real map.
+    expect(screen.queryByRole("img", { name: /Map of where the open postings are/ })).toBeNull();
     const links = document.querySelectorAll(".health a");
     expect(links[0]?.getAttribute("href")).toBe("#sources/feeds/greenhouse");
     await audit(container);

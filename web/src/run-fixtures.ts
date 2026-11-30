@@ -1,7 +1,7 @@
 /* Invented runs for the Run tab's tests and screenshots: the six stages in each state the page shows. No real company, feed or person. */
 import type { RunInfo, RunProblem, RunSettings, RunStage, RunState, StageKey } from "./run-api.ts";
 
-export const SETTINGS: RunSettings = { hour: 2, budget: 20, maxBudget: 60, searches: 2, maxSearches: 6, offices: 5, maxOffices: 10 };
+export const SETTINGS: RunSettings = { hour: 2, budget: 20, maxBudget: 60, searches: 2, maxSearches: 6, offices: 5, maxOffices: 10, places: 40, maxPlaces: 200 };
 
 const TITLES: Record<StageKey, string> = {
   feeds: "Read the job feeds",
