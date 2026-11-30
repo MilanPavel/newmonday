@@ -96,7 +96,7 @@ export async function placesStep(d: { db: Database; hub: GolemHub; geocoder: Geo
         // The first refusal ends the reading for the night: every other company would be refused the same, and none is recorded.
         if (res.refused) {
           tally.refused = true;
-          for (const [j, r] of rows.entries()) if (j >= i) show(j, { status: "skipped", reason: j === i ? "refused" : "" });
+          for (const j of rows.keys()) if (j >= i) show(j, { status: "skipped", reason: j === i ? "refused" : "" });
           break;
         }
         if (res.error) {
