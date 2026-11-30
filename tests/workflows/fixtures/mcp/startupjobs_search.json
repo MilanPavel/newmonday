@@ -1,0 +1,216 @@
+{
+ "@context": "/api/contexts/SearchOffer",
+ "@id": null,
+ "@type": "Collection",
+ "totalItems": 333,
+ "member": [
+  {
+   "@id": "/api/offers/109217",
+   "@type": "SearchOffer",
+   "id": 109217,
+   "name": {
+    "cs": "Lead Data Engineer · Data Platform Owner",
+    "en": "Lead Data Engineer · Data Platform Owner"
+   },
+   "slug": {
+    "cs": "lead-data-engineer-data-platform-owner",
+    "en": "lead-data-engineer-data-platform-owner"
+   },
+   "salary": null,
+   "seniorities": [
+    "senior"
+   ],
+   "hours": [
+    "full-time"
+   ],
+   "contracts": [
+    "freelance"
+   ],
+   "locationPreferences": [
+    "hybrid"
+   ],
+   "locations": [
+    {
+     "name": {
+      "cs": "Praha, Česko",
+      "en": "Prague, Czechia"
+     },
+     "place": {
+      "cs": "Praha",
+      "en": "Prague"
+     }
+    }
+   ],
+   "company": {
+    "@type": "SearchOfferCompany",
+    "@id": "/api/.well-known/genid/326cac0becda6b102709",
+    "startup": false,
+    "name": "Adrez",
+    "slug": "adrez",
+    "logo": "https://assets.startupjobs.cz/LOGO/15023/6f69f8a0205e6239efde8df6dc30b0e5.png"
+   },
+   "hasPreferentialOrdering": false,
+   "isPartialMatch": false
+  },
+  {
+   "@id": "/api/offers/109335",
+   "@type": "SearchOffer",
+   "id": 109335,
+   "name": {
+    "cs": "Data Engineer"
+   },
+   "slug": {
+    "cs": "data-engineer"
+   },
+   "salary": null,
+   "seniorities": [
+    "medior",
+    "senior"
+   ],
+   "hours": [
+    "full-time"
+   ],
+   "contracts": [
+    "contract",
+    "freelance"
+   ],
+   "locationPreferences": [
+    "hybrid",
+    "onsite"
+   ],
+   "locations": [
+    {
+     "name": {
+      "cs": "Praha, Česko",
+      "en": "Prague, Czechia"
+     },
+     "place": {
+      "cs": "Praha",
+      "en": "Prague"
+     }
+    }
+   ],
+   "company": {
+    "@type": "SearchOfferCompany",
+    "@id": "/api/.well-known/genid/bac6637bbb332c41ab3a",
+    "startup": false,
+    "name": "Shoptet",
+    "slug": "shoptet",
+    "logo": "https://assets.startupjobs.cz/LOGO/1747/b9c711dc36b45a8d88306177d092e09f.png"
+   },
+   "hasPreferentialOrdering": false,
+   "isPartialMatch": false
+  },
+  {
+   "@id": "/api/offers/109671",
+   "@type": "SearchOffer",
+   "id": 109671,
+   "name": {
+    "cs": "Data Engineer 🚀"
+   },
+   "slug": {
+    "cs": "data-engineer"
+   },
+   "salary": null,
+   "seniorities": [
+    "medior",
+    "senior"
+   ],
+   "hours": [
+    "full-time"
+   ],
+   "contracts": [
+    "contract",
+    "freelance"
+   ],
+   "locationPreferences": [
+    "onsite"
+   ],
+   "locations": [
+    {
+     "name": {
+      "cs": "Praha, Česko",
+      "en": "Prague, Czechia"
+     },
+     "place": {
+      "cs": "Praha",
+      "en": "Prague"
+     }
+    },
+    {
+     "name": {
+      "cs": "Praha 5, Česko",
+      "en": "Prague 5, Czechia"
+     },
+     "place": {
+      "cs": "Praha",
+      "en": "Prague"
+     }
+    }
+   ],
+   "company": {
+    "@type": "SearchOfferCompany",
+    "@id": "/api/.well-known/genid/3ff1c0284ac01a8fd92b",
+    "startup": false,
+    "name": "Ematiq a.s.",
+    "slug": "ematiq-a-s",
+    "logo": "https://assets.startupjobs.cz/LOGO/6268/5dead8047ead080445f025da3c86bb78.png"
+   },
+   "hasPreferentialOrdering": false,
+   "isPartialMatch": false
+  },
+  {
+   "@id": "/api/offers/109695",
+   "@type": "SearchOffer",
+   "id": 109695,
+   "name": {
+    "cs": "Senior Data Engineer / Data Engineering Lead"
+   },
+   "slug": {
+    "cs": "senior-data-engineer-data-engineering-lead"
+   },
+   "salary": null,
+   "seniorities": [
+    "senior"
+   ],
+   "hours": [
+    "full-time"
+   ],
+   "contracts": [
+    "freelance"
+   ],
+   "locationPreferences": [
+    "remote"
+   ],
+   "locations": [
+    {
+     "name": {
+      "cs": "Praha, Česko",
+      "en": "Prague, Czechia"
+     },
+     "place": {
+      "cs": "Praha",
+      "en": "Prague"
+     }
+    }
+   ],
+   "company": {
+    "@type": "SearchOfferCompany",
+    "@id": "/api/.well-known/genid/2a976d5c4b1760bce80a",
+    "startup": false,
+    "name": "BigHub s.r.o.",
+    "slug": "bighub-s-r-o-1",
+    "logo": "https://assets.startupjobs.cz/LOGO/7508/a751abdc0899b873340e6b8408132c77.png"
+   },
+   "hasPreferentialOrdering": true,
+   "isPartialMatch": false
+  }
+ ],
+ "view": {
+  "@id": "/api/mcp?page=1",
+  "@type": "PartialCollectionView",
+  "first": "/api/mcp?page=1",
+  "last": "/api/mcp?page=34",
+  "next": "/api/mcp?page=2"
+ }
+}

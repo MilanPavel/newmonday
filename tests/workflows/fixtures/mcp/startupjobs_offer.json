@@ -1,0 +1,295 @@
+{
+ "@context": "/api/contexts/Offer",
+ "@type": "Offer",
+ "id": 109217,
+ "company": 15023,
+ "state": "published",
+ "publishedAt": "2026-11-13T13:29:26.000Z",
+ "updatedAt": "2026-11-13T13:46:40.000Z",
+ "name": {
+  "cs": "Lead Data Engineer · Data Platform Owner",
+  "en": "Lead Data Engineer · Data Platform Owner"
+ },
+ "slug": {
+  "cs": "lead-data-engineer-data-platform-owner",
+  "en": "lead-data-engineer-data-platform-owner"
+ },
+ "description": {
+  "cs": "<p>V <a target=\"_blank\" rel=\"noreferrer noopener\" class=\"Hyperlink SCXW126610723 BCX8\" href=\"https://adrez.com/\">Adrez</a> provozujeme 24 hotelů v Praze a Budapešti. V obou zemích pracujeme na otevření dalších lokací se stovkami pokojů a chystáme expanzi do dalších evropských měst. S růstem přibývají nové systémy, zdroje dat a otázky, které potřebujeme řešit napříč lokalitami.&nbsp;</p><p>Datovou platformu stavíme přes rok a běží na ní aplikace, které firma používá každý den. <strong>Teď hledáme někoho, kdo ji vezme za svou: rozhodne, kam se má posunout, a sám ji tam dovede.</strong> Budeš na to mít jednoho kolegu, kterého povedeš. Nehledáme ale manažera, který práci rozdělí a sám nic nepostaví. Hledáme zkušeného dataře s jasným názorem na to, jak věci dělat. Kód píše sám a rozumí tomu, co firma potřebuje, často dřív, než si o to někdo řekne.&nbsp;</p><p>V říjnu jsme vypnuli Power BI. Interní reporting dnes stavíme jako <strong>vlastní webové aplikace na společném frameworku</strong>. AI používáme při práci s kódem napříč celou platformou, od napojování zdrojů a úprav datových modelů až po vývoj aplikací. Takových rozhodnutí chceme dělat víc a dál je budeš navrhovat ty.&nbsp;</p><p><strong>Co budeš dělat&nbsp;</strong></p><ul><li><p><strong>Vlastnit datovou platformu a určovat její směr.</strong> Rozhoduješ o architektuře, nástrojích a o tom, co postavíme dál a co naopak zrušíme. Sleduješ, kam se posouvají data a AI, a umíš vybrat, co z toho nám opravdu pomůže.&nbsp;</p></li></ul><ul><li><p><strong>Vést kolegu a stavět spolu s ním.</strong> V týmu budete dva. Ty určuješ směr a máš poslední slovo, ale nedělíte se na toho, kdo rozhoduje, a toho, kdo dělá. Oba píšete kód a děláte si review. Kolegovi dáš jasné zadání, zpětnou vazbu a prostor růst.&nbsp;</p></li></ul><ul><li><p><strong>Hledat, kde data můžou firmě vydělat nebo ušetřit.</strong> Nečekáš na zadání. Čísla firmy znáš natolik, že si všimneš, kde utíkají peníze nebo kde se dají zvýšit tržby, a přijdeš s návrhem. S financemi, Revenue Managementem, Operations i s vedením mluvíš napřímo.&nbsp;</p></li></ul><ul><li><p><strong>Stavět interní aplikace na našem frameworku.</strong> Třeba když finance potřebují porovnat rezervace s výpisy od partnerů. Zjistíš, kde vznikají rozdíly, a postavíš nástroj, ve kterém je kolegové uvidí rovnou u konkrétní rezervace.&nbsp;</p></li></ul><ul><li><p><strong>Starat se, aby platforma běžela.</strong> Připojuješ zdroje, spravuješ toky v Airflow a stavíš modely ve Snowflake a dbt. Když se data přestanou aktualizovat nebo se čísla rozejdou, dohledáš příčinu a vyřešíš ji.&nbsp;</p></li></ul><ul><li><p><strong>Rozvíjet sémantickou vrstvu a Avalanche</strong>, náš interní AI nástroj pro chatování s daty nad Snowflakem. Určuješ, jak počítáme klíčové metriky, a promítáš tyto definice do datasetů i metadat.&nbsp;</p></li></ul><p><strong>Koho hledáme&nbsp;</strong></p><ul><li><p><strong>Máš názor na to, jak dělat datovou platformu, a umíš ho obhájit.</strong> Víš, co bys postavil jinak a proč. Když tě někdo přesvědčí lepším argumentem, názor změníš.&nbsp;</p></li></ul><ul><li><p><strong>Umíš vést, a přitom dál sám stavíš.</strong> Dokážeš rozhodnout a vysvětlit proč. Druhého člověka dovedeš posunout dopředu, aniž bys mu práci jen přehazoval. Zkušenost s vedením malého týmu nebo s mentoringem je plus.&nbsp;</p></li></ul><ul><li><p><strong>Zajímá tě byznys, nejen data.</strong> Hotelnictví znát nemusíš, ale chceš pochopit, jak hotel vydělává: obsazenost, cena pokoje, distribuční kanály, provize. S financemi nebo revenue manažerem se bavíš jejich jazykem.&nbsp;</p></li></ul><ul><li><p><strong>Silné SQL a datové modelování.</strong> Víš, jak se data propojují, kde vznikají duplicity a jak ověřit, že výsledek sedí.&nbsp;</p></li></ul><ul><li><p><strong>Produkční zkušenost s data warehouse, transformacemi a orchestrací.</strong> My používáme Snowflake, dbt a Airflow. Pokud znáš srovnatelné nástroje, rychle se do nich dostaneš.&nbsp;</p></li></ul><ul><li><p><strong>Kód píšeš sám.</strong> Zorientuješ se v existujícím řešení, pracuješ s Gitem a AI bereš jako běžnou součást vývoje. Řešení dotáhneš od nápadu do provozu a ručíš za to, že funguje i po nasazení.&nbsp;</p></li></ul><p><strong>Co tahle role není&nbsp;</strong></p><p>Nejde o manažerskou pozici v klasickém smyslu. Povedeš jednoho kolegu, ale většinu času budeš sám navrhovat a stavět řešení. Pokud tě víc baví řídit lidi a rozdělovat práci než psát kód nebo řešit business výzvy s kolegy, nebude to pro tebe to pravé.&nbsp;</p><p><strong>Co u nás najdeš&nbsp;</strong></p><p>Tvoje práce bude mít <strong>přímý dopad na tržby a náklady</strong>. Už jsme v datech našli chyby, jejichž oprava firmě ušetřila peníze. Jindy data ukážou, kde můžeme lépe nastavit ceny nebo distribuci a zvýšit tržby. Často budeš ten, kdo si příležitosti všimne první, a dotáhneš ji až k ověření, co změna přinesla.&nbsp;</p><p>Pracujeme hybridně a kancelář máme u Staroměstské v centru Prahy.&nbsp;</p><p><strong>Pokud tě nabídka zaujala, pošli nám CV nebo odkaz na LinkedIn.</strong> Rádi se s tebou potkáme na prvním pohovoru, kde ti podrobněji představíme roli, ukážeme naše aplikace a probereme, jak u nás vznikají.&nbsp;</p>",
+  "en": "<p>At <a target=\"_blank\" rel=\"noreferrer noopener\" class=\"Hyperlink SCXW89693707 BCX8\" href=\"https://adrez.com/\">Adrez</a> we run 24 hotels in Prague and Budapest. In both countries we are working on opening new locations with hundreds of rooms, and we are preparing to expand into other European cities. As we grow, we keep adding new systems, data sources and questions that need answering across all our locations.&nbsp;</p><p>We have been building our data platform for over a year, and it already runs applications the company relies on every day. <strong>Now we are looking for someone to make it their own: decide where it should go next, and take it there themselves.</strong> You will have one colleague to lead. But we are not looking for a manager who hands out work and builds nothing. We want an experienced data engineer with strong views on how things should be done, who writes the code and understands what the business needs, often before anyone asks.&nbsp;</p><p>In October we switched off Power BI. Today we build internal reporting as <strong>custom web applications on a shared framework</strong>. We use AI for coding across the whole platform, from connecting sources and changing data models to building applications. We want to make more decisions like that, and from now on you will be the one proposing them.&nbsp;</p><p><strong>What you will do&nbsp;</strong></p><ul><li><p><strong>Own the data platform and set its direction.</strong> You decide on architecture and tools, on what we build next and what we retire. You keep track of where data and AI are heading and can tell which of it will actually help us.&nbsp;</p></li></ul><ul><li><p><strong>Lead a colleague and build alongside them.</strong> There will be two of you. You set the direction and have the final say, but there is no split between the one who decides and the one who does the work. You both write code and review each other’s work. You give your colleague clear goals, feedback and room to grow.&nbsp;</p></li></ul><ul><li><p><strong>Find where data can make or save the company money.</strong> You don’t wait to be asked. You know the company’s numbers well enough to spot where money is leaking or where revenue could grow, and you come with a proposal. You talk directly to Finance, Revenue Management, Operations and leadership.&nbsp;</p></li></ul><ul><li><p><strong>Build internal applications on our framework.</strong> For example, when Finance needs to reconcile bookings against partner statements, you find out where the discrepancies come from and build a tool that shows them right next to each booking.&nbsp;</p></li></ul><ul><li><p><strong>Keep the platform running.</strong> You connect sources, manage pipelines in Airflow and build models in Snowflake and dbt. When data stops refreshing or numbers don’t add up, you track down the cause and fix it.&nbsp;</p></li></ul><ul><li><p><strong>Develop the semantic layer and Avalanche</strong>, our internal AI tool for chatting with data in Snowflake. You define how we calculate key metrics and carry those definitions into datasets and metadata.&nbsp;</p></li></ul><p><strong>Who we are looking for&nbsp;</strong></p><ul><li><p><strong>You have views on how to build a data platform, and you can defend them.</strong> You know what you would build differently and why. When someone convinces you with a better argument, you change your mind.&nbsp;</p></li></ul><ul><li><p><strong>You can lead and keep building yourself.</strong> You can make a call and explain why. You help another person grow without simply passing work on to them. Experience leading a small team or mentoring is a plus.&nbsp;</p></li></ul><ul><li><p><strong>You care about the business, not just the data.</strong> You don’t need to know the hotel industry, but you want to understand how a hotel makes money: occupancy, room rates, distribution channels, commissions. You can talk to a finance person or a revenue manager in their own language.&nbsp;</p></li></ul><ul><li><p><strong>Strong SQL and data modelling.</strong> You know how data fits together, where duplicates creep in and how to check that a result is right.&nbsp;</p></li></ul><ul><li><p><strong>Production experience with data warehousing, transformations and orchestration.</strong> We use Snowflake, dbt and Airflow. If you know comparable tools, you will get up to speed with ours quickly.&nbsp;</p></li></ul><ul><li><p><strong>You write the code yourself.</strong> You find your way around an existing codebase, work with Git and treat AI as a normal part of development. You take solutions from idea to production and own making sure they keep working after release.&nbsp;</p></li></ul><p><strong>What this role is not&nbsp;</strong></p><p>This is not a management role in the traditional sense. You will lead one colleague, but you will spend most of your time designing and building solutions yourself. If you enjoy managing people and delegating work more than writing code or solving business problems, this role is not for you.&nbsp;</p><p><strong>What we offer&nbsp;</strong></p><p>Your work will have a <strong>direct impact on revenue and costs</strong>. We have already found errors in our data whose fix saved the company money. At other times, data shows us where we can set prices or distribution better and grow revenue. You will often be the first to spot an opportunity, and you will see it through until we know what the change delivered.&nbsp;</p><p>We work hybrid, and our office is next to Staroměstská metro station in central Prague.&nbsp;</p><p><strong>If this sounds like you, send us your CV or a link to your LinkedIn profile.</strong> Feel free to add what you would do differently on a hotel company’s data platform. We’d be happy to meet you for a first interview, where we will tell you more about the role, show you our applications and talk about how we build them.&nbsp;</p>"
+ },
+ "seniorities": [
+  {
+   "@type": "Seniority",
+   "@id": "/api/.well-known/genid/9eab2d21e0cb77cedbc2",
+   "id": "senior"
+  }
+ ],
+ "hours": [
+  {
+   "@type": "Hours",
+   "@id": "/api/.well-known/genid/1e28d21b9da91b41bc45",
+   "id": "full-time"
+  }
+ ],
+ "contracts": [
+  {
+   "@type": "Contract",
+   "@id": "/api/.well-known/genid/3675418284ce0bb7420f",
+   "id": "freelance"
+  }
+ ],
+ "requiredLanguages": [
+  {
+   "@type": "RequiredLanguage",
+   "@id": "/api/.well-known/genid/e8a5b7b4e1c73abb8f58",
+   "language": {
+    "@type": "Language",
+    "@id": "/api/languages/1",
+    "id": 1,
+    "name": {
+     "cs": "angličtina",
+     "en": "English"
+    }
+   },
+   "level": "intermediate"
+  }
+ ],
+ "requiredSkills": [
+  {
+   "@type": "RequiredSkill",
+   "@id": "/api/.well-known/genid/8f862cc7789bd69eb3be",
+   "skill": {
+    "@type": "Skill",
+    "@id": "/api/skills/6901",
+    "id": 6901,
+    "name": {
+     "cs": "Airflow",
+     "en": "Airflow"
+    }
+   },
+   "level": null
+  },
+  {
+   "@type": "RequiredSkill",
+   "@id": "/api/.well-known/genid/a75afbcc5cd7e96ce0c4",
+   "skill": {
+    "@type": "Skill",
+    "@id": "/api/skills/7913",
+    "id": 7913,
+    "name": {
+     "cs": "Snowflake",
+     "en": "Snowflake"
+    }
+   },
+   "level": null
+  },
+  {
+   "@type": "RequiredSkill",
+   "@id": "/api/.well-known/genid/e5a50a141dd35d53fc9e",
+   "skill": {
+    "@type": "Skill",
+    "@id": "/api/skills/105119",
+    "id": 105119,
+    "name": {
+     "cs": "dbt",
+     "en": "dbt"
+    }
+   },
+   "level": null
+  },
+  {
+   "@type": "RequiredSkill",
+   "@id": "/api/.well-known/genid/1df5a2df6e78b5cae641",
+   "skill": {
+    "@type": "Skill",
+    "@id": "/api/skills/43",
+    "id": 43,
+    "name": {
+     "cs": "Git",
+     "en": "Git"
+    }
+   },
+   "level": null
+  },
+  {
+   "@type": "RequiredSkill",
+   "@id": "/api/.well-known/genid/fa2e50b1c46e0fbfe4cd",
+   "skill": {
+    "@type": "Skill",
+    "@id": "/api/skills/25",
+    "id": 25,
+    "name": {
+     "cs": "SQL",
+     "en": "SQL"
+    }
+   },
+   "level": "senior"
+  },
+  {
+   "@type": "RequiredSkill",
+   "@id": "/api/.well-known/genid/33c80bb43ff3ca38885b",
+   "skill": {
+    "@type": "Skill",
+    "@id": "/api/skills/977",
+    "id": 977,
+    "name": {
+     "cs": "Data Warehousing",
+     "en": "Data Warehousing"
+    }
+   },
+   "level": null
+  },
+  {
+   "@type": "RequiredSkill",
+   "@id": "/api/.well-known/genid/4277e15c3bc473ea35f7",
+   "skill": {
+    "@type": "Skill",
+    "@id": "/api/skills/8731",
+    "id": 8731,
+    "name": {
+     "cs": "AI (Artificial Inteligence)",
+     "en": "AI (Artificial Inteligence)"
+    }
+   },
+   "level": null
+  },
+  {
+   "@type": "RequiredSkill",
+   "@id": "/api/.well-known/genid/0fd9f1cc6c5b32a98f55",
+   "skill": {
+    "@type": "Skill",
+    "@id": "/api/skills/186",
+    "id": 186,
+    "name": {
+     "cs": "Business Analysis",
+     "en": "Business Analysis"
+    }
+   },
+   "level": null
+  },
+  {
+   "@type": "RequiredSkill",
+   "@id": "/api/.well-known/genid/fb1d402edcee9d7655ce",
+   "skill": {
+    "@type": "Skill",
+    "@id": "/api/skills/313",
+    "id": 313,
+    "name": {
+     "cs": "Business Intelligence",
+     "en": "Business Intelligence"
+    }
+   },
+   "level": null
+  },
+  {
+   "@type": "RequiredSkill",
+   "@id": "/api/.well-known/genid/282cd24a45565c5be195",
+   "skill": {
+    "@type": "Skill",
+    "@id": "/api/skills/10",
+    "id": 10,
+    "name": {
+     "cs": "Project Management",
+     "en": "Project Management"
+    }
+   },
+   "level": null
+  },
+  {
+   "@type": "RequiredSkill",
+   "@id": "/api/.well-known/genid/8418e2634c7b5ec5e50d",
+   "skill": {
+    "@type": "Skill",
+    "@id": "/api/skills/28",
+    "id": 28,
+    "name": {
+     "cs": "Product Management",
+     "en": "Product Management"
+    }
+   },
+   "level": null
+  },
+  {
+   "@type": "RequiredSkill",
+   "@id": "/api/.well-known/genid/3c58e13bd64543faae70",
+   "skill": {
+    "@type": "Skill",
+    "@id": "/api/skills/3408",
+    "id": 3408,
+    "name": {
+     "cs": "People Development",
+     "en": "People Development"
+    }
+   },
+   "level": null
+  }
+ ],
+ "locationPreferences": [
+  {
+   "@type": "LocationPreference",
+   "@id": "/api/.well-known/genid/0be021924fe89448f321",
+   "id": "hybrid"
+  }
+ ],
+ "field": {
+  "@id": "/api/fields/309",
+  "@type": "Field",
+  "id": 309,
+  "name": {
+   "cs": "Data engineer",
+   "en": "Data engineer"
+  }
+ },
+ "locations": [
+  {
+   "@id": "/api/locations/3",
+   "@type": "Location",
+   "id": 3,
+   "locationId": "ChIJi3lwCZyTC0cRkEAWZg-vAAQ",
+   "type": "place",
+   "name": {
+    "cs": "Praha, Česko",
+    "en": "Prague, Czechia"
+   },
+   "street": null,
+   "addressNumber": null,
+   "locality": null,
+   "place": {
+    "cs": "Praha",
+    "en": "Prague"
+   },
+   "district": {
+    "cs": "Hlavní město Praha",
+    "en": "Hlavní město Praha"
+   },
+   "region": {
+    "cs": "Hlavní město Praha",
+    "en": "Prague"
+   },
+   "postcode": null,
+   "country": {
+    "cs": "Česko",
+    "en": "Czechia"
+   },
+   "lat": 50.0755381,
+   "lon": 14.4378005,
+   "provider": "google_maps"
+  }
+ ],
+ "salary": null,
+ "benefits": [
+  {
+   "@id": "/api/benefits/19",
+   "@type": "Benefit",
+   "id": 19,
+   "name": {
+    "cs": "Homeoffice",
+    "en": "Home office"
+   }
+  }
+ ],
+ "applyUrl": null,
+ "candidateQuestion": null,
+ "createdAt": "2026-11-06T10:05:55.000Z"
+}

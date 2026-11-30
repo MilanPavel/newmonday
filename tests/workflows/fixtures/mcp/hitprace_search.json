@@ -1,0 +1,164 @@
+{
+ "jobs": [
+  {
+   "id": "a8b2d41f",
+   "url": "https://www.hitprace.cz/prace-detail/wanted-data-engineer-brno-a8b2d41f/",
+   "title": "Wanted: Data Engineer",
+   "employer": {
+    "name": "Jobs Contact Personal, s.r.o."
+   },
+   "location": {
+    "name": "Brno",
+    "lat": 49.191865,
+    "lng": 16.611085,
+    "sef": "brno",
+    "api_url": "https://www.hitprace.cz/api/v1/locations/brno"
+   },
+   "occupation": "information_technology",
+   "occupation_ref": {
+    "kind": "class",
+    "slug": "it",
+    "api_url": "https://www.hitprace.cz/api/v1/occupations/it"
+   },
+   "employment": [
+    "FULL_TIME"
+   ],
+   "attributes": {
+    "education": "secondary",
+    "shift_system": "flexible",
+    "workplace": "hybrid"
+   },
+   "date_posted": "2026-09-22T23:04:05+00:00",
+   "valid_through": "2026-12-02T01:04:06+00:00"
+  },
+  {
+   "id": "525bda62",
+   "url": "https://www.hitprace.cz/prace-detail/data-engineer-data-cloud-a-moderni-technologie-hybrid-brno-525bda62/",
+   "title": "Data Engineer | Data, cloud a moderní technologie| HYBRID",
+   "employer": {
+    "name": "Jobs Contact Personal, s.r.o."
+   },
+   "location": {
+    "name": "Brno",
+    "lat": 49.191865,
+    "lng": 16.611085,
+    "sef": "brno",
+    "api_url": "https://www.hitprace.cz/api/v1/locations/brno"
+   },
+   "occupation": "information_technology",
+   "occupation_ref": {
+    "kind": "class",
+    "slug": "it",
+    "api_url": "https://www.hitprace.cz/api/v1/occupations/it"
+   },
+   "employment": [
+    "FULL_TIME"
+   ],
+   "attributes": {
+    "education": "secondary",
+    "shift_system": "flexible",
+    "workplace": "hybrid"
+   },
+   "date_posted": "2026-09-27T23:04:00+00:00",
+   "valid_through": "2026-12-02T01:04:06+00:00"
+  },
+  {
+   "id": "33619000790",
+   "url": "https://www.hitprace.cz/prace-detail/supervisor-data-scientist-brno-33619000790/",
+   "title": "Supervisor, Data Scientist",
+   "employer": {
+    "name": "Zebra Technologies CZ s.r.o.",
+    "url": "https://www.hitprace.cz/firmy/zebra-technologies-cz-s-r-o/",
+    "sef": "zebra-technologies-cz-s-r-o",
+    "api_url": "https://www.hitprace.cz/api/v1/companies/zebra-technologies-cz-s-r-o"
+   },
+   "location": {
+    "name": "Brno",
+    "lat": 49.191865,
+    "lng": 16.611085,
+    "sef": "brno",
+    "api_url": "https://www.hitprace.cz/api/v1/locations/brno"
+   },
+   "salary": {
+    "min": 80000,
+    "max": 80000,
+    "currency": "CZK",
+    "period": "MONTH"
+   },
+   "employment": [
+    "FULL_TIME"
+   ],
+   "attributes": {
+    "education": "basic",
+    "shift_system": "single_shift"
+   },
+   "date_posted": "2026-08-20T00:01:00+00:00",
+   "valid_through": "2026-12-14T03:02:02+00:00"
+  },
+  {
+   "id": "33337640747",
+   "url": "https://www.hitprace.cz/prace-detail/supervisor-data-scientist-brno-33337640747/",
+   "title": "Supervisor, Data Scientist",
+   "employer": {
+    "name": "Zebra Technologies CZ s.r.o.",
+    "url": "https://www.hitprace.cz/firmy/zebra-technologies-cz-s-r-o/",
+    "sef": "zebra-technologies-cz-s-r-o",
+    "api_url": "https://www.hitprace.cz/api/v1/companies/zebra-technologies-cz-s-r-o"
+   },
+   "location": {
+    "name": "Brno",
+    "lat": 49.191865,
+    "lng": 16.611085,
+    "sef": "brno",
+    "api_url": "https://www.hitprace.cz/api/v1/locations/brno"
+   },
+   "salary": {
+    "min": 80000,
+    "max": 80000,
+    "currency": "CZK",
+    "period": "MONTH"
+   },
+   "employment": [
+    "FULL_TIME"
+   ],
+   "attributes": {
+    "education": "basic",
+    "shift_system": "single_shift"
+   },
+   "date_posted": "2026-06-24T00:01:00+00:00",
+   "valid_through": "2026-12-14T03:02:13+00:00"
+  }
+ ],
+ "market_summary": {
+  "matching_active_jobs": 93,
+  "radius_km": 15,
+  "methodology_url": "https://www.hitprace.cz/metodika-dat/",
+  "salary": {
+   "period": "MONTH",
+   "currency": "CZK",
+   "median": 37000,
+   "sample_size": 2178,
+   "min": 27500,
+   "max": 50000,
+   "updated_at": "2026-11-30T08:50:10+00:00"
+  }
+ },
+ "query_echo": {
+  "q": "data engineer",
+  "location": "Brno",
+  "radius_km": 15,
+  "page_size": 10
+ },
+ "resolved": {
+  "location": {
+   "name": "Brno",
+   "sef": "brno",
+   "lat": 49.19516,
+   "lng": 16.606937,
+   "api_url": "https://www.hitprace.cz/api/v1/locations/brno"
+  }
+ },
+ "retrieved_at": "2026-11-30T09:26:26+00:00",
+ "universe": "listing_es_v1_2026-08-31",
+ "deduped": true
+}

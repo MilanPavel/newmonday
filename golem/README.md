@@ -7,6 +7,7 @@ The part of newmonday that golem runs: workflows and agents. In serve mode this 
 | `workflows/intake.py` | CV text and wishes in, a profile out. One model call. |
 | `workflows/score_one.py` | A profile and one posting in, `{score, reasons, gaps, verdict}` out. One model call. |
 | `workflows/nightly_scout.py` | A profile and the filtered postings in, a score for each and a brief of the top few out. |
+| `workflows/mcp_scout.py` | Wanted roles, a home place and remote yes or no in; postings (id, title, company, link, place, text, source, posted) out, from the MCP servers of StartupJobs.cz and Hitprace.cz. Only `run.tool`: no agent, no model. A few searches per site, then the full text of the best few. A site that fails is named in `errors`. Not wired into the app yet; see `docs/sources.md` and `just try-mcp`. |
 | `workflows/prepare_application.py` | Research (an agent with web tools), CV changes, letter and form answers, then a review. |
 | `workflows/rehearse_turn.py` | One turn of an interview rehearsal over the socket: the briefing and the conversation in, the interviewer's next message out (the `interviewer` agent, no tools). Over `golem serve` the app uses chat completions instead. |
 | `agents/researcher.md` | Reads public pages with `web_search` and `web_fetch`. Nothing else. |
@@ -46,6 +47,10 @@ A served golem reads this folder as its definition (`GOLEM_APP`, mounted read-on
 `golem serve check` with `GOLEM_APP` set to this folder (and the model's key variable set) prints `ok`, or one line for each problem. The `researcher` agent uses `web_search` and `web_fetch`, which serve mode has. At step 0 golem does not read `config.toml` here, only `~/.golem/config.toml`. The state golem writes goes to `GOLEM_HOME` (`/data` in a container), not to this folder.
 
 The app's side of this is in the README at the root: `GOLEM_URL`, `GOLEM_KEY`, compose.
+
+## The two job sites (MCP)
+
+`config.toml` has `[mcp.startupjobs]` and `[mcp.hitprace]` with `approval = "read-only"`, and `.golem/config.toml` has the same two tables for a golem on a Mac (a trusted folder may add `[mcp.*]` there and nothing else). A test fails when the two lists differ. A site's tools run without a question only when the site marks them `readOnlyHint`; StartupJobs does, Hitprace does not (so its calls are denied on a served golem, and `mcp_scout` names it in `errors`; details in `docs/sources.md`). `just try-mcp` runs `mcp_scout` once against the real sites (a few requests, no model).
 
 ## Try it
 

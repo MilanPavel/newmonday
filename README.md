@@ -39,6 +39,7 @@ pnpm install
 just run      # build the page, serve it on http://127.0.0.1:4747
 just dev      # Vite dev server, /api proxied to the Bun server (start `just run` first)
 just try intake cv.json   # run one workflow on the running golem daemon
+just try-mcp              # mcp_scout once against StartupJobs.cz and Hitprace.cz (no model); see docs/sources.md
 just ingest           # read the feeds once into the database (see Feeds)
 just test             # vitest + bun test
 just test-workflows   # Python workflow tests, see below

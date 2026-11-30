@@ -12,3 +12,14 @@ api_key_env = "ANTHROPIC_API_KEY"
 # A review waits as an interrupt on the run; newmonday's person answers it through POST /v1/runs/{id}/resume.
 # The default, "deny", would answer every review "reject" at once.
 ask = "app"
+
+# Job sites that publish an MCP server. Public search only, no login. mcp_scout calls them with run.tool;
+# docs/sources.md says what each site's terms allow. The same two tables are in .golem/config.toml
+# (for a golem on a Mac); a test fails when the two lists differ.
+[mcp.startupjobs]
+url = "https://back.startupjobs.cz/api/mcp"
+approval = "read-only"
+
+[mcp.hitprace]
+url = "https://www.hitprace.cz/api/v1/mcp"
+approval = "read-only"

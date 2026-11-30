@@ -1,0 +1,9 @@
+# Read by a golem daemon on a Mac when this folder is in trusted_projects (only [mcp.*] is taken from it).
+# The same two tables as in ../config.toml, which a served golem reads; a test fails when they differ.
+[mcp.startupjobs]
+url = "https://back.startupjobs.cz/api/mcp"
+approval = "read-only"
+
+[mcp.hitprace]
+url = "https://www.hitprace.cz/api/v1/mcp"
+approval = "read-only"
