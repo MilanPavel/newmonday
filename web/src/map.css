@@ -447,3 +447,11 @@
     right: 494px;
   }
 }
+
+/* Narrow window, drawer open: what is left of the map is a strip; the legend and the trays would only cover it (close the drawer to see them). */
+@media (min-width: 721px) and (max-width: 1180px) {
+  .t-split.l-split.has-drawer .mp-legend,
+  .t-split.l-split.has-drawer .mp-trays {
+    display: none;
+  }
+}
