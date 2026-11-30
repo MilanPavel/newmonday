@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { addApplication, deleteApplication, editApplication, fetchBoard, moveApplication, STAGES, type Application, type Stage } from "./api.ts";
+import { InterviewForm } from "./prep-interview.tsx";
+import { shortDay } from "./prep-words.ts";
+import { addApplication, deleteApplication, editApplication, fetchBoard, moveApplication, STAGES, type Application, type InterviewEdit, type Stage } from "./api.ts";
 
 export const STAGE_WORDS: Record<Stage, string> = { saved: "Saved", drafting: "Drafting", applied: "Applied", interview: "Interview", offer: "Offer", closed: "Closed" };
 
@@ -67,16 +69,23 @@ function Card({ a, today, selected, lifted, dragging, onOpen, onDragStart, onDra
         <span className="days">{inStage(a)}</span>
         {a.adClosed ? <span className="tag warn">ad closed</span> : null}
         {a.studio && DRAFT_WORDS[a.studio.status] ? <span className={`draftflag ${a.studio.status}`}>{DRAFT_WORDS[a.studio.status]}</span> : null}
+        {a.interview?.date ? <span className="kc-iv">{shortDay(a.interview.date)}{a.interview.time ? ` ${a.interview.time}` : ""}</span> : null}
       </button>
+      {a.interview?.date ? (
+        <a className="kc-prep" href={`#prep/a/${a.id}`}>
+          prep{" "}<span className="sr">for {a.title} at {a.company}</span>
+        </a>
+      ) : null}
     </li>
   );
 }
 
-function Panel({ a, today, onClose, onSave, onMove, onDelete }: {
+function Panel({ a, today, onClose, onSave, onInterview, onMove, onDelete }: {
   a: Application;
   today: string;
   onClose: () => void;
   onSave: (edit: { note: string; nextStep: string; nextDate: string | null }) => Promise<void>;
+  onInterview: (edit: InterviewEdit) => Promise<void>;
   onMove: (stage: Stage) => void;
   onDelete: () => void;
 }) {
@@ -116,6 +125,14 @@ function Panel({ a, today, onClose, onSave, onMove, onDelete }: {
         <a className="btn quiet" href={`#prep/${a.posting}`}>
           Rehearse the interview
         </a>
+        {a.interview?.date ? (
+          <>
+            {" "}
+            <a className="btn quiet" href={`#prep/a/${a.id}`}>
+              Open the prep pack
+            </a>
+          </>
+        ) : null}
       </p>
       <label className="lbl">
         Move to
@@ -149,6 +166,8 @@ function Panel({ a, today, onClose, onSave, onMove, onDelete }: {
           </span>
         </div>
       </form>
+      <h3 className="ptitle hist">Interview</h3>
+      <InterviewForm key={a.id} id={`iv${a.id}`} value={a.interview ?? null} onSave={onInterview} />
       <h3 className="ptitle hist">History</h3>
       <ol className="histlist">
         {[...a.history].reverse().map((h) => (
@@ -407,6 +426,7 @@ export function PipelineScreen({ onChange }: { onChange: () => void }) {
             today={today}
             onClose={close}
             onSave={(edit) => editApplication(open.id, edit).then(take, (err: unknown) => (failed(err), Promise.reject(err)))}
+            onInterview={(edit) => editApplication(open.id, edit).then(take)}
             onMove={(stage) => commit(open.id, stage, Number.MAX_SAFE_INTEGER)}
             onDelete={() => {
               setSelected(null);

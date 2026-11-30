@@ -114,7 +114,14 @@ export type Application = {
   studio?: { id: number; status: PrepStatus } | null;
   /** The feed no longer lists the ad. The card stays. */
   adClosed?: boolean;
+  /** Null when no interview field is set. */
+  interview?: Interview | null;
+  /** The prep pack of the card's current round, if one was made. */
+  pack?: { id: number; status: string } | null;
 };
+/** The interview of a card: all null or empty until the person sets one. `place` never goes to golem. */
+export type Interview = { date: string | null; time: string | null; minutes: number | null; round: number | null; rounds: number | null; kind: string; place: string };
+export type InterviewEdit = { interviewDate?: string | null; interviewTime?: string | null; interviewMinutes?: number | null; interviewRound?: number | null; interviewRounds?: number | null; interviewKind?: string; interviewPlace?: string };
 export type Board = { today: string; applications: Application[] };
 
 const isBoard = (v: unknown): boolean => isObj(v) && typeof v["today"] === "string" && Array.isArray(v["applications"]);
@@ -130,7 +137,7 @@ async function send(method: string, url: string, body?: unknown): Promise<Board>
 export const fetchBoard = () => getJson<Board>("/api/applications", isBoard);
 export const addApplication = (card: { title: string; company: string; url?: string }) => send("POST", "/api/applications", card);
 export const moveApplication = (id: number, stage: Stage, index: number) => send("POST", `/api/applications/${id}/move`, { stage, index });
-export const editApplication = (id: number, edit: { note?: string; nextStep?: string; nextDate?: string | null }) => send("PATCH", `/api/applications/${id}`, edit);
+export const editApplication = (id: number, edit: { note?: string; nextStep?: string; nextDate?: string | null } & InterviewEdit) => send("PATCH", `/api/applications/${id}`, edit);
 export const deleteApplication = (id: number) => send("DELETE", `/api/applications/${id}`);
 
 // ---- the profile and the first run ----------------------------------------------------------------------------------

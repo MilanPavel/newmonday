@@ -153,7 +153,7 @@ describe("the summary's three parts", () => {
 
 describe("the cards", () => {
   test("lists the cards from applied on, the others on request, and a card opens its rehearsal", async () => {
-    window.location.hash = "#prep";
+    window.location.hash = "#prep/rehearse";
     render(<App />);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Interview prep");
     const list = await screen.findByRole("heading", { name: "Your cards" });
@@ -168,7 +168,7 @@ describe("the cards", () => {
   });
 
   test("no card at all says so", async () => {
-    window.location.hash = "#prep";
+    window.location.hash = "#prep/rehearse";
     server.cards = [];
     server.home = home({ cards: [] });
     render(<App />);
