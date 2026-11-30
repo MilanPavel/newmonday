@@ -74,7 +74,11 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
   // An hourly read asks a source only when a validator is stored for it, so every answer can be a 304. It never downloads a whole list.
   const http: Http =
     kind === "hourly"
-      ? { ...o.http, getJson: async (url, opts) => (opts?.conditional && o.http.known?.(url) ? o.http.getJson(url, opts) : Promise.reject(new Skipped())) }
+      ? {
+          ...o.http,
+          getJson: async (url, opts) => (opts?.conditional && o.http.known?.(url) ? o.http.getJson(url, opts) : Promise.reject(new Skipped())),
+          getText: async (url, opts) => (opts?.conditional && o.http.known?.(url) && o.http.getText ? o.http.getText(url, opts) : Promise.reject(new Skipped())),
+        }
       : o.http;
   const sums = new Map<FeedId, FeedSummary>();
   for (const a of adapters) sums.set(a.feed, { feed: a.feed, asked: 0, answered: 0, unchanged: 0, postings: 0, added: 0, duplicates: 0, error: null });
@@ -182,7 +186,7 @@ export async function follow(db: Database, http: Http, name: string, adapters: A
         .query("SELECT COUNT(*) AS open, COALESCE(SUM(scope_class = 'near'), 0) AS near, COALESCE(SUM(scope_class = 'rok'), 0) AS rok FROM postings WHERE feed = ? AND source = ? AND closed_at IS NULL")
         .get(feed, slug) as { open: number; near: number; rok: number };
       steps.push(
-        { ok: true, text: `found on ${adapter.name} as "${slug}": public JSON feed, no key` },
+        { ok: true, text: `found on ${adapter.name} as "${slug}": public ${feed === "personio" ? "XML" : "JSON"} feed, no key` },
         { ok: true, text: `${n.open} open roles right now` },
         { ok: true, text: `${n.near} near ${person.place}, ${n.rok} remote you can take` },
       );
