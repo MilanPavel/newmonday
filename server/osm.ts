@@ -4,7 +4,8 @@ import { scopeSql } from "./feeds/home.ts";
 type Scope = Parameters<typeof scopeSql>[0];
 import { countryName, fold, km, type Place } from "./feeds/places.ts";
 import { GeoError, RETRY_NEGATIVE_MS, type Box, type Geocoder, type PlaceCandidate } from "./geocode.ts";
-import { CITY_KM, cityKey, companyKey, officesIn } from "./placing.ts";
+import { resolveHome } from "./feeds/home.ts";
+import { CITY_KM, citiesOf, companyKey, mergeOffices, officesIn } from "./placing.ts";
 import { PERSON } from "./profile.ts";
 
 /** A company in a city, one lookup of OpenStreetMap: what the queue works through. */
@@ -62,6 +63,8 @@ export async function lookupOsm(db: Database, geocoder: Geocoder, pair: CityPair
         `INSERT INTO company_offices (company_key, company, label, address, city, city_key, country, source_url, lat, lon, found_at, source) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, 'osm')
          ON CONFLICT (company_key, address, city_key) DO UPDATE SET lat = excluded.lat, lon = excluded.lon, found_at = excluded.found_at WHERE company_offices.source = 'osm'`,
       ).run(pair.companyKey, pair.company, pair.company, candidateAddress(hit) || pair.company, pair.city, pair.cityKey, pair.cc ? (countryName(pair.cc) ?? "") : "", hit.lat, hit.lon, at);
+      // The page's office at the same address (spelled another way) is the same office; this one has the point.
+      mergeOffices(db);
     }
   })();
   return !!hit;
@@ -79,7 +82,7 @@ type Row = { id: number; company: string; places: string; cc_hint: string | null
 
 /**
  * The companies in cities that still lack an address, strong matches first: the postings are open, not remote, with no point of
- * their own (or only a district's), naming exactly one city. A pair is left out when the company already has an office in that city
+ * their own (or only a district's); of several cities a posting lists, the one nearest the person's home counts. A pair is left out when the company already has an office in that city
  * (found on its page, in OpenStreetMap or typed) or OpenStreetMap was asked about it already.
  */
 export function candidatePairs(db: Database, now: Date, f: PairFilter = {}): CityPair[] {
@@ -98,6 +101,8 @@ export function candidatePairs(db: Database, now: Date, f: PairFilter = {}): Cit
     list.push(o);
     offices.set(o.k, list);
   }
+  const person = resolveHome(db);
+  const home = { lat: person.lat, lon: person.lon };
   const wantKey = f.company ? companyKey(f.company) : "";
   const seen = new Set<string>();
   const out: CityPair[] = [];
@@ -110,12 +115,11 @@ export function candidatePairs(db: Database, now: Date, f: PairFilter = {}): Cit
     } catch {
       continue;
     }
-    const cities = places.filter((p) => p.city && p.lat !== null && p.lon !== null);
-    const keys = new Set(places.filter((p) => p.city).map((p) => cityKey(p.city as string, p.cc && !["EU", "XX"].includes(p.cc) ? countryName(p.cc) : null)));
-    // Exactly one city, as when an office is attached to a posting.
-    if (keys.size !== 1 || !cities.length) continue;
-    const c = cities[0] as Place & { lat: number; lon: number };
-    const ck2 = [...keys][0] as string;
+    // The city the posting would be placed in: of several listed, the one nearest the person's home (the one its label shows).
+    const first = citiesOf(places, home).find((c) => c.place.lat !== null && c.place.lon !== null);
+    if (!first) continue;
+    const c = first.place as Place & { lat: number; lon: number };
+    const ck2 = first.key;
     const id = `${ck}|${ck2}`;
     if (seen.has(id)) continue;
     if (f.bounds) {
@@ -127,7 +131,7 @@ export function candidatePairs(db: Database, now: Date, f: PairFilter = {}): Cit
     }
     seen.add(id);
     const mine = offices.get(ck);
-    if (mine && officesIn(mine, new Set([ck2]), places).length) continue;
+    if (mine && officesIn(mine, new Set([ck2]), [c]).length) continue;
     if (osmKnown(db, ck, ck2, now)) continue;
     out.push({ companyKey: ck, company: r.company, cityKey: ck2, city: c.city as string, cc: c.cc && !["EU", "XX"].includes(c.cc) ? c.cc : r.cc_hint, lat: c.lat, lon: c.lon, strong: r.strong === 1 });
   }

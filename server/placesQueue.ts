@@ -1,13 +1,14 @@
 import type { Database } from "bun:sqlite";
 import { Refused } from "./applications.ts";
-import { countryCode, countryName, readText, type Place } from "./feeds/places.ts";
+import { countryCode, countryName, km, readText, type Place } from "./feeds/places.ts";
 import type { GolemHub } from "./golem/hub.ts";
 import { geocode, GeoError, type Box, type Geocoder } from "./geocode.ts";
 import { findOffices, OFFICES_TIMEOUT_MS, requestOffices } from "./offices.ts";
 import { candidatePairs, lookupOsm, type CityPair, type PairFilter } from "./osm.ts";
 
 type PairFilterScope = NonNullable<PairFilter["scope"]>;
-import { addressQuery, cityKey, companyKey, placePostings } from "./placing.ts";
+import { resolveHome } from "./feeds/home.ts";
+import { addressQuery, CITY_KM, citiesOf, cityKey, companyKey, mergeOffices, officeQuery, placePostings, sourceRank } from "./placing.ts";
 import { PERSON } from "./profile.ts";
 
 /** One request is worked through at most this many companies (a whole country asked for at once is not a bulk run on a shared service). */
@@ -168,13 +169,46 @@ export class PlacesQueue {
       if (!this.d.hub) throw new Error("golem is not set up");
       const runs = await this.d.hub.get();
       const res = await findOffices(this.d.db, runs, r.company, this.d.now, this.d.officesTimeoutMs ?? OFFICES_TIMEOUT_MS);
-      done(res.refused ? "golem's researcher may not use the web" : (res.error ?? `${res.offices} offices found`));
-      this.set({ done: 1, found: res.offices > 0 ? 1 : 0, notFound: res.offices > 0 ? 0 : 1, error: res.refused ? "golem's researcher may not use the web" : (res.error ?? "") });
+      // The person asked, so the offices golem found are put on the map now (the shared geocoder, one request a second), and the postings placed again.
+      let mapped = { missing: 0, onMap: 0, error: "" };
+      if (!res.refused && !res.error) mapped = await this.putOnMap(r.company);
+      placePostings(this.d.db, this.d.now());
+      const note = res.refused ? "golem's researcher may not use the web" : (res.error ?? `${res.offices} offices found${mapped.missing ? `, ${mapped.onMap} of ${mapped.missing} new addresses on the map` : ""}`);
+      done(note);
+      this.set({ done: 1, found: res.offices > 0 ? 1 : 0, notFound: res.offices > 0 ? 0 : 1, error: res.refused ? "golem's researcher may not use the web" : (res.error ?? mapped.error) });
     } catch (e) {
       done(`golem is not reachable: ${e instanceof Error ? e.message : String(e)}`);
       this.set({ done: 1, notFound: 1, error: "golem is not reachable" });
     }
     this.set({ running: false, current: null });
+  }
+
+  /**
+   * The offices of one company that have no point are geocoded, one request a second. One that is not found stays without a point
+   * (the Companies table says so); a service that does not answer stops the rest, and nothing is kept for those.
+   */
+  private async putOnMap(company: string): Promise<{ missing: number; onMap: number; error: string }> {
+    const db = this.d.db;
+    const todo = db.query("SELECT id, address, city, country FROM company_offices WHERE company_key = ? AND lat IS NULL ORDER BY id").all(companyKey(company)) as { id: number; address: string; city: string; country: string }[];
+    const geo = this.d.geocoder();
+    const out = { missing: todo.length, onMap: 0, error: "" };
+    if (!todo.length) return out;
+    if (geo.name === "off") return { ...out, error: "the map service is off, the addresses are not on the map" };
+    try {
+      for (const o of todo) {
+        const { query, near } = officeQuery(o);
+        const { result } = await geocode(db, geo, query, near, this.d.now());
+        if (result.found) {
+          db.query("UPDATE company_offices SET lat = ?, lon = ? WHERE id = ?").run(result.lat, result.lon, o.id);
+          out.onMap++;
+        }
+      }
+    } catch (e) {
+      if (!(e instanceof GeoError)) throw e;
+      out.error = `the map service did not answer: ${e.message}`;
+    }
+    mergeOffices(db);
+    return out;
   }
 
   /** Ask for each pair in turn. Returns true when the service stopped answering (the rest waits). */
@@ -277,45 +311,109 @@ export function placeStats(db: Database): PlaceStats {
   };
 }
 
-export type PlaceCompany = { company: string; city: string; lat: number | null; lon: number | null; /** The address, or "" while only the city is known. */ address: string; /** text, osm, page or hand; "" for city only. */ source: string; how: string; postings: number; strong: boolean; /** OpenStreetMap was asked for this company in this city and had nothing. */ notFound: boolean; /** The point is one of several offices of the company in the city (the nearest the centre). */ approx: boolean };
+export type PlaceCompany = {
+  company: string;
+  city: string;
+  lat: number | null;
+  lon: number | null;
+  /** The address, or "" while only the city is known. */
+  address: string;
+  /** text, osm, page or hand; "" for city only. */
+  source: string;
+  how: string;
+  postings: number;
+  strong: boolean;
+  /** OpenStreetMap was asked for this company in this city and had nothing (and no office is known). */
+  notFound: boolean;
+  /** OpenStreetMap was asked for this company in this city, whatever it said. */
+  lookedUp: boolean;
+  /** An address is known (golem read it from the page) but it is not on the map: it was not found by the geocoder, or not asked yet. */
+  unmapped: string;
+  /** The point is one of several offices of the company in the city (the nearest the centre). */
+  approx: boolean;
+};
+
+type Spot = { lat: number; lon: number };
+const spot = (p: { lat: number | null; lon: number | null } | null): Spot | null => (p && p.lat !== null && p.lon !== null ? { lat: p.lat, lon: p.lon } : null);
+type Group = { company: string; city: string; key: string; at: Spot | null; postings: number; strong: boolean; text: { address: string; how: string; at: Spot | null } | null };
 
 /**
- * The companies that have an open posting in the box (its own point, else its city's), with the address and where it came from.
- * A company with postings in two cities is two rows. At most 500, strong matches first.
+ * The companies that have an open posting in the box, one row per company and city: the address and where it came from, whatever
+ * the postings' own state (any office known for the company in that city counts, with a point or not). A posting is in the city
+ * it is placed in, else the city nearest the person's home among those it lists. At most 500, strong matches first.
  */
 export function companiesIn(db: Database, bounds: Box): PlaceCompany[] {
   const [w, s, e, n] = bounds;
+  const home = resolveHome(db);
   const rows = db
     .query(
-      `SELECT p.company, p.places, p.lat, p.lon, p.place_how AS how, p.place_source AS source, p.place_address AS address, p.text_district AS district, p.office_id,
-         (SELECT o.address FROM company_offices o WHERE o.id = p.office_id) AS officeAddress,
-         EXISTS (SELECT 1 FROM matches m WHERE m.posting = p.id AND m.verdict = 'strong' AND m.state <> 'dismissed') AS strong,
-         (SELECT COUNT(*) FROM company_offices o2, company_offices o1 WHERE o1.id = p.office_id AND o2.company_key = o1.company_key AND o2.city_key = o1.city_key AND o2.source = o1.source AND o2.lat IS NOT NULL) AS officesHere
+      `SELECT p.company, p.places, p.lat, p.lon, p.place_how AS how, p.place_address AS address, p.text_district AS district, p.office_id,
+         (SELECT o.city FROM company_offices o WHERE o.id = p.office_id) AS officeCity, (SELECT o.city_key FROM company_offices o WHERE o.id = p.office_id) AS officeKey,
+         EXISTS (SELECT 1 FROM matches m WHERE m.posting = p.id AND m.verdict = 'strong' AND m.state <> 'dismissed') AS strong
        FROM postings p WHERE p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = ?) AND p.remote IS NOT 1 AND p.place_how <> '' ORDER BY strong DESC, p.prescore DESC, p.id DESC`,
     )
-    .all(PERSON) as { company: string; places: string; lat: number | null; lon: number | null; how: string; source: string; address: string; district: string; officeAddress: string | null; strong: number; officesHere: number }[];
-  const out = new Map<string, PlaceCompany>();
+    .all(PERSON) as { company: string; places: string; lat: number | null; lon: number | null; how: string; address: string; district: string; officeCity: string | null; officeKey: string | null; strong: number }[];
+  const groups = new Map<string, Group>();
   for (const r of rows) {
-    let city: Place | undefined;
+    let places: Place[] = [];
     try {
-      city = (JSON.parse(r.places) as Place[]).find((p) => p.city);
+      places = JSON.parse(r.places) as Place[];
     } catch {
-      city = undefined;
+      places = [];
     }
-    const pointed = r.lat !== null && r.lon !== null;
-    const lat = pointed ? r.lat : (city?.lat ?? null);
-    const lon = pointed ? r.lon : (city?.lon ?? null);
-    if (lat === null || lon === null || lat < s || lat > n || lon < w || lon > e) continue;
-    const key = `${companyKey(r.company)}|${city ? cityKey(city.city as string, null) : ""}|${pointed ? `${r.lat},${r.lon}` : ""}`;
-    const have = out.get(key);
-    if (have) {
-      have.postings++;
-      continue;
+    const first = citiesOf(places, home)[0];
+    const city = r.how === "office" && r.officeKey ? { name: r.officeCity ?? "", key: r.officeKey } : first ? { name: first.place.city ?? "", key: first.key } : null;
+    if (!city) continue;
+    const key = `${companyKey(r.company)}|${city.key}`;
+    const cityPoint = first && first.key === city.key && first.place.lat !== null && first.place.lon !== null ? { lat: first.place.lat, lon: first.place.lon } : (citiesOf(places, home).find((c) => c.key === city.key)?.place ?? null);
+    let g = groups.get(key);
+    if (!g) {
+      if (groups.size >= 500) continue;
+      g = { company: r.company, city: city.name, key: city.key, at: spot(cityPoint), postings: 0, strong: false, text: null };
+      groups.set(key, g);
     }
-    if (out.size >= 500) continue;
-    const address = r.how === "office" ? (r.officeAddress ?? "") : r.how === "address" ? r.address : r.how === "district" ? r.district : "";
-    const lookedUp = !address && city ? (db.query("SELECT found FROM osm_lookups WHERE company_key = ? AND city_key = ?").get(companyKey(r.company), cityKey(city.city as string, null)) as { found: number } | null) : null;
-    out.set(key, { company: r.company, city: city?.city ?? "", lat, lon, address, source: r.source, how: r.how, postings: 1, strong: r.strong === 1, notFound: lookedUp?.found === 0, approx: r.how === "office" && r.source !== "hand" && r.officesHere > 1 });
+    g.postings++;
+    g.strong ||= r.strong === 1;
+    g.at ??= spot(cityPoint);
+    const own = r.how === "address" ? r.address : r.how === "district" ? r.district : "";
+    if (own && (!g.text || (g.text.how === "district" && r.how === "address"))) g.text = { address: own, how: r.how, at: spot(r) };
   }
-  return [...out.values()];
+  const offices = new Map<string, { id: number; city_key: string; address: string; source: string; lat: number | null; lon: number | null }[]>();
+  for (const o of db.query("SELECT id, company_key AS k, city_key, address, source, lat, lon FROM company_offices ORDER BY id").all() as { id: number; k: string; city_key: string; address: string; source: string; lat: number | null; lon: number | null }[]) offices.set(o.k, [...(offices.get(o.k) ?? []), o]);
+  const asked = new Map((db.query("SELECT company_key AS k, city_key AS c, found FROM osm_lookups").all() as { k: string; c: string; found: number }[]).map((l) => [`${l.k}|${l.c}`, l.found]));
+  const out: PlaceCompany[] = [];
+  for (const g of groups.values()) {
+    const mine = offices.get(companyKey(g.company)) ?? [];
+    // The company's offices in this city: by its name, else those whose point lies near the city's point.
+    const named = mine.filter((o) => o.city_key === g.key);
+    const there = named.length ? named : mine.filter((o) => g.at && o.lat !== null && o.lon !== null && km(g.at.lat, g.at.lon, o.lat, o.lon) <= CITY_KM);
+    const mapped = there.filter((o) => o.lat !== null && o.lon !== null).sort((a, b) => sourceRank(a.source) - sourceRank(b.source) || a.id - b.id);
+    const loose = there.filter((o) => o.lat === null || o.lon === null).sort((a, b) => sourceRank(a.source) - sourceRank(b.source) || a.id - b.id);
+    // Display order: the person's own address, a posting's text, OpenStreetMap, the company's page.
+    const best: { address: string; source: string; how: string; at: Spot | null; approx: boolean } | undefined = [
+      ...mapped.map((o) => ({ address: o.address, source: o.source, how: "office", at: spot(o) as Spot, rank: sourceRank(o.source), approx: false, kind: o.source })),
+      ...(g.text && g.text.how === "address" ? [{ address: g.text.address, source: "text", how: "address", at: g.text.at, rank: sourceRank("text"), approx: false, kind: "text" }] : []),
+    ].sort((a, b) => a.rank - b.rank)[0];
+    const district = !best && g.text?.how === "district" ? g.text : null;
+    const at = best?.at ?? district?.at ?? g.at;
+    if (!at || at.lat < s || at.lat > n || at.lon < w || at.lon > e) continue;
+    const approx = !!best && best.how === "office" && best.source !== "hand" && mapped.filter((o) => o.source === best.source).length > 1;
+    const lookup = asked.get(`${companyKey(g.company)}|${g.key}`);
+    out.push({
+      company: g.company,
+      city: g.city,
+      lat: at.lat,
+      lon: at.lon,
+      address: best?.address ?? district?.address ?? "",
+      source: best?.source ?? (district ? "text" : ""),
+      how: best ? best.how : district ? "district" : "city",
+      postings: g.postings,
+      strong: g.strong,
+      notFound: !best && !district && !loose.length && lookup === 0,
+      lookedUp: lookup !== undefined,
+      unmapped: !best && !district ? (loose[0]?.address ?? "") : "",
+      approx,
+    });
+  }
+  return out.sort((a, b) => Number(b.strong) - Number(a.strong));
 }

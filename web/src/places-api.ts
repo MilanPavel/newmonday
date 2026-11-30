@@ -5,7 +5,7 @@ export type PlaceStats = {
   postings: { total: number; text: number; osm: number; page: number; hand: number; cityOnly: number; noPlace: number; district: number };
   addresses: { page: number; osm: number; hand: number; osmAsked: number; osmFound: number; osmNotFound: number };
 };
-export type PlaceCompany = { company: string; city: string; lat: number | null; lon: number | null; address: string; source: string; how: string; postings: number; strong: boolean; notFound?: boolean; approx?: boolean };
+export type PlaceCompany = { company: string; city: string; lat: number | null; lon: number | null; address: string; source: string; how: string; postings: number; strong: boolean; notFound?: boolean; lookedUp?: boolean; unmapped?: string; approx?: boolean };
 export type QueueProgress = {
   running: boolean;
   phase: "requests" | "night" | "";
