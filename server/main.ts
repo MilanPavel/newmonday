@@ -4,6 +4,7 @@ import { dataPath, openDb } from "./db.ts";
 import { createHttp } from "./feeds/http.ts";
 import { nominatim } from "./geocode.ts";
 import { validatorStore } from "./feeds/store.ts";
+import { attachStoredOffices } from "./offices.ts";
 import { lazyHub } from "./golem/hub.ts";
 import { openRuns, personUser } from "./golem/select.ts";
 import { tilesPathFor } from "./map.ts";
@@ -12,6 +13,8 @@ import { PERSON } from "./profile.ts";
 const port = Number(process.env["NEWMONDAY_PORT"] ?? 4747);
 const file = dataPath();
 const db = openDb(file);
+// The offices stored before are attached to their postings once more, by place (no model, no geocoder; safe to run twice).
+attachStoredOffices(db, new Date());
 const webDir = resolve(import.meta.dir, "..", "web", "dist");
 
 // golem is opened on first use: the app runs without it, and an intake then says plainly that golem is not there.

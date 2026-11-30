@@ -13,6 +13,15 @@
       "maxLength": 200,
       "title": "Website",
       "type": "string"
+    },
+    "cities": {
+      "description": "The cities the company's open jobs are in: its offices there are listed first.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Cities",
+      "type": "array"
     }
   },
   "required": [

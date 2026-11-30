@@ -133,6 +133,21 @@ export function scopeBounds(scope: Scope, home: MapInfo["home"]): Bounds {
   return [[home.lon - dx, home.lat - dy], [home.lon + dx, home.lat + dy]];
 }
 
+/**
+ * The box around the pins of the current scope: the places (offices, addresses) when there are any, else the cities that have
+ * only a "no address" pin; null with no pin at all. One point gets a box of a few hundred metres, so the map opens at street level.
+ */
+export function pinsBounds(pins: Pin[]): Bounds | null {
+  const set = pins.some((p) => p.kind === "place") ? pins.filter((p) => p.kind === "place") : pins;
+  if (!set.length) return null;
+  const lons = set.map((p) => p.lon);
+  const lats = set.map((p) => p.lat);
+  let [w, e, s, n] = [Math.min(...lons), Math.max(...lons), Math.min(...lats), Math.max(...lats)];
+  if (e - w < 0.004) [w, e] = [w - 0.003, e + 0.003];
+  if (n - s < 0.003) [s, n] = [s - 0.002, n + 0.002];
+  return [[w, s], [e, n]];
+}
+
 const ORDER: Scope[] = ["near", "country", "europe", "anywhere"];
 const spanOf = (b: Bounds): number => b[1][0] - b[0][0];
 

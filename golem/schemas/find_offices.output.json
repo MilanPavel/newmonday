@@ -49,7 +49,7 @@
       "items": {
         "$ref": "#/$defs/Office"
       },
-      "maxItems": 10,
+      "maxItems": 40,
       "title": "Offices",
       "type": "array"
     },

@@ -12,7 +12,7 @@ import { activeGeocoder, cacheKey, geocode, GeoError, geocoderSetting, MIN_RANK,
 import type { GolemHub } from "./golem/hub.ts";
 import type { GolemRuns, RunEvent, WorkflowName } from "./golem/types.ts";
 import { NightShift } from "./night.ts";
-import { dueCompanies, findOffices, listOffices, readOffices, requestOffices, storeOffices, REREAD_MS } from "./offices.ts";
+import { attachStoredOffices, companyCities, dueCompanies, findOffices, listOffices, readOffices, requestOffices, storeOffices, REREAD_MS } from "./offices.ts";
 import { addressQuery, cityKey, placePostings, postingQuery, streetAddressIn } from "./placing.ts";
 import { placesStep, DEFAULT_CAPS } from "./placesStep.ts";
 import { ensurePerson, saveProfile } from "./profile.ts";
@@ -383,7 +383,7 @@ describe("the offices of a company", () => {
     expect(dueCompanies(db, NOW, 5)).toEqual(["Acme"]);
     const res = await findOffices(db, runs, "Acme", () => NOW);
     expect(res).toEqual({ company: "Acme", offices: 2, error: null });
-    expect(runs.started).toEqual([{ name: "find_offices", input: { company: "Acme", website: "" }, user: "person-1" }]);
+    expect(runs.started).toEqual([{ name: "find_offices", input: { company: "Acme", website: "", cities: [] }, user: "person-1" }]);
     expect(JSON.stringify(runs.started)).not.toContain(SECRET_NAME);
     expect(JSON.stringify(runs.started)).not.toContain("Ostrava");
     expect(listOffices(db, "ACME").map((o) => o.city)).toEqual(["Prague", "Brno"]);
@@ -417,6 +417,20 @@ describe("the offices of a company", () => {
     expect(dueCompanies(db, NOW, 5)).toEqual(["Acme"]);
   });
 
+  test("near the person comes first: a maybe in the home's own city is read before a strong one far away", () => {
+    const db = openDb(":memory:");
+    person(db);
+    const far = job(db, { company: "Far Strong", place: "Berlin, Germany" });
+    const nearMaybe = job(db, { company: "Near Maybe", place: "Ostrava, Czechia" });
+    const nearStrong = job(db, { company: "Near Strong", place: "Ostrava, Czechia" });
+    const remote = job(db, { company: "Remote Only", place: "Remote", remote: true });
+    saveMatch(db, far, { score: 95, verdict: "strong", reasons: [], gaps: [] }, 1, true, "run_1", NOW);
+    saveMatch(db, nearMaybe, { score: 55, verdict: "maybe", reasons: [], gaps: [] }, 1, true, "run_1", NOW);
+    saveMatch(db, nearStrong, { score: 80, verdict: "strong", reasons: [], gaps: [] }, 1, true, "run_1", NOW);
+    saveMatch(db, remote, { score: 99, verdict: "strong", reasons: [], gaps: [] }, 1, true, "run_1", NOW);
+    expect(dueCompanies(db, NOW, 10)).toEqual(["Near Strong", "Near Maybe", "Far Strong"]);
+  });
+
   test("a read that finds nothing keeps what an earlier read found", async () => {
     const db = openDb(":memory:");
     storeOffices(db, "Acme", [office()], NOW);
@@ -424,7 +438,7 @@ describe("the offices of a company", () => {
     expect(listOffices(db, "Acme")).toHaveLength(1);
   });
 
-  test("the companies are the asked-for, then those with a strong match, then the followed, the cap applied", () => {
+  test("the companies are the asked-for, then matches near the person (strong, then maybe), then farther ones, then the followed, the cap applied", () => {
     const db = openDb(":memory:");
     person(db);
     for (const n of ["Zeta", "Alpha", "Mid"]) db.run(`INSERT INTO companies (name, feed, slug) VALUES ('${n}', 'greenhouse', '${n.toLowerCase()}')`);
@@ -433,7 +447,7 @@ describe("the offices of a company", () => {
     saveMatch(db, strong, { score: 90, verdict: "strong", reasons: [], gaps: [] }, 1, true, "run_1", NOW);
     saveMatch(db, weak, { score: 50, verdict: "maybe", reasons: [], gaps: [] }, 1, true, "run_1", NOW);
     requestOffices(db, "Asked Ltd", NOW);
-    expect(dueCompanies(db, NOW, 10)).toEqual(["Asked Ltd", "Strong Co", "Alpha", "Mid", "Zeta"]);
+    expect(dueCompanies(db, NOW, 10)).toEqual(["Asked Ltd", "Strong Co", "Weak Co", "Alpha", "Mid", "Zeta"]);
     expect(dueCompanies(db, NOW, 2)).toEqual(["Asked Ltd", "Strong Co"]);
   });
 });
@@ -637,5 +651,88 @@ describe("the API", () => {
     expect((await (await send("/api/geocoder", { geocoder: "off" })).json()) as any).toMatchObject({ geocoder: "off" });
     expect((await get("/api/geocoder")).geocoder).toBe("off");
     expect((await send("/api/geocoder", { geocoder: "google" })).status).toBe(400);
+  });
+});
+
+describe("an office is attached by place, not by the model's city text (B.107)", () => {
+  const put = (db: Database, company: string, o: ReturnType<typeof office>, pt: [number, number]) => withOffice(db, company, o, pt);
+
+  test("the real city forms with postcode and district attach to the posting in that city", () => {
+    const db = openDb(":memory:");
+    person(db);
+    const prague = job(db, { company: "Quillbrook Labs", place: "Prague, Czechia" });
+    const brno = job(db, { company: "Wrenfield Works", place: "Brno, Czechia" });
+    const eight = job(db, { company: "Larkmoor Systems", place: "Prague, Czechia" });
+    put(db, "Quillbrook Labs", office({ label: "HQ", address: "Example Street 1", city: "110 00 Prague 1" }), [50.0863, 14.4264]);
+    put(db, "Wrenfield Works", office({ label: "Studio", address: "Sample Road 2", city: "602 00 Brno-Veveri" }), [49.2105, 16.5937]);
+    put(db, "Larkmoor Systems", office({ label: "Karlin", address: "Other Street 3", city: "186 00 Prague 8" }), [50.0959, 14.4574]);
+    placePostings(db, NOW);
+    expect(row(db, prague)).toMatchObject({ how: "office", lat: 50.0863, lon: 14.4264 });
+    expect(row(db, brno)).toMatchObject({ how: "office", lat: 49.2105, lon: 16.5937 });
+    expect(row(db, eight)).toMatchObject({ how: "office", lat: 50.0959, lon: 14.4574 });
+    expect(cityKey("110 00 Prague 1", "Czechia")).toBe("prague");
+    expect(cityKey("602 00 Brno-Veveri", null)).toBe("brno");
+  });
+
+  test("an office whose city text is a suburb attaches by its point, within 25 km of the posting's city", () => {
+    const db = openDb(":memory:");
+    person(db);
+    const near = job(db, { company: "Quillbrook Labs", place: "Prague, Czechia" });
+    put(db, "Quillbrook Labs", office({ label: "Hub", address: "Example Street 5", city: "Zlicin" }), [50.05, 14.29]);
+    placePostings(db, NOW);
+    expect(row(db, near)).toMatchObject({ how: "office", lat: 50.05, lon: 14.29 });
+    const far = job(db, { company: "Wrenfield Works", place: "Prague, Czechia" });
+    put(db, "Wrenfield Works", office({ label: "Far", address: "Example Street 7", city: "Pilsen" }), [49.7475, 13.3776]);
+    placePostings(db, NOW);
+    expect(row(db, far)).toMatchObject({ how: "city", lat: null });
+  });
+
+  test("the one-time pass keys old offices again, places the postings, and a second run changes nothing", () => {
+    const db = openDb(":memory:");
+    person(db);
+    const a = job(db, { company: "Quillbrook Labs", place: "Prague, Czechia" });
+    put(db, "Quillbrook Labs", office({ label: "HQ", address: "Example Street 1", city: "110 00 Prague 1" }), [50.0863, 14.4264]);
+    // Stored the old way: the key was the text itself.
+    db.run("UPDATE company_offices SET city_key = '110 00 prague 1'");
+    expect(attachStoredOffices(db, NOW)).toBe(1);
+    expect(row(db, a)).toMatchObject({ how: "office", lat: 50.0863 });
+    expect((db.query("SELECT city_key AS k FROM company_offices").get() as { k: string }).k).toBe("prague");
+    expect(attachStoredOffices(db, NOW)).toBe(0);
+    expect(row(db, a)).toMatchObject({ how: "office", lat: 50.0863 });
+  });
+
+  test("find_offices is told the cities of the company's jobs, and the wanted city survives the cap of ten", async () => {
+    const db = openDb(":memory:");
+    person(db);
+    const p1 = job(db, { company: "Acme", place: "Prague, Czechia" });
+    job(db, { company: "Acme", place: "Prague, Czechia" });
+    job(db, { company: "Acme", place: "Brno, Czechia" });
+    job(db, { company: "Other", place: "Vienna, Austria" });
+    expect(companyCities(db, "Acme")).toEqual(["Prague", "Brno"]);
+    const runs = new OfficeRuns();
+    const cities = ["Amsterdam", "Berlin", "Dublin", "Lisbon", "Madrid", "Oslo", "Paris", "Rome", "Stockholm", "Tokyo"];
+    const list = Array.from({ length: 29 }, (_, i) => raw({ label: `Office ${i}`, address: `Street ${i}`, city: i < 10 ? (cities[i] as string) : i === 20 ? "186 00 Prague 8" : `Town ${i}`, country: "" }));
+    runs.offices.set("Acme", list);
+    const res = await findOffices(db, runs, "Acme", () => NOW);
+    expect(runs.started[0]?.input).toEqual({ company: "Acme", website: "", cities: ["Prague", "Brno"] });
+    expect(res.offices).toBe(10);
+    const kept = listOffices(db, "Acme");
+    expect(kept).toHaveLength(10);
+    expect(kept[0]).toMatchObject({ city: "186 00 Prague 8" });
+    expect(readOffices({ offices: list }, ["Prague"])[0]?.city).toBe("186 00 Prague 8");
+    expect(readOffices({ offices: list })[0]?.city).toBe("Amsterdam");
+    expect(p1).toBeGreaterThan(0);
+  });
+
+  test("a company read places all its postings again from the new offices", async () => {
+    const db = openDb(":memory:");
+    person(db);
+    const a = job(db, { company: "Acme", place: "Prague, Czechia" });
+    const runs = new OfficeRuns();
+    runs.offices.set("Acme", [raw({ city: "110 00 Prague 1" })]);
+    await findOffices(db, runs, "Acme", () => NOW);
+    db.run("UPDATE company_offices SET lat = 50.0863, lon = 14.4264");
+    placePostings(db, NOW);
+    expect(row(db, a).how).toBe("office");
   });
 });

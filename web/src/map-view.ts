@@ -3,7 +3,7 @@
 import type * as MapLibre from "maplibre-gl";
 import type { Scope } from "./api.ts";
 import type { MapInfo } from "./map-api.ts";
-import { circlePolygon, NAME_ZOOM, pinFeatures, scopeBounds, scopeForSpan, type Box, type Pin } from "./map-data.ts";
+import { circlePolygon, NAME_ZOOM, pinFeatures, pinsBounds, scopeBounds, scopeForSpan, type Box, type Pin } from "./map-data.ts";
 import { offlineStyle, paperize, type Style } from "./map-style.ts";
 
 export type Lib = typeof MapLibre;
@@ -118,7 +118,7 @@ export class MapView {
       type: "geojson",
       data: pinFeatures([]) as never,
       cluster: true,
-      clusterRadius: 62,
+      clusterRadius: 44,
       clusterMaxZoom: 14,
       clusterProperties: { jobs: ["+", ["get", "n"]], best: ["max", ["get", "best"]] },
     });
@@ -207,6 +207,19 @@ export class MapView {
     const o = { center: cam.center, zoom: cam.zoom ?? 4, duration: animate ? ms(800) : 0 };
     if (animate) this.map.easeTo(o);
     else this.map.jumpTo(o);
+  }
+
+  /** Frame the pins of the current scope (street level when they are close together). False when there is no pin to frame. */
+  fitPins(pins: Pin[], animate: boolean): boolean {
+    const b = pinsBounds(pins);
+    if (!b) return false;
+    // Clear of the legend above and the trays below: a pin framed here is never under them.
+    const cam = this.map.cameraForBounds(b, { padding: { ...this.pad(this.drawer), top: 76, bottom: 112 }, maxZoom: 16 });
+    if (!cam || !cam.center) return false;
+    const o = { center: cam.center, zoom: cam.zoom ?? 4, duration: animate ? ms(800) : 0 };
+    if (animate) this.map.easeTo(o);
+    else this.map.jumpTo(o);
+    return true;
   }
 
   /** Fly to a pin, keeping it clear of the drawer. Never zooms out of where the person already is. */

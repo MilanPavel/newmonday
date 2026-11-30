@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
 import type { MatchRow } from "./api.ts";
 import { mapTilesText, type MapInfo } from "./map-api.ts";
-import { circlePolygon, CITY_ZOOM, onTheMap, placePins, pointOf, scopeBounds, scopeForSpan } from "./map-data.ts";
+import { circlePolygon, CITY_ZOOM, onTheMap, placePins, pinsBounds, pointOf, scopeBounds, scopeForSpan } from "./map-data.ts";
 import { state } from "./map-fake.ts";
 import { offlineStyle, paperize, type Style } from "./map-style.ts";
 import { row, serve, type Fake } from "./test-server.ts";
@@ -53,6 +53,26 @@ describe("where a match is drawn", () => {
     expect(city.shown.map((p) => p.kind)).toEqual(["place"]);
     expect(city.tray.map((m) => m.posting)).toEqual([2, 3]);
     expect(onTheMap(pins, CITY_ZOOM, far).tray).toEqual([]);
+  });
+
+  test("several jobs of one company at one office are one pin; companies with only a city are one pin for the city", () => {
+    const { pins } = placePins([at(1, 50.0863, 14.4264, { company: "Quillbrook", office: "HQ" }), at(2, 50.0863, 14.4264, { company: "Quillbrook", office: "HQ" }), at(3, 50.0863, 14.4264, { company: "Quillbrook", office: "HQ" }), cityOnly(4, { company: "A" }), cityOnly(5, { company: "B" }), cityOnly(6, { company: "C" })]);
+    expect(pins.map((p) => `${p.kind}:${p.rows.length}`).sort()).toEqual(["city:3", "place:3"]);
+    expect(pins.find((p) => p.kind === "place")!.company).toBe("Quillbrook");
+    expect(pins.find((p) => p.kind === "city")!.company).toBeNull();
+  });
+
+  test("the box of the pins is the places when there are any, a few hundred metres for one, and none without pins", () => {
+    expect(pinsBounds([])).toBeNull();
+    const six = placePins([at(1, 50.0863, 14.4264), at(2, 50.0959, 14.4574), at(3, 50.0755, 14.4378), at(4, 50.09, 14.43), at(5, 50.08, 14.41), at(6, 50.1, 14.45), cityOnly(7, { cityLat: 49, cityLon: 16 })]).pins;
+    const b = pinsBounds(six)!;
+    expect(b[0][0]).toBeCloseTo(14.41, 5);
+    expect(b[1][1]).toBeCloseTo(50.1, 5);
+    const one = pinsBounds(placePins([at(1, 50.0863, 14.4264)]).pins)!;
+    expect(one[1][0] - one[0][0]).toBeLessThan(0.02);
+    expect(one[0][0]).toBeLessThan(14.4264);
+    // a city only: the city's own pin
+    expect(pinsBounds(placePins([cityOnly(1)]).pins)).not.toBeNull();
   });
 
   test("the ring is a circle of the radius around home", () => {
@@ -257,6 +277,18 @@ describe("the map on the Today page", () => {
     await waitFor(() => expect(document.querySelectorAll(".t-row.hov")).toHaveLength(2));
     fireEvent.mouseLeave(markers().find((b) => b.textContent === "91×2Acme")!);
     await waitFor(() => expect(document.querySelectorAll(".t-row.hov")).toHaveLength(0));
+  });
+
+  test("the map opens on the pins of the scope, and the fit to matches control brings that view back", async () => {
+    places();
+    const m = await open();
+    const pins = placePins(fake.matches.filter((r) => r.lat !== null).map((r) => r)).pins;
+    await waitFor(() => expect(m.calls).toContain(`cameraForBounds ${JSON.stringify(pinsBounds(pins))}`));
+    expect(m.camera.at(-1)).toHaveProperty("jump");
+    const before = m.camera.length;
+    fireEvent.click(screen.getByRole("button", { name: "Fit to matches" }));
+    expect(m.camera.length).toBe(before + 1);
+    expect(m.camera.at(-1)).toHaveProperty("ease");
   });
 
   test("a scope button frames its box; zooming out by hand widens the scope; zooming in leaves it", async () => {
