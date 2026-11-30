@@ -1437,6 +1437,131 @@
     color: var(--muted);
     margin: var(--s2) 0 0;
   }
+  /* The "now" line, the log of what happens, and the smaller jobs. */
+  .rn-now {
+    border: 1px solid var(--accent);
+    background: var(--paper);
+    padding: var(--s3) var(--s4);
+    margin-bottom: var(--s4);
+    .nw {
+      display: flex;
+      justify-content: space-between;
+      gap: var(--s3);
+      font-size: var(--t-lead);
+    }
+    .n {
+      color: var(--accent);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .line {
+      margin: 2px 0 0;
+      color: var(--muted);
+      font-size: var(--t-body);
+      overflow-wrap: anywhere;
+    }
+    .bar {
+      height: 6px;
+      background: var(--line);
+      margin-top: var(--s2);
+      i {
+        display: block;
+        height: 100%;
+        background: var(--accent);
+        transition: width 0.4s;
+      }
+    }
+  }
+  .rn-two {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+    gap: var(--s4) var(--s5);
+    align-items: start;
+    margin-bottom: var(--s5);
+    .rn-stages {
+      margin-bottom: 0;
+    }
+  }
+  .rn-log {
+    position: sticky;
+    top: var(--s3);
+    h3,
+    .sm {
+      margin: 0;
+    }
+    h3 {
+      font-size: var(--t-lead);
+    }
+    .sm {
+      color: var(--muted);
+      font-size: var(--t-small);
+    }
+  }
+  .log {
+    margin-top: var(--s2);
+    border: 1px solid var(--line);
+    background: var(--paper);
+    padding: var(--s2) var(--s3);
+    max-height: 420px;
+    overflow: auto;
+    font-size: var(--t-small);
+    line-height: 1.6;
+    &.small {
+      max-height: 220px;
+      margin: var(--s1) 0;
+    }
+    .t {
+      color: var(--faint);
+      margin-right: var(--s2);
+    }
+    .bad {
+      color: var(--rose);
+    }
+    .good {
+      color: var(--green);
+    }
+    div {
+      overflow-wrap: anywhere;
+    }
+  }
+  .rn-jobs {
+    margin-top: var(--s5);
+    h3,
+    .sm {
+      margin: 0 0 var(--s1);
+    }
+    h3 {
+      font-size: var(--t-lead);
+    }
+    .sm {
+      color: var(--muted);
+      font-size: var(--t-small);
+    }
+    .tw {
+      margin-top: var(--s2);
+    }
+    td.bad {
+      color: var(--rose);
+    }
+    td.warn {
+      color: var(--amber);
+    }
+    td.ok {
+      color: var(--green);
+    }
+    .lnk {
+      color: var(--accent);
+      font-size: var(--t-small);
+    }
+  }
+  @media (max-width: 1100px) {
+    .rn-two {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .rn-log {
+      position: static;
+    }
+  }
   @media (max-width: 1100px) {
     .rn-stage {
       grid-template-columns: 28px minmax(0, 1fr) minmax(120px, 160px);

@@ -198,6 +198,14 @@ a.sweep:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
+.sweep.live {
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  padding: 2px 8px;
+}
+.sweep.live i {
+  animation-duration: 1s;
+}
 .sweep b {
   color: var(--ink);
   font-weight: 550;

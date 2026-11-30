@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { Activity, merge, trackSearch } from "./activity.ts";
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { board, create, dueCount, edit, move, Refused, remove } from "./applications.ts";
@@ -248,21 +249,33 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
   const scorer = new Scorer(db, hub, deps.http, now);
   // The one queue of OpenStreetMap lookups: the person's requests and the night's places stage share it, so nothing is asked twice.
   const placesQueue = new PlacesQueue({ db, hub, geocoder: () => activeGeocoder(db, deps.geocoder), now });
-  const night = new NightShift({ db, hub, http: deps.http, now, prep, places: placesQueue, batchRunning: () => scorer.running(), readRunning: (): boolean => hourly.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}), ...(deps.geocoder ? { geocoder: deps.geocoder } : {}), ...(deps.placesCaps ? { placesCaps: deps.placesCaps } : {}) });
+  const activity = new Activity(db, now);
+  scorer.activity = activity;
+  const night = new NightShift({ activity, db, hub, http: deps.http, now, prep, places: placesQueue, batchRunning: () => scorer.running(), readRunning: (): boolean => hourly.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}), ...(deps.geocoder ? { geocoder: deps.geocoder } : {}), ...(deps.placesCaps ? { placesCaps: deps.placesCaps } : {}) });
   // The hourly read shares the night's HTTP client, so the one request limiter holds for both. It calls no model.
   const hourly = new HourlyRead({ db, http: deps.http, now, nightRunning: (): boolean => night.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) });
   scorer.guard = () => (night.running() ? "the night shift is running; wait until it ends" : null);
   /** Today and the night shift: the screen's data, the button, and the night's events. */
   const nights = async (req: Request, path: string, q: URLSearchParams): Promise<Response | null> => {
-    const r = /^\/api\/run(?:\/(events|stop|settings|history|stage\/([a-z]+)|(\d+)))?$/.exec(path);
+    const r = /^\/api\/run(?:\/(events|now|stop|settings|history|stage\/([a-z]+)|(\d+)|job\/(\d+)))?$/.exec(path);
     if (r) {
       try {
         const sub = r[1] ?? "";
-        if (sub === "" && req.method === "GET") return json(runState(night, db, now()));
+        if (sub === "" && req.method === "GET") return json(runState(night, db, now(), activity));
         if (sub === "" && req.method === "POST") return json({ run: await night.runNow("person") }, 202);
-        if (sub === "events" && req.method === "GET") return eventStream((async function* () {
-          for await (const n of night.watch()) yield { kind: "night", night: n };
-        })());
+        if (sub === "events" && req.method === "GET") return eventStream(merge<unknown>(
+          (async function* () {
+            for await (const n of night.watch()) yield { kind: "night", night: n };
+          })(),
+          (async function* () {
+            for await (const j of activity.watch()) yield { kind: "jobs", ...j };
+          })(),
+        ));
+        if (sub === "now" && req.method === "GET") return json({ now: night.nowRunning() });
+        if (r[4] && req.method === "GET") {
+          const job = activity.job(Number(r[4]));
+          return job ? json({ job, lines: activity.lines({ job: job.id }) }) : json({ error: "no such job" }, 404);
+        }
         if (sub === "stop" && req.method === "POST") {
           const b = (await body(req)) as { mode?: unknown } | null;
           return json(night.stopRun(b?.mode));
@@ -273,7 +286,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
             night.rearm();
             return json({ settings: saved });
           }
-          return json({ settings: runState(night, db, now(), 0).settings });
+          return json({ settings: runState(night, db, now(), activity, 0).settings });
         }
         if (sub === "history" && req.method === "GET") return json({ history: night.recent(Math.min(50, Math.max(1, Number(q.get("limit")) || 20))) });
         if (r[2] && req.method === "POST") return json({ run: await night.runStage(r[2]) }, 202);
@@ -411,6 +424,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       if (sub === "search" && req.method === "GET") return json({ search: night.mcp.view() });
       if (sub === "search" && req.method === "POST") {
         const search = night.mcp.start("manual");
+        trackSearch(activity, night.mcp);
         return json({ search }, 202);
       }
       if (sub === "events" && req.method === "GET") return eventStream((async function* () {
@@ -464,7 +478,10 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       }
       if (path === "/api/offices/request" && req.method === "POST") {
         const b = (await body(req)) as { company?: unknown } | null;
-        requestOffices(db, typeof b?.company === "string" ? b.company : "", now());
+        const company = typeof b?.company === "string" ? b.company : "";
+        requestOffices(db, company, now());
+        // Recorded as a smaller job, so Run lists it; the reading itself happens in the next run.
+        if (company.trim()) activity.finishJob(activity.startJob("offices", `Offices of ${company.trim().slice(0, 80)}`), "done", "asked; the next run reads them");
         return json({ ok: true, note: "the next night reads this company's offices again" }, 202);
       }
       // Places by code: what is known, the queue, a typed address.

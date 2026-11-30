@@ -1,5 +1,5 @@
 /* Invented runs for the Run tab's tests and screenshots: the six stages in each state the page shows. No real company, feed or person. */
-import type { RunInfo, RunProblem, RunSettings, RunStage, RunState, StageKey } from "./run-api.ts";
+import type { JobView, LogLine, Now, RunInfo, RunProblem, RunSettings, RunStage, RunState, StageKey } from "./run-api.ts";
 
 export const SETTINGS: RunSettings = { hour: 2, budget: 20, maxBudget: 60, searches: 2, maxSearches: 6, offices: 5, maxOffices: 10 };
 
@@ -136,3 +136,30 @@ export const STOPPED: RunState = { running: false, run: stopped, stages: rows(st
 
 export const problem = (o: Partial<RunProblem> = {}): RunProblem => ({ text: "x", action: "", details: "", ...o });
 export { OLD_FAILED, OLD_REFUSED };
+
+// ---- what is happening: the log, the "now" line and the smaller jobs (invented companies) ----------------------------------
+
+const line = (id: number, min: number, stageKey: string, text: string, level: LogLine["level"] = ""): LogLine => ({ id, at: at(min), stage: stageKey, level, text });
+export const LOG: LogLine[] = [
+  line(1, 1, "feeds", "Read the job feeds: started"),
+  line(2, 1.1, "feeds", "reading 5 feeds"),
+  line(3, 1.3, "feeds", "Greenhouse boards: 9120 open, 61 new"),
+  line(4, 1.5, "feeds", "Lever: it did not answer (timeout)", "bad"),
+  line(5, 1.8, "feeds", "done: 4 of 5 feeds read", "good"),
+  line(6, 2.5, "score", "sending 20 postings to golem"),
+  line(7, 3, "score", "1 of 20 · Senior Data Engineer, Harbor Labs → 86 strong"),
+  line(8, 3.1, "score", "2 of 20 · Platform Engineer, Quay Systems → 71 maybe"),
+];
+export const NOW_SCORING: Now = { kind: "run", id: 9, short: "scoring", step: 4, of: 6, title: "golem scores the postings", line: "2 of 20 · Platform Engineer, Quay Systems → 71 maybe", done: 2, total: 20 };
+export const JOBS: JobView[] = [
+  { id: 3, kind: "offices", title: "Offices of Fennel Foods", status: "done", startedAt: at(-20), finishedAt: at(-20), result: "asked; the next run reads them", line: "", done: null, total: null },
+  { id: 2, kind: "search", title: "Search more sources", status: "done", startedAt: at(-40), finishedAt: at(-38), result: "27 found · 8 new", line: "", done: null, total: null },
+  { id: 1, kind: "score", title: "Score the best 10", status: "failed", startedAt: at(-60), finishedAt: at(-58), result: "7 scored · 2 strong, 5 maybe · 3 could not be scored", line: "", done: 10, total: 10 },
+];
+/** A run at step 4 with its log, the now line and the jobs of the day. */
+export const LIVE: RunState = { ...RUNNING, run: { ...live, log: LOG, now: NOW_SCORING }, now: NOW_SCORING, jobs: JOBS };
+/** Idle: the last run's log stays; smaller jobs are listed. */
+export const IDLE_WITH_JOBS: RunState = { ...FINISHED, run: { ...quiet, log: LOG }, now: null, jobs: JOBS };
+/** Idle, and a smaller job runs (score N from Today). */
+export const JOB_RUNNING_NOW: Now = { kind: "job", id: 4, short: "scoring", step: null, of: null, title: "Score the best 10", line: "4 of 10 · Data Engineer, Larch Works → 64 maybe", done: 4, total: 10 };
+export const JOB_RUNNING: RunState = { ...IDLE_WITH_JOBS, now: JOB_RUNNING_NOW, jobs: [{ id: 4, kind: "score", title: "Score the best 10", status: "running", startedAt: at(5.5), finishedAt: null, result: "", line: JOB_RUNNING_NOW.line, done: 4, total: 10 }, ...JOBS] };

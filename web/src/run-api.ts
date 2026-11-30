@@ -24,6 +24,14 @@ export type RunStage = {
   run?: number | null;
 };
 
+/** One plain line of what happened, kept with the run or the smaller job. */
+export type LogLine = { id: number; at: string; stage: string; level: "" | "good" | "bad"; text: string };
+
+/** What runs right now: a run (step N of M) or a smaller job. */
+export type Now = { kind: "run" | "job"; id: number; short: string; step: number | null; of: number | null; title: string; line: string; done: number | null; total: number | null };
+
+export type JobView = { id: number; kind: "score" | "search" | "offices"; title: string; status: "running" | "done" | "failed" | "stopped"; startedAt: string; finishedAt: string | null; result: string; line: string; done: number | null; total: number | null };
+
 export type RunInfo = {
   id: number;
   status: "running" | "done" | "failed";
@@ -37,6 +45,9 @@ export type RunInfo = {
   cost: number | null;
   error: string | null;
   stages: RunStage[];
+  /** The plain lines of the run (the current run and an opened one); absent in a list. */
+  log?: LogLine[];
+  now?: Now | null;
 };
 
 export type RunSettings = { hour: number; budget: number; maxBudget: number; searches: number; maxSearches: number; offices: number; maxOffices: number };
@@ -50,6 +61,9 @@ export type RunState = {
   settings: RunSettings;
   searchesLeft: number;
   history: RunInfo[];
+  /** The smaller jobs, newest first, and what runs now (a run or a job). */
+  jobs?: JobView[];
+  now?: Now | null;
 };
 
 export const STAGE_KEYS: StageKey[] = ["feeds", "sites", "pick", "score", "places", "brief"];
@@ -60,13 +74,22 @@ export const getRunState = async (): Promise<RunState> => {
   return v;
 };
 export const getRunById = async (id: number) => (await call<{ run: RunInfo }>("GET", `/api/run/${id}`)).run;
+export const getJob = (id: number) => call<{ job: JobView; lines: LogLine[] }>("GET", `/api/run/job/${id}`);
+/** What runs now, for the header: null when nothing does. Never throws a page away: a bad answer is "nothing". */
+export async function getNow(): Promise<Now | null> {
+  const v = await call<{ now?: Now | null }>("GET", "/api/run/now");
+  const n = v?.now;
+  return n && typeof n.line === "string" && typeof n.short === "string" ? n : null;
+}
 export const startRun = () => call<{ run: RunInfo }>("POST", "/api/run");
 export const startStage = (stage: StageKey) => call<{ run: RunInfo }>("POST", `/api/run/stage/${stage === "pick" ? "score" : stage}`);
 export const stopRun = (mode: "after" | "now") => call<{ ok: boolean; note: string }>("POST", "/api/run/stop", { mode });
 export const saveRunSettings = async (s: Partial<Pick<RunSettings, "hour" | "budget" | "searches" | "offices">>) => (await call<{ settings: RunSettings }>("PUT", "/api/run/settings", s)).settings;
 
-/** Follow the run's server-sent events: a snapshot per change, until the run ends or `signal` aborts. */
-export async function followRun(on: (run: RunInfo) => void, signal: AbortSignal): Promise<void> {
+/** Follow the run's server-sent events: a snapshot per change (of the run, and of the smaller jobs), until they end or `signal` aborts. */
+export type RunEvent = { kind: "night"; night: RunInfo } | { kind: "jobs"; jobs: JobView[]; now: Now | null };
+
+export async function followRun(on: (e: RunEvent) => void, signal: AbortSignal): Promise<void> {
   const res = await fetch("/api/run/events", { signal });
   if (!res.ok || !res.body) throw new ApiError(`the run's events: ${res.status}`);
   const reader = res.body.getReader();
@@ -75,8 +98,9 @@ export async function followRun(on: (run: RunInfo) => void, signal: AbortSignal)
   const take = (block: string) => {
     const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("\n");
     if (!data) return;
-    const out = JSON.parse(data) as { kind: string; night?: RunInfo; message?: string };
-    if (out.kind === "night" && out.night) on(out.night);
+    const out = JSON.parse(data) as { kind: string; night?: RunInfo; jobs?: JobView[]; now?: Now | null; message?: string };
+    if (out.kind === "night" && out.night) on({ kind: "night", night: out.night });
+    else if (out.kind === "jobs" && out.jobs) on({ kind: "jobs", jobs: out.jobs, now: out.now ?? null });
     else if (out.kind === "error") throw new ApiError(out.message ?? "the run's events failed");
   };
   for (;;) {

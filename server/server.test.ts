@@ -12,7 +12,7 @@ const tables = (db: ReturnType<typeof openDb>) =>
 describe("migrations", () => {
   test("create the tables on an empty file and do nothing the second time", () => {
     const db = openDb(":memory:");
-    expect(tables(db)).toEqual(["application_history", "applications", "companies", "company_office_runs", "company_offices", "company_runs", "debrief_questions", "debriefs", "drill_answers", "drills", "feed_runs", "geocode_cache", "http_cache", "ingest_runs", "matches", "mcp_runs", "mcp_sites", "meta", "nights", "osm_lookups", "people", "places_queue", "posting_dupes", "posting_sources", "postings", "prep_packs", "prep_questions", "preparations", "rehearsal_messages", "rehearsals", "runs", "schema_migrations", "stories"]);
+    expect(tables(db)).toEqual(["activity_log", "application_history", "applications", "companies", "company_office_runs", "company_offices", "company_runs", "debrief_questions", "debriefs", "drill_answers", "drills", "feed_runs", "geocode_cache", "http_cache", "ingest_runs", "jobs", "matches", "mcp_runs", "mcp_sites", "meta", "nights", "osm_lookups", "people", "places_queue", "posting_dupes", "posting_sources", "postings", "prep_packs", "prep_questions", "preparations", "rehearsal_messages", "rehearsals", "runs", "schema_migrations", "stories"]);
     expect(migrate(db)).toEqual([]);
     expect((db.query("SELECT COUNT(*) AS n FROM schema_migrations").get() as { n: number }).n).toBe(MIGRATIONS.length);
   });

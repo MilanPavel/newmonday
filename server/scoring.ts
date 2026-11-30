@@ -1,4 +1,6 @@
 import type { Database } from "bun:sqlite";
+import type { Activity, Say } from "./activity.ts";
+import { plainFailure } from "./notes.ts";
 import { Refused } from "./applications.ts";
 import { bestUnscoredIn, readBounds } from "./area.ts";
 import { ADAPTERS } from "./feeds/adapters.ts";
@@ -57,6 +59,9 @@ type Batch = {
   profile: Record<string, unknown>;
   version: number;
   http: Http | undefined;
+  /** The smaller job this batch is, and its line-maker; unset when nobody keeps jobs. */
+  job?: number;
+  say?: Say;
 };
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -86,6 +91,8 @@ export class Scorer {
   private batch: Batch | null = null;
   /** Set by the app: a reason to refuse a new batch now (a night is running), or null. */
   guard: (() => string | null) | null = null;
+  /** Set by the app: the smaller jobs. A batch is recorded there, says each posting as it ends, and ends with its result. */
+  activity: Activity | null = null;
 
   constructor(
     private readonly db: Database,
@@ -139,6 +146,11 @@ export class Scorer {
       http: memo(this.http),
     };
     this.batch = batch;
+    if (rows.length && this.activity) {
+      batch.job = this.activity.startJob("score", only !== undefined ? "Score one posting" : `Score the best ${rows.length}`, rows.length);
+      batch.say = this.activity.jobSay(batch.job, "score");
+      batch.say(`${rows.length} ${rows.length === 1 ? "posting" : "postings"} to score`, { done: 0, total: rows.length });
+    } else if (this.activity) this.activity.finishJob(this.activity.startJob("score", only !== undefined ? "Score one posting" : "Score the best postings"), "done", "nothing to score");
     if (rows.length) void this.drive(batch);
     return this.view() as BatchView;
   }
@@ -204,6 +216,12 @@ export class Scorer {
       }
       b.view.state = b.stopping ? "stopped" : b.aborted ? "aborted" : "done";
       b.view.error = b.aborted;
+      if (b.job !== undefined) {
+        const strong = b.view.items.filter((i) => i.verdict === "strong").length;
+        const maybe = b.view.items.filter((i) => i.verdict === "maybe").length;
+        const bits = [`${b.view.done} scored`, `${strong} strong, ${maybe} maybe`, b.view.failed ? `${b.view.failed} could not be scored` : "", b.view.canceled ? `${b.view.canceled} not done` : "", b.aborted ?? ""].filter(Boolean);
+        this.activity?.finishJob(b.job, b.stopping ? "stopped" : b.aborted ? "failed" : "done", bits.join(" · "));
+      }
       this.emit(b);
     }
   }
@@ -268,6 +286,13 @@ export class Scorer {
       this.settle(b, row.id, "failed", { error: reason(e) });
     } finally {
       b.active.delete(id);
+    }
+    const it = b.view.items.find((i) => i.posting === row.id);
+    if (it && b.say) {
+      const n = b.view.done + b.view.failed + b.view.canceled;
+      const what = `${n} of ${b.view.total} · ${row.title}, ${row.company}`;
+      if (it.status === "done") b.say(`${what} → ${it.score} ${it.verdict}`, { done: n, total: b.view.total });
+      else if (it.status === "failed") b.say(`${what} could not be scored: ${plainFailure(it.error ?? "")}`, { level: "bad", done: n, total: b.view.total });
     }
     this.emit(b);
   }

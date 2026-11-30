@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { Activity, JobView, Now } from "./activity.ts";
 import { Refused } from "./applications.ts";
 import type { NightShift, NightView } from "./night.ts";
 import { MAX_SEARCHES, capOf, MCP_SITES, searchesToday } from "./mcp.ts";
@@ -72,11 +73,15 @@ export type RunState = {
   /** Searches left today on each job site, for the limits. */
   searchesLeft: number;
   history: NightView[];
+  /** The smaller jobs (score N from Today, search more sources, offices), newest first. */
+  jobs: JobView[];
+  /** What runs now, a run or a smaller job; null when idle. */
+  now: Now | null;
 };
 
 /** What the Run tab shows: the run, its stages (with the last results of the ones this run did not run), the next run, the settings and the earlier runs. */
-export function runState(night: NightShift, db: Database, now: Date, history = 10): RunState {
-  const run = night.current();
+export function runState(night: NightShift, db: Database, now: Date, activity: Activity, history = 10): RunState {
+  const run = night.current(true);
   const past = night.recent(30);
   const stages: StageRow[] = STAGES.map((def) => {
     const mine = run?.stages.find((s) => s.key === def.key);
@@ -95,5 +100,7 @@ export function runState(night: NightShift, db: Database, now: Date, history = 1
     settings: settingsOf(db),
     searchesLeft: MCP_SITES.reduce((n, s) => n + Math.max(0, cap - searchesToday(db, s.id, now)), 0),
     history: past.slice(0, history),
+    jobs: activity.jobs(15),
+    now: night.nowRunning(),
   };
 }
