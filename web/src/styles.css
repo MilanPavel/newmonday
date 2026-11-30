@@ -77,6 +77,11 @@ a {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  /* The header must never scroll away. Visually hidden text (.sr) is absolute and, with no positioned ancestor, stretched the document
+     below the window, so scrollIntoView scrolled the document and pushed the header up. Position it here and clip: nothing outside
+     .main can scroll, not even by a script. */
+  position: relative;
+  overflow: clip;
 }
 
 /* header: 52 px, the mark and the wordmark, the daily pages, then the small things at the right */
@@ -568,38 +573,6 @@ dl.tiles dd {
   text-transform: uppercase;
   color: var(--faint);
 }
-.card.flush {
-  padding: 0;
-  margin-bottom: 14px;
-  overflow-x: auto;
-}
-.fbar {
-  margin: 6px 0;
-}
-.fbar i {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  background: var(--accent-soft);
-  border: 1px solid var(--line2);
-  box-shadow: inset 3px 0 0 var(--accent);
-  padding: 0 10px;
-  font-style: normal;
-  font-size: 12px;
-  white-space: nowrap;
-  min-width: max-content;
-}
-.fbar i b {
-  font-weight: 700;
-  color: var(--accent);
-}
-.fbar.last i {
-  background: var(--accent);
-  color: var(--on-accent);
-  border-color: var(--accent);
-  box-shadow: none;
-}
 .row {
   display: flex;
   gap: 8px;
@@ -667,11 +640,6 @@ dl.tiles dd {
 .err {
   color: var(--rose);
 }
-.tags {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-}
 .tag {
   border: 1px solid var(--line2);
   background: var(--sunk);
@@ -679,54 +647,8 @@ dl.tiles dd {
   font-size: 11px;
   color: var(--muted);
 }
-.tbl {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.tbl th {
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--faint);
-  text-align: left;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--line2);
-  position: sticky;
-  top: 0;
-  background: var(--paper);
-}
-.tbl td {
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--line);
-  vertical-align: top;
-}
-.tbl .n {
-  text-align: right;
-}
-.tbl tbody tr:hover td {
-  background: var(--accent-soft);
-}
-.tbl td.k {
-  color: var(--accent);
-  font-weight: 700;
-}
-.tbl .grp td {
-  color: var(--faint);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  padding-top: 12px;
-  border-bottom: 1px solid var(--line2);
-}
 .faint {
   color: var(--faint);
-}
-.feedwrap {
-  max-height: 430px;
-  overflow: auto;
-  border: 1px solid var(--line);
 }
 @media (max-width: 900px) {
   .pgrid {
@@ -1527,8 +1449,8 @@ a.btn {
 }
 
 /* what went wrong: a plain sentence, what to do, and the raw text only behind "technical details" */
-.t-probs {
-  margin: 14px 0 0;
+.t-card .t-probs {
+  margin: 12px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -2084,7 +2006,7 @@ a.btn {
 }
 
 /* the run-by-golem badge sits bottom right: the last row of the wide list and the end of the drawer stay clear of it */
-.t-split.l-list .t-rows ul {
+.t-split.l-list .t-rows > ul {
   padding-bottom: 64px;
 }
 .t-drawer .t-db {
@@ -2454,4 +2376,16 @@ a.btn {
 .studiohead .row .btn {
   flex: none;
   white-space: nowrap;
+}
+
+/* Reduced motion: every slide, fade and smooth scroll of the page stops (the camera of the map and the scrolls in code read the same setting). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -8,7 +8,31 @@ A job-search app built on golem. The agent reads every job ad overnight; you rea
 1. **The same app against `golem serve`, over HTTP.** From here the app needs nothing from golem's source tree.
 2. **Several users, hosted.**
 
-Today the app is at step 0: the shell, the data, six screens, golem's five workflows and three agents, and the feeds (below).
+Today the app is at step 0: the shell, the data, seven screens (Start, Today, Pipeline, Interview prep, Sources, Profile and the application studio), golem's five workflows and three agents, and the feeds (below).
+
+## Screens
+
+The pictures show invented data (made-up companies, a neutral city) at 1440 x 900.
+
+**Today.** The brief golem wrote this morning is the first card of the list; under it what needs you, then the matches, best first, with the map beside them. `#today/match/ID` opens one match.
+
+![Today: the brief, the match list and the map](docs/img/today.png)
+
+**A match** opens in a drawer: why it fits, what is missing, where it is, the posting's text and the buttons that move it on.
+
+![The match drawer over the map](docs/img/today-drawer.png)
+
+**Sources** shows where every number comes from: the funnel from every ad to the few that matter, the feeds, the job sites, the companies and the places that were not read.
+
+![Sources, overview](docs/img/sources-overview.png)
+
+**Interview prep** holds a pack for each interview: what golem found, how they interview, likely questions, your stories, the gaps, what to ask and your number.
+
+![An interview prep pack](docs/img/prep-pack.png)
+
+**Profile** is what golem uses to judge a role, with the night shift's settings and your data.
+
+![Profile](docs/img/profile.png)
 
 ## Layout
 

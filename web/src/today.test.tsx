@@ -32,6 +32,8 @@ describe("the words of the page", () => {
     expect(nightWhen(new Date(2026, 10, 27, 2, 0).toISOString(), now)).toBe("27 Nov 02:00");
     expect(nightFacts(night({ cost: 0.09 }))).toEqual(["4 feeds read", "37 new", "12 of 12 scored", "cost 0.09"]);
     expect(nightFacts(night({ cost: 0.09, officesLine: "2 offices found" }))).toEqual(["4 feeds read", "37 new", "12 of 12 scored", "2 offices found", "cost 0.09"]);
+    expect(nightFacts(night({ prep: { day: "2026-12-01", cap: 3, packs: [{ id: 1, title: "A", status: "ready" }, { id: 2, title: "B", status: "ready" }], note: "" } }))).toContain("2 prep packs refreshed");
+    expect(nightFacts(night({ prep: { day: null, cap: 0, packs: [], note: "the packs were not refreshed: no golem" } }))).toContain("prep packs not refreshed");
     expect(nightFacts(night({ unscoredLine: "2 postings could not be scored" }))).toContain("2 postings could not be scored");
     expect(nightFacts(night({ officesLine: "offices not read: the researcher may not use the web" }))).toContain("offices not read: the researcher may not use the web");
   });
@@ -375,6 +377,16 @@ describe("the map view", () => {
     fireEvent.keyDown(panel, { key: "Escape" });
     expect(document.querySelector(".t-bpanel")).toBeNull();
   });
+
+  test("Escape on the strip's own button closes the panel too", async () => {
+    window.localStorage.setItem("newmonday-layout", "map");
+    render(<App />);
+    const open = await screen.findByRole("button", { name: "read the brief" });
+    fireEvent.click(open);
+    expect(document.querySelector(".t-bpanel")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("button", { name: "close" }), { key: "Escape" });
+    expect(document.querySelector(".t-bpanel")).toBeNull();
+  });
 });
 
 describe("the problems of a night", () => {
@@ -461,5 +473,44 @@ describe("the header", () => {
     render(<App />);
     const sweep = screen.getByText(/next sweep/, { selector: ".sweep" });
     await waitFor(() => expect(within(sweep).getAllByText(/^[23]:\d\d$/)).toHaveLength(1));
+  });
+});
+
+describe("the match hash", () => {
+  test("#today/match/ID opens the drawer; Escape closes it and the hash goes back to #today", async () => {
+    window.location.hash = "#today/match/1";
+    render(<App />);
+    const dialog = await screen.findByRole("dialog", { name: /Senior Data Engineer, Acme/ });
+    expect(dialog).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(window.location.hash).toBe("#today"));
+  });
+
+  test("the close button also returns the hash", async () => {
+    window.location.hash = "#today/match/1";
+    render(<App />);
+    await screen.findByRole("dialog", { name: /Senior Data Engineer, Acme/ });
+    fireEvent.click(screen.getByRole("button", { name: "Close the match" }));
+    await waitFor(() => expect(window.location.hash).toBe("#today"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("a hash change while Today is open opens the match", async () => {
+    render(<App />);
+    await band();
+    act(() => {
+      window.location.hash = "#today/match/2";
+    });
+    expect(await screen.findByRole("dialog", { name: /Analytics Engineer, Fjord Labs/ })).toBeTruthy();
+  });
+
+  test("an id that is not there says so in one line and opens no dialog", async () => {
+    window.location.hash = "#today/match/999";
+    render(<App />);
+    expect(await screen.findByText(/Match 999 is not in the current view/)).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+    expect(await band()).toBeTruthy();
   });
 });

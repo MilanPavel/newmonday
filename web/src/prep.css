@@ -12,7 +12,7 @@
 /* ── the list ── */
 .pr-list {
   border-right: 1px solid var(--line2);
-  padding: 16px 12px;
+  padding: 16px 12px 80px;
   overflow: auto;
 }
 .pr-list h2 {
