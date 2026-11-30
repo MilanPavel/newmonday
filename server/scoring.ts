@@ -5,11 +5,11 @@ import { toPlainText } from "./feeds/text.ts";
 import type { Http } from "./feeds/types.ts";
 import type { GolemHub } from "./golem/hub.ts";
 import { personUser } from "./golem/select.ts";
-import { stripContacts } from "./golem/strip.ts";
+import { readJudged, scoringProfile, type Judged } from "./judging.ts";
 import { ENDED, type GolemRuns, type RunState } from "./golem/types.ts";
 import { candidates, DEFAULT_BATCH, isVerdict, MAX_BATCH, personScope, verdictOf, type Pick, type Verdict } from "./matches.ts";
 import { purgeFinds } from "./mcp.ts";
-import { ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
+import { ensurePerson, PERSON } from "./profile.ts";
 
 /** Postings scored at the same time. */
 export const AT_ONCE = 2;
@@ -19,7 +19,8 @@ export type BatchItem = { posting: number; title: string; company: string; statu
 export type BatchState = "running" | "done" | "stopped" | "aborted";
 export type BatchView = { id: string; state: BatchState; startedAt: string; total: number; done: number; failed: number; canceled: number; items: BatchItem[]; error: string | null };
 
-export type Score = { score: number; verdict: Verdict; reasons: string[]; gaps: string[] };
+/** `judged` is set when golem judged the posting (the new way); a score without it is the old kind. */
+export type Score = { score: number; verdict: Verdict; reasons: string[]; gaps: string[]; judged?: Judged | null };
 
 const MAX_LINES = 8;
 const MAX_LINE = 300;
@@ -31,20 +32,16 @@ const lines = (v: unknown): string[] =>
     .filter(Boolean)
     .slice(0, MAX_LINES);
 
-/** What golem's `score_one` returned, checked: a number from 0 to 100, a verdict, two short lists. Null when it is not that. */
+/** What golem's `score_one` returned, checked: a number from 0 to 100, a verdict, two short lists, and the judgments it rests on. Null when it is not that. */
 export function readScore(raw: unknown): Score | null {
   if (typeof raw !== "object" || raw === null) return null;
   const o = raw as Record<string, unknown>;
   if (typeof o["score"] !== "number" || !Number.isFinite(o["score"])) return null;
   const score = Math.min(100, Math.max(0, Math.round(o["score"])));
-  return { score, verdict: isVerdict(o["verdict"]) ? o["verdict"] : verdictOf(score), reasons: lines(o["reasons"]), gaps: lines(o["gaps"]) };
+  return { score, verdict: isVerdict(o["verdict"]) ? o["verdict"] : verdictOf(score), reasons: lines(o["reasons"]), gaps: lines(o["gaps"]), judged: readJudged(o) };
 }
 
-/** The profile as golem gets it: the confirmed lists (not the years of work, which stay with the person), each text with contact details taken out. Nothing else of the person. */
-export function profilePayload(p: Profile): Record<string, unknown> {
-  const clean = (xs: string[]) => xs.map(stripContacts);
-  return { roles: clean(p.roles), skills: clean(p.skills), languages: clean(p.languages), wishes: clean(p.wishes), avoid: clean(p.avoid) };
-}
+export { profilePayload } from "./payload.ts";
 
 type Batch = {
   view: BatchView;
@@ -122,12 +119,6 @@ export class Scorer {
     if (!row.confirmedAt) throw new Refused("confirm your profile first: golem scores postings against it", 409);
     const runs = await this.hub.get();
     const rows = candidates(this.db, { scope: personScope(this.db), limit: only === undefined ? limit : 1, ...(only === undefined ? {} : { only }) });
-    let profile: Profile;
-    try {
-      profile = readProfile(JSON.parse(row.profile), false) ?? readProfile({}, false)!;
-    } catch {
-      profile = readProfile({}, false)!;
-    }
     const items: BatchItem[] = rows.map((r) => ({ posting: r.id, title: r.title, company: r.company, status: "queued" }));
     const batch: Batch = {
       view: { id: crypto.randomUUID(), state: rows.length ? "running" : "done", startedAt: this.now().toISOString(), total: rows.length, done: 0, failed: 0, canceled: 0, items, error: null },
@@ -139,7 +130,7 @@ export class Scorer {
       aborted: null,
       rev: 0,
       waiters: new Set(),
-      profile: profilePayload(profile),
+      profile: scoringProfile(this.db),
       version: row.version,
       http: memo(this.http),
     };
@@ -304,10 +295,10 @@ export async function postingText(db: Database, http: Http | undefined, row: Pic
 /** Save one score as the person's match for the posting; a batch and a night save it the same way. */
 export function saveMatch(db: Database, posting: number, s: Score, version: number, hadText: boolean, run: string, now: Date): void {
   db.query(
-    `INSERT INTO matches (person, posting, score, verdict, reasons, gaps, profile_version, had_text, run, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO matches (person, posting, score, verdict, reasons, gaps, profile_version, had_text, run, scored_at, scoring, judged) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (person, posting) DO UPDATE SET score = excluded.score, verdict = excluded.verdict, reasons = excluded.reasons, gaps = excluded.gaps,
-       profile_version = excluded.profile_version, had_text = excluded.had_text, run = excluded.run, scored_at = excluded.scored_at`,
-  ).run(PERSON, posting, s.score, s.verdict, JSON.stringify(s.reasons), JSON.stringify(s.gaps), version, hadText ? 1 : 0, run, now.toISOString());
+       profile_version = excluded.profile_version, had_text = excluded.had_text, run = excluded.run, scored_at = excluded.scored_at, scoring = excluded.scoring, judged = excluded.judged`,
+  ).run(PERSON, posting, s.score, s.verdict, JSON.stringify(s.reasons), JSON.stringify(s.gaps), version, hadText ? 1 : 0, run, now.toISOString(), s.judged ? "new" : "old", s.judged ? JSON.stringify(s.judged) : "");
 }
 
 export function finishRun(db: Database, id: string, status: string, error: string | null, result: unknown, now: Date): void {

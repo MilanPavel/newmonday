@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { Refused, create, dayOf } from "./applications.ts";
 import { resolveHome, scopeSql, type Scope } from "./feeds/home.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
+import { readJudged, type Judged } from "./judging.ts";
 import { alsoFound, feedName } from "./mcp.ts";
 import { placeColumns, withPlace, type PlaceOut, type PlaceRaw } from "./placing.ts";
 import { PERSON } from "./profile.ts";
@@ -37,6 +38,8 @@ export type MatchRow = {
   verdict: Verdict;
   /** Scored against an older version of the profile. */
   stale: boolean;
+  /** How it was scored: "new" is five judgments with evidence, "old" the one number with two lists (old matches stay as they are until scored again). */
+  scoring: "old" | "new";
   state: "new" | "moved" | "dismissed";
   /** False when no text could be had and the score rests on title, company and place. */
   hadText: boolean;
@@ -52,7 +55,8 @@ export type MatchRow = {
 } & PlaceOut;
 
 /** `adClosed`: the feed does not list the ad any more (a posting added by hand is never closed). */
-export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string; adClosed: boolean };
+/** `judged` holds the requirements, the five judgments and the notes of a "new" score; null for an "old" one. */
+export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string; adClosed: boolean; judged: Judged | null };
 
 export type Candidate = { posting: number; title: string; company: string; place: string; cls: string; url: string | null; postedAt: string | null; ageDays: number | null; source: string; sourceName: string; alsoOn: { feed: string; name: string }[]; prescore: number; stale: boolean };
 
@@ -76,7 +80,7 @@ const list = (v: string): string[] => {
 };
 
 const COLUMNS = `m.posting, p.title, p.company, p.place_label AS place, p.scope_class AS cls, p.url, p.posted_at AS postedAt, p.feed AS source, p.prescore, p.first_seen AS firstSeen,
-  m.score, m.verdict, m.state, m.had_text AS hadText, m.scored_at AS scoredAt, m.seen_at IS NOT NULL AS seen, m.reasons,
+  m.score, m.verdict, m.scoring, m.state, m.had_text AS hadText, m.scored_at AS scoredAt, m.seen_at IS NOT NULL AS seen, m.reasons,
   m.profile_version <> (SELECT profile_version FROM people WHERE id = m.person) AS stale, ${placeColumns("p")}`;
 const FROM = "FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = m.person)";
 
@@ -123,12 +127,22 @@ export function listMatches(db: Database, q: { scope: Scope; verdict: Verdict | 
 /** One match with its reasons, gaps and text. An ad the feed has closed since still opens, marked `adClosed`: a brief or an open page may name it. */
 export function matchDetail(db: Database, posting: number, now: Date): MatchDetail {
   const r = db
-    .query(`SELECT ${COLUMNS}, m.gaps, p.text, p.closed_at IS NOT NULL AND p.feed <> 'manual' AS adClosed
+    .query(`SELECT ${COLUMNS}, m.gaps, m.judged, p.text, p.closed_at IS NOT NULL AND p.feed <> 'manual' AS adClosed
       FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND (p.owner IS NULL OR p.owner = m.person) AND m.posting = ?`)
-    .get(PERSON, posting) as (Raw & { gaps: string; text: string; adClosed: number }) | null;
+    .get(PERSON, posting) as (Raw & { gaps: string; text: string; adClosed: number; judged: string }) | null;
   if (!r) throw new Refused("no such match", 404);
-  const { gaps, text, adClosed, ...row } = r;
-  return { ...shape(row, now, alsoFound(db, [posting])), reasons: list(r.reasons), gaps: list(gaps), text, adClosed: adClosed === 1 };
+  const { gaps, text, adClosed, judged, ...row } = r;
+  return { ...shape(row, now, alsoFound(db, [posting])), reasons: list(r.reasons), gaps: list(gaps), text, adClosed: adClosed === 1, judged: judgedOf(judged) };
+}
+
+/** The stored judgments of a "new" score; null when there are none or they do not read. */
+function judgedOf(stored: string): Judged | null {
+  try {
+    const raw: unknown = JSON.parse(stored);
+    return typeof raw === "object" && raw !== null ? readJudged(raw as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The person has opened a match: its blue dot goes. Opening it again changes nothing. */
@@ -140,13 +154,14 @@ export function markSeen(db: Database, posting: number, now: Date): void {
 /** What a scoring run needs from a posting. */
 export type Pick = { id: number; title: string; company: string; place: string; cls: string; url: string; postedAt: string | null; prescore: number; feed: string; feedId: string; source: string; text: string; stale: boolean };
 
-const NOT_YET = `(m.id IS NULL OR (m.state = 'new' AND m.profile_version <> (SELECT profile_version FROM people WHERE id = ${PERSON})))
+const notYet = (again: boolean) => `(m.id IS NULL OR (m.state = 'new' AND (m.profile_version <> (SELECT profile_version FROM people WHERE id = ${PERSON})${again ? " OR m.scoring = 'old'" : ""})))
   AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.posting = p.id)`;
+const NOT_YET = notYet(false);
 
 /**
  * Open postings in the scope whose title says "your kind", best pre-score first, that have no score against
  * the current profile, were not sent away and are not on the board. A stale score makes a posting a
- * candidate again. `only` names one posting: it is taken whatever its scope or pre-score.
+ * candidate again; an old-kind score does not, except when `only` names the posting ("score again"). `only` names one posting: it is taken whatever its scope or pre-score.
  */
 export function candidates(db: Database, o: { scope: Scope; limit: number; only?: number }): Pick[] {
   const where = o.only === undefined ? [scopeSql(o.scope, "p.scope_class"), `p.prescore >= ${KIND_MIN}`] : ["p.id = ?"];
@@ -155,7 +170,7 @@ export function candidates(db: Database, o: { scope: Scope; limit: number; only?
       `SELECT p.id, p.title, p.company, p.place_label AS place, p.scope_class AS cls, p.url, p.posted_at AS postedAt, p.prescore, p.feed, p.feed_id AS feedId, p.source, p.text,
          m.id IS NOT NULL AS stale
        FROM postings p LEFT JOIN matches m ON m.posting = p.id AND m.person = ${PERSON}
-       WHERE p.closed_at IS NULL AND ${VISIBLE} AND ${where.join(" AND ")} AND ${NOT_YET}
+       WHERE p.closed_at IS NULL AND ${VISIBLE} AND ${where.join(" AND ")} AND ${notYet(o.only !== undefined)}
        ORDER BY p.prescore DESC, p.id DESC LIMIT ?`,
     )
     .all(...(o.only === undefined ? [] : [o.only]), o.limit) as (Omit<Pick, "stale" | "feedId"> & { feedId: string | null; stale: number })[];

@@ -1,10 +1,142 @@
 {
+  "$defs": {
+    "Checked": {
+      "properties": {
+        "text": {
+          "description": "One thing the posting asks for, in a few words.",
+          "title": "Text",
+          "type": "string"
+        },
+        "must": {
+          "default": true,
+          "description": "True for a must-have, false for a nice-to-have.",
+          "title": "Must",
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "met",
+            "partly",
+            "not_shown",
+            "contradicted"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "basis": {
+          "default": "none",
+          "description": "What the check rests on: the profile, the CV, or nothing.",
+          "enum": [
+            "profile",
+            "cv",
+            "none"
+          ],
+          "title": "Basis",
+          "type": "string"
+        },
+        "evidence": {
+          "default": "",
+          "description": "The profile or CV line it rests on, short.",
+          "title": "Evidence",
+          "type": "string"
+        },
+        "last_year": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For CV evidence: the last year it was in use.",
+          "title": "Last Year"
+        },
+        "value": {
+          "default": 0.0,
+          "title": "Value",
+          "type": "number"
+        },
+        "old": {
+          "default": false,
+          "title": "Old",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "status"
+      ],
+      "title": "Checked",
+      "type": "object"
+    },
+    "Judged": {
+      "properties": {
+        "fit": {
+          "enum": [
+            "yes",
+            "partly",
+            "unclear",
+            "no"
+          ],
+          "title": "Fit",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "description": "One sentence.",
+          "title": "Note",
+          "type": "string"
+        },
+        "evidence": {
+          "default": "",
+          "title": "Evidence",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        },
+        "weight": {
+          "title": "Weight",
+          "type": "integer"
+        },
+        "relation": {
+          "default": "",
+          "title": "Relation",
+          "type": "string"
+        },
+        "never_hit": {
+          "default": false,
+          "title": "Never Hit",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fit",
+        "value",
+        "weight"
+      ],
+      "title": "Judged",
+      "type": "object"
+    }
+  },
   "properties": {
     "score": {
       "maximum": 100,
       "minimum": 0,
       "title": "Score",
       "type": "integer"
+    },
+    "verdict": {
+      "enum": [
+        "strong",
+        "maybe",
+        "skip"
+      ],
+      "title": "Verdict",
+      "type": "string"
     },
     "reasons": {
       "items": {
@@ -20,22 +152,43 @@
       "title": "Gaps",
       "type": "array"
     },
-    "verdict": {
-      "enum": [
-        "strong",
-        "maybe",
-        "skip"
-      ],
-      "title": "Verdict",
+    "requirements": {
+      "items": {
+        "$ref": "#/$defs/Checked"
+      },
+      "title": "Requirements",
+      "type": "array"
+    },
+    "judgments": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Judged"
+      },
+      "title": "Judgments",
+      "type": "object"
+    },
+    "notes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+    },
+    "method": {
+      "const": "judged",
+      "default": "judged",
+      "title": "Method",
       "type": "string"
     }
   },
   "required": [
     "score",
+    "verdict",
     "reasons",
     "gaps",
-    "verdict"
+    "requirements",
+    "judgments",
+    "notes"
   ],
-  "title": "Output",
+  "title": "Result",
   "type": "object"
 }

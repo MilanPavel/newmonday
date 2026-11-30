@@ -585,7 +585,14 @@ ALTER TABLE nights ADD COLUMN stopped INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE nights ADD COLUMN calls INTEGER;
 -- The companies a run may read for offices (0 turns it off); the settings screen of the run sets it.
 ALTER TABLE people ADD COLUMN offices_cap INTEGER NOT NULL DEFAULT 5;
-
+`,
+  },
+  {
+    // 22.25.3 (ids 18 and 19 are other changes'). How a match was scored: "old" for the one number and two lists, "new" for the five judgments, which are kept as JSON for the drawer. Every match there is today is "old"; none is scored again by itself.
+    id: 20,
+    sql: `
+ALTER TABLE matches ADD COLUMN scoring TEXT NOT NULL DEFAULT 'old';
+ALTER TABLE matches ADD COLUMN judged TEXT NOT NULL DEFAULT '';
 `,
   },
 ];

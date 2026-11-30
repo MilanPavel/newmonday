@@ -425,7 +425,7 @@ describe("what golem is sent", () => {
     expect(sent.name).toBe("score_one");
     expect(sent.user).toBe("person-1");
     expect(Object.keys(sent.input).sort()).toEqual(["posting", "profile"]);
-    expect(Object.keys(sent.input.profile).sort()).toEqual(["avoid", "languages", "roles", "skills", "wishes"]);
+    expect(Object.keys(sent.input.profile).sort()).toEqual(["avoid", "below_level", "languages", "roles", "skills", "wishes"]);
     expect(sent.input.posting).toMatchObject({ title: "Data Engineer", company: "Acme", place: "Brno", text: "Build pipelines." });
     const wire = JSON.stringify(sent.input);
     expect(wire).not.toMatch(/jana|example\.org|777|Vzorova|cv\.txt/i);

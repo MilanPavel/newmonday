@@ -18,7 +18,8 @@ import { feedName, searchesToday, capOf, MCP_SITES } from "./mcp.ts";
 import { activeGeocoder, type Geocoder } from "./geocode.ts";
 import { DEFAULT_CAPS, placesStep, type OfficesTally, type PlacesCaps } from "./placesStep.ts";
 import { DEFAULT_BUDGET, DEFAULT_HOUR, MAX_BUDGET, ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
-import { finishRun, memo, postingText, profilePayload, readScore, saveMatch, type Score } from "./scoring.ts";
+import { scoringProfile } from "./judging.ts";
+import { finishRun, memo, postingText, readScore, saveMatch, type Score } from "./scoring.ts";
 
 /** How many postings the brief is about. */
 export const TOP = 3;
@@ -751,7 +752,7 @@ export class NightShift {
     try {
       id = await p.runs.start(
         "nightly_scout",
-        { profile: profilePayload(p.profile), postings: p.rows.map((r) => ({ id: String(r.id), title: r.title, company: r.company, place: r.place, text: r.text })), top: TOP },
+        { profile: scoringProfile(db), postings: p.rows.map((r) => ({ id: String(r.id), title: r.title, company: r.company, place: r.place, text: r.text })), top: TOP },
         { user: personUser(PERSON) },
       );
     } catch (e) {

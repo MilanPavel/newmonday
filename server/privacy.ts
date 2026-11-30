@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { REMOVED, stripContacts } from "./golem/strip.ts";
 import { keepsEmployers, storedCv, type CvEvidence, type Depth, type Kind } from "./cv.ts";
 import { PERSON, readProfile, type Profile } from "./profile.ts";
-import { profilePayload } from "./scoring.ts";
+import { profilePayload } from "./payload.ts";
 
 /**
  * What the person's own words may not carry to golem in the prep workflows, besides the contact details
