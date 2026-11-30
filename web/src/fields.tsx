@@ -112,7 +112,7 @@ export function ScopePick({ value, onChange }: { value: Scope; onChange: (s: Sco
   return (
     <div className="field">
       <span className="lab" id="scope-label">
-        How far should newmonday look?
+        How far should newMonday look?
       </span>
       <div className="scope" role="group" aria-labelledby="scope-label">
         {SCOPES.map((o) => (

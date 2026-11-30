@@ -35,4 +35,4 @@ const close = (): void => {
 };
 process.on("SIGINT", close);
 process.on("SIGTERM", close);
-console.log(`newmonday: http://${server.hostname}:${server.port}  data: ${file}  page: ${join(webDir, "index.html")}`);
+console.log(`newMonday: http://${server.hostname}:${server.port}  data: ${file}  page: ${join(webDir, "index.html")}`);

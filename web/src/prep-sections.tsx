@@ -120,15 +120,16 @@ export function Writing({ what }: { what: string }) {
 
 export function Found({ pack, build, building, srcOpen, setSrcOpen, mark }: SectionProps & { building: boolean; srcOpen: boolean; setSrcOpen: (o: boolean) => void; mark: number | null }) {
   const research = pack.missing.find((m) => m.part === "research");
+  const builtDay = pack.builtAt && /^\d{4}-\d{2}-\d{2}/.test(pack.builtAt) ? isoDay(pack.builtAt) : null;
   return (
     <Card
       id="pk-co"
       title="What golem found"
       busy={building}
       small={
-        pack.builtAt && !research ? (
+        builtDay && !research ? (
           <>
-            researched {dayMonth(isoDay(pack.builtAt))} · {plural(pack.sources.length, "public page")} ·{" "}
+            researched {dayMonth(builtDay)} · {plural(pack.sources.length, "public page")} ·{" "}
             <button type="button" className="pr-lnk" onClick={() => void build(false)}>
               refresh{" "}<span className="sr">the research: runs the researcher again, the pack keeps what you wrote</span>
             </button>

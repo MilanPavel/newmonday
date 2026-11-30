@@ -279,7 +279,7 @@ function StartForm({ info, initial, busy, onStart }: { info: StudioInfo; initial
       aria-label="Prepare the application"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!busy && !blocked) onStart(questions);
+        if (!busy) onStart(questions);
       }}
     >
       <h2 className="ptitle">Prepare the application</h2>
@@ -306,7 +306,7 @@ function StartForm({ info, initial, busy, onStart }: { info: StudioInfo; initial
         </p>
       ) : null}
       <div className="row">
-        <button type="submit" className="btn" disabled={busy || blocked !== null}>
+        <button type="submit" className="btn" disabled={busy}>
           Prepare the application
         </button>
         <span className="faint">golem may take a few minutes. You can leave this page; the run goes on.</span>
@@ -435,7 +435,7 @@ export function StudioScreen({ posting, onChange }: { posting: number; onChange:
           ) : (
             <span className="faint">no link to the posting</span>
           )}
-          {!p.hasText ? <span className="faint"> · newmonday has no text for this posting, so golem works from the title and company</span> : null}
+          {!p.hasText ? <span className="faint"> · newMonday has no text for this posting, so golem works from the title and company</span> : null}
         </p>
         {s.notice ?? (p.closed ? CLOSED_NOTE : null) ? (
           <p className="hidnote" role="status">

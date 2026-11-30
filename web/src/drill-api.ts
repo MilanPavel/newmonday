@@ -67,7 +67,7 @@ export async function runTurn(id: number, text: string, on: (out: TurnOut) => vo
     res = await fetch(`/api/prep/drills/${id}/turn`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }), signal });
   } catch (e) {
     if (signal.aborted) return;
-    throw new ApiError(e instanceof Error && e.name !== "TypeError" ? e.message : "the newmonday server did not answer");
+    throw new ApiError(e instanceof Error && e.name !== "TypeError" ? e.message : "the newMonday server did not answer");
   }
   if (!res.ok || !res.body) {
     const answer: unknown = await res.json().catch(() => null);
@@ -98,5 +98,5 @@ export async function runTurn(id: number, text: string, on: (out: TurnOut) => vo
     throw e;
   }
   if (buffer.trim()) take(buffer);
-  if (!ended && !signal.aborted) on({ kind: "error", message: "the connection to newmonday ended before the answer did", restore: text });
+  if (!ended && !signal.aborted) on({ kind: "error", message: "the connection to newMonday ended before the answer did", restore: text });
 }

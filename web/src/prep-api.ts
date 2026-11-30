@@ -77,7 +77,7 @@ export async function call<T>(method: string, url: string, body?: unknown, ok: (
   try {
     res = await fetch(url, { method, ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
   } catch {
-    throw new ApiError("the newmonday server did not answer");
+    throw new ApiError("the newMonday server did not answer");
   }
   const answer: unknown = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(isObj(answer) && typeof answer["error"] === "string" ? answer["error"] : `${url}: ${res.status}`, isObj(answer) && answer["golem"] === false ? false : null);

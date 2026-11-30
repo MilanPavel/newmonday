@@ -220,7 +220,14 @@ describe("Sources, postings and the reasoning panel", () => {
     expect(within(panel).getByText(/also on Lever/)).toBeTruthy();
     expect(within(panel).getByText("Scored", { exact: false }).textContent).toContain("80");
     expect(within(panel).getAllByText(/Data|Engineer/, { selector: "mark" }).length).toBeGreaterThan(0);
+    expect(within(panel).getByRole("link", { name: "Open this match on Today" }).getAttribute("href")).toBe("#today/match/5");
     await audit(container);
+  });
+
+  test("a scored posting's golem score links to that match on Today", async () => {
+    open("#sources/postings");
+    const link = await screen.findByRole("link", { name: /golem scored 80/ });
+    expect(link.getAttribute("href")).toBe("#today/match/5");
   });
 
   test("a filter lives in the address, and an empty answer says what to do", async () => {

@@ -274,6 +274,20 @@ describe("states", () => {
     expect(screen.getByText("Acme makes route software.")).toBeTruthy();
   });
 
+  test("a build time that is not a date shows no \"researched\" line, never undefined", async () => {
+    packs[1] = pack({ builtAt: "x" });
+    open();
+    const co = await screen.findByRole("region", { name: /What golem found/ });
+    expect(co.textContent).not.toContain("undefined");
+    expect(co.textContent).not.toContain("researched");
+  });
+
+  test("a build time shows as researched 29 Nov", async () => {
+    open();
+    const co = await screen.findByRole("region", { name: /What golem found/ });
+    expect(co.textContent).toContain("researched 29 Nov");
+  });
+
   test("a part missing: the rest shows, with try again", async () => {
     packs[1] = pack({ missing: [{ part: "research", reason: "the site did not answer" }], facts: [], sources: [] });
     open();
