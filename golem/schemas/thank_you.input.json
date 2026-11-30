@@ -1,0 +1,50 @@
+{
+  "properties": {
+    "company": {
+      "default": "",
+      "title": "Company",
+      "type": "string"
+    },
+    "title": {
+      "default": "",
+      "title": "Title",
+      "type": "string"
+    },
+    "round": {
+      "default": 1,
+      "minimum": 1,
+      "title": "Round",
+      "type": "integer"
+    },
+    "kind": {
+      "default": "",
+      "title": "Kind",
+      "type": "string"
+    },
+    "debrief": {
+      "description": "What the person wrote after the interview, contact details removed.",
+      "minLength": 1,
+      "title": "Debrief",
+      "type": "string"
+    },
+    "questions": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Questions",
+      "type": "array"
+    },
+    "profile": {
+      "additionalProperties": true,
+      "default": {},
+      "title": "Profile",
+      "type": "object"
+    }
+  },
+  "required": [
+    "debrief"
+  ],
+  "title": "Input",
+  "type": "object"
+}

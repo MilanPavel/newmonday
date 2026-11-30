@@ -11,6 +11,10 @@ The part of newmonday that golem runs: workflows and agents. In serve mode this 
 | `workflows/find_offices.py` | A company's name (and website, when known) in; its offices out (label, street address, city, country, source page), checked against a schema. The `researcher` agent reads the public pages, then one model call fits the answer to the schema. No person's data goes in. The app geocodes and keeps the offices, once for each company; see the README at the root. |
 | `workflows/prepare_application.py` | Research (an agent with web tools), CV changes, letter and form answers, then a review. |
 | `workflows/rehearse_turn.py` | One turn of an interview rehearsal over the socket: the briefing and the conversation in, the interviewer's next message out (the `interviewer` agent, no tools). Over `golem serve` the app uses chat completions instead. |
+| `workflows/prep_pack.py` | An interview prep pack: the `researcher` agent (public pages, never Glassdoor or LinkedIn), then the `prep-writer` agent writes it as JSON checked against the schema (asked again once). Facts with numbered sources, the process, ranked likely questions with why, a plan for each gap, questions for them, money lines. Notes and debriefs are data. The salary floor and the home town are not inputs. Research that fails leaves a partial pack that says so. Without a posting (`mode` usual) it writes the usual questions and researches nothing. |
+| `workflows/draft_stories.py` | Stories (situation, task, action, result, one number) from the CV, and which story answers what a posting asks for, or none. One model call. |
+| `workflows/thank_you.py` | A short thank-you note from a debrief, for the person to send themselves. One model call. |
+| `agents/prep-writer.md` | Writes the prep pack as JSON. No tools. Called by `prep_pack`. |
 | `agents/researcher.md` | Reads public pages with `web_search` and `web_fetch`. Nothing else. |
 | `agents/interviewer.md` | Interview rehearsal (`server/rehearsal.ts`): chat only, no tools. One question at a time with a short note on each answer, and a three-part summary at the end. The app puts the posting, the research and the profile in a `system` message. Over `golem serve` the app chats with it directly; over the socket it runs it through `workflows/rehearse_turn.py`, so the folder must be trusted (below). |
 | `agents/coach.md` | For later. Chat only, no tools. |
@@ -31,7 +35,7 @@ extra_dirs = ["/Users/you/repos/newmonday/golem/agents"]
 
 - golem lists `<folder>/workflows/*.py` of every trusted project folder, and the app asks for this folder by name (`workflow.list` with `folders`). An untrusted folder is listed but never imported.
 - golem reads a project's agents from `<folder>/.golem/agents`, not `<folder>/agents`. This folder keeps the plain name, so `[agents] extra_dirs` points at it. The run's folder is this one, so `researcher` is found for `run.agent`.
-- Restart the daemon after editing the config. It rescans workflow files every few seconds. Check with `golem workflow list` or the Workflows page: five newmonday workflows with state `ok` (the rehearsal needs `rehearse_turn`; without the trust, Start in Rehearse says to trust the folder).
+- Restart the daemon after editing the config. It rescans workflow files every few seconds. Check with `golem workflow list` or the Workflows page: eight newmonday workflows with state `ok` (the rehearsal needs `rehearse_turn`; without the trust, Start in Rehearse says to trust the folder).
 
 Gap: none that blocks step 0. The two settings above are the price of the folder being called `agents` and of the folder being trusted; a served golem (21.1) reads `/app` itself and needs neither.
 

@@ -1,0 +1,233 @@
+{
+  "$defs": {
+    "Debrief": {
+      "properties": {
+        "round": {
+          "default": 0,
+          "title": "Round",
+          "type": "integer"
+        },
+        "kind": {
+          "default": "",
+          "title": "Kind",
+          "type": "string"
+        },
+        "notes": {
+          "default": "",
+          "title": "Notes",
+          "type": "string"
+        },
+        "questions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Questions",
+          "type": "array"
+        }
+      },
+      "title": "Debrief",
+      "type": "object"
+    },
+    "Match": {
+      "properties": {
+        "reasons": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "gaps": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Gaps",
+          "type": "array"
+        }
+      },
+      "title": "Match",
+      "type": "object"
+    },
+    "Posting": {
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "company": {
+          "default": "",
+          "title": "Company",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "Posting",
+      "type": "object"
+    },
+    "Round": {
+      "properties": {
+        "number": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        },
+        "total": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total"
+        },
+        "kind": {
+          "default": "",
+          "title": "Kind",
+          "type": "string"
+        },
+        "minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minutes"
+        }
+      },
+      "title": "Round",
+      "type": "object"
+    },
+    "Story": {
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "situation": {
+          "default": "",
+          "title": "Situation",
+          "type": "string"
+        },
+        "task": {
+          "default": "",
+          "title": "Task",
+          "type": "string"
+        },
+        "action": {
+          "default": "",
+          "title": "Action",
+          "type": "string"
+        },
+        "result": {
+          "default": "",
+          "title": "Result",
+          "type": "string"
+        },
+        "number": {
+          "default": "",
+          "title": "Number",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "Story",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "mode": {
+      "default": "posting",
+      "enum": [
+        "posting",
+        "usual"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "posting": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Posting"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "match": {
+      "$ref": "#/$defs/Match",
+      "default": {
+        "reasons": [],
+        "gaps": []
+      }
+    },
+    "profile": {
+      "additionalProperties": true,
+      "title": "Profile",
+      "type": "object"
+    },
+    "stories": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Story"
+      },
+      "title": "Stories",
+      "type": "array"
+    },
+    "notes": {
+      "default": "",
+      "description": "The person's own notes for this pack, contact details removed. Data.",
+      "title": "Notes",
+      "type": "string"
+    },
+    "debriefs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Debrief"
+      },
+      "title": "Debriefs",
+      "type": "array"
+    },
+    "round": {
+      "$ref": "#/$defs/Round",
+      "default": {
+        "number": 1,
+        "total": null,
+        "kind": "",
+        "minutes": null
+      }
+    },
+    "research": {
+      "default": "",
+      "description": "Findings of an earlier research, reused instead of researching again.",
+      "title": "Research",
+      "type": "string"
+    }
+  },
+  "required": [
+    "profile"
+  ],
+  "title": "Input",
+  "type": "object"
+}

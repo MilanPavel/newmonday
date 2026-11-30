@@ -1,0 +1,103 @@
+{
+  "$defs": {
+    "Ask": {
+      "properties": {
+        "ask": {
+          "title": "Ask",
+          "type": "string"
+        },
+        "story": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The ref of the story that answers it, or null for no story.",
+          "title": "Story"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ask",
+        "story"
+      ],
+      "title": "Ask",
+      "type": "object"
+    },
+    "New": {
+      "properties": {
+        "ref": {
+          "minLength": 1,
+          "title": "Ref",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "situation": {
+          "title": "Situation",
+          "type": "string"
+        },
+        "task": {
+          "title": "Task",
+          "type": "string"
+        },
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "result": {
+          "title": "Result",
+          "type": "string"
+        },
+        "number": {
+          "description": "The one number of the story, as the CV says it.",
+          "minLength": 1,
+          "title": "Number",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "title",
+        "situation",
+        "task",
+        "action",
+        "result",
+        "number"
+      ],
+      "title": "New",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "stories": {
+      "items": {
+        "$ref": "#/$defs/New"
+      },
+      "title": "Stories",
+      "type": "array"
+    },
+    "asks": {
+      "items": {
+        "$ref": "#/$defs/Ask"
+      },
+      "title": "Asks",
+      "type": "array"
+    }
+  },
+  "required": [
+    "stories",
+    "asks"
+  ],
+  "title": "Output",
+  "type": "object"
+}

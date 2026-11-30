@@ -7,6 +7,7 @@ import type { GolemHub } from "./golem/hub.ts";
 import { personUser } from "./golem/select.ts";
 import { ENDED, type GolemRuns } from "./golem/types.ts";
 import { candidates, personScope, type Pick } from "./matches.ts";
+import type { NightPrep, PrepBuilder } from "./prep.ts";
 import { purgeFinds, type SiteRun } from "./mcp.ts";
 import { McpScout, scoutLine } from "./scout.ts";
 import { activeGeocoder, type Geocoder } from "./geocode.ts";
@@ -48,6 +49,8 @@ export type NightView = {
   top: number[];
   /** What each job site did in the night's search (the `mcp` step): searched, skipped or failed, and why. It costs no model call. */
   mcp: SiteRun[];
+  /** The packs refreshed before the interview day, with their own cap (the person's `prep_cap`). It never fails the night. */
+  prep: NightPrep | null;
   error: string | null;
 };
 
@@ -93,6 +96,8 @@ export type NightDeps = {
   geocoder?: Geocoder;
   /** What the places step may spend in a night: companies read for offices and geocoder requests. */
   placesCaps?: PlacesCaps;
+  /** Prep packs: refreshed before the interview day. Without it the night leaves them alone. */
+  prep?: PrepBuilder;
 };
 
 type Row = {
@@ -110,6 +115,7 @@ type Row = {
   brief: string;
   top: string;
   mcp: string;
+  prep: string;
   error: string | null;
 };
 
@@ -147,6 +153,7 @@ function view(r: Row): NightView {
     brief: r.brief,
     top: json<number[]>(r.top, []),
     mcp: json<SiteRun[]>(r.mcp, []),
+    prep: ((p) => (p && "packs" in p ? p : null))(json<NightPrep | null>(r.prep, null)),
     error: r.error,
   };
 }
@@ -288,8 +295,8 @@ export class NightShift {
   private save(l: Live, patch: Partial<Omit<NightView, "id" | "trigger" | "startedAt">>): void {
     const n = Object.assign(l.night, patch);
     this.d.db
-      .query("UPDATE nights SET status = ?, finished_at = ?, steps = ?, feeds = ?, added = ?, picked = ?, scored = ?, cost = ?, brief = ?, top = ?, mcp = ?, error = ? WHERE id = ?")
-      .run(n.status, n.finishedAt, JSON.stringify(n.steps), n.feeds, n.added, n.picked, n.scored, n.cost, n.brief, JSON.stringify(n.top), JSON.stringify(n.mcp), n.error, n.id);
+      .query("UPDATE nights SET status = ?, finished_at = ?, steps = ?, feeds = ?, added = ?, picked = ?, scored = ?, cost = ?, brief = ?, top = ?, mcp = ?, prep = ?, error = ? WHERE id = ?")
+      .run(n.status, n.finishedAt, JSON.stringify(n.steps), n.feeds, n.added, n.picked, n.scored, n.cost, n.brief, JSON.stringify(n.top), JSON.stringify(n.mcp), JSON.stringify(n.prep), n.error, n.id);
     l.rev++;
     const waiting = [...l.waiters];
     l.waiters.clear();
@@ -320,6 +327,7 @@ export class NightShift {
       const picked = await this.pickStep(l);
       if (picked) await this.scoutStep(l, picked);
       await this.placesStep(l);
+      await this.prepStep(l);
     } catch (e) {
       l.night.error = `the night stopped: ${reason(e)}`;
     } finally {
@@ -355,6 +363,19 @@ export class NightShift {
       else this.step(l, "ingest", "done", `${answered} of ${asked.length} feeds answered, ${added} postings new${firstError ? `; first error: ${firstError}` : ""}`);
     } catch (e) {
       this.step(l, "ingest", "failed", reason(e));
+    }
+  }
+
+  /**
+   * Refresh the prep packs of the interviews on the day this night leads into, at most the person's cap of them. golem is
+   * asked for each pack, so it counts apart from the scoring budget. Whatever happens, the night goes on and is not failed.
+   */
+  private async prepStep(l: Live): Promise<void> {
+    if (!this.d.prep) return;
+    try {
+      this.save(l, { prep: await this.d.prep.night() });
+    } catch (e) {
+      this.save(l, { prep: { day: null, cap: 0, packs: [], note: `the packs were not refreshed: ${reason(e)}` } });
     }
   }
 

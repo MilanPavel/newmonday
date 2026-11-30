@@ -5,6 +5,10 @@ import { board, create, dueCount, edit, move, Refused, remove } from "./applicat
 import { dismiss, isSort, isVerdict, listMatches, matchDetail, strongWaiting, toPipeline } from "./matches.ts";
 import { HourlyRead } from "./hourly.ts";
 import { NightShift, nextRunAt, type Timer } from "./night.ts";
+import { Debriefs } from "./debrief.ts";
+import { PrepBuilder } from "./prep.ts";
+import { prepRoutes } from "./prep-api.ts";
+import { StoryDrafter } from "./stories.ts";
 import { Scorer } from "./scoring.ts";
 import { today } from "./today.ts";
 import { follow } from "./feeds/ingest.ts";
@@ -87,7 +91,7 @@ export type AppDeps = {
 };
 
 /** The handler, and the night shift and the hourly read behind it: the caller starts their timers and stops them. */
-export type App = ((req: Request) => Response | Promise<Response>) & { night: NightShift; hourly: HourlyRead };
+export type App = ((req: Request) => Response | Promise<Response>) & { night: NightShift; hourly: HourlyRead; prep: PrepBuilder; debriefs: Debriefs; drafter: StoryDrafter };
 
 const NO_GOLEM: GolemHub = {
   get: () => Promise.reject(new GolemUnavailable("this server was started without golem")),
@@ -153,7 +157,12 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
         return json(board(db, now()));
       }
       if (id !== null && !m[2] && req.method === "PATCH") {
+        const seen = (): { d: string | null; r: number | null } | null => db.query("SELECT interview_date AS d, interview_round AS r FROM applications WHERE id = ?").get(id) as { d: string | null; r: number | null } | null;
+        const before = seen();
         edit(db, id, await body(), now());
+        const after = seen();
+        // A date set or changed, or a new round, starts the pack. It never waits for golem and never fails the edit.
+        if (after?.d && (before?.d !== after.d || before?.r !== after.r)) prep.onCard(id);
         return json(board(db, now()));
       }
       if (id !== null && !m[2] && req.method === "DELETE") {
@@ -167,6 +176,9 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     }
   };
   const hub = deps.golem ?? NO_GOLEM;
+  const prep = new PrepBuilder(db, hub, now);
+  const debriefs = new Debriefs(db, hub, now);
+  const drafter = new StoryDrafter(db, hub, now);
   const body = async (req: Request): Promise<unknown> => req.json().catch(() => null);
   /** The profile, the home, the CV and the runs of the first run and of "read my CV again". */
   const profile = async (req: Request, path: string, q: URLSearchParams): Promise<Response | null> => {
@@ -219,7 +231,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     }
   };
   const scorer = new Scorer(db, hub, deps.http, now);
-  const night = new NightShift({ db, hub, http: deps.http, now, batchRunning: () => scorer.running(), readRunning: (): boolean => hourly.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}), ...(deps.geocoder ? { geocoder: deps.geocoder } : {}), ...(deps.placesCaps ? { placesCaps: deps.placesCaps } : {}) });
+  const night = new NightShift({ db, hub, http: deps.http, now, prep, batchRunning: () => scorer.running(), readRunning: (): boolean => hourly.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}), ...(deps.geocoder ? { geocoder: deps.geocoder } : {}), ...(deps.placesCaps ? { placesCaps: deps.placesCaps } : {}) });
   // The hourly read shares the night's HTTP client, so the one request limiter holds for both. It calls no model.
   const hourly = new HourlyRead({ db, http: deps.http, now, nightRunning: (): boolean => night.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) });
   scorer.guard = () => (night.running() ? "the night shift is running; wait until it ends" : null);
@@ -466,6 +478,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       throw err;
     }
   };
+  const prepApi = prepRoutes({ db, hub, now, prep, debriefs, drafter, stream: (events) => eventStream(events) });
   const api = async (req: Request, url: URL): Promise<Response> => {
     const path = url.pathname;
     const q = url.searchParams;
@@ -479,6 +492,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (prep) return prep;
     const rehearse = await rehearsals(req, path, q);
     if (rehearse) return rehearse;
+    const prepared = await prepApi(req, path, q);
+    if (prepared) return prepared;
     const tonight = await nights(req, path);
     if (tonight) return tonight;
     const sites = await jobSites(req, path);
@@ -519,5 +534,5 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (/\.[a-z0-9]+$/i.test(path)) return json({ error: "not found" }, 404);
     return serveFile("index.html") ?? json({ error: "the page is not built: run `just run`" }, 503);
   };
-  return Object.assign(handler, { night, hourly });
+  return Object.assign(handler, { night, hourly, prep, debriefs, drafter });
 }

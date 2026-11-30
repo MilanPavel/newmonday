@@ -1,0 +1,18 @@
+{
+  "properties": {
+    "subject": {
+      "title": "Subject",
+      "type": "string"
+    },
+    "body": {
+      "title": "Body",
+      "type": "string"
+    }
+  },
+  "required": [
+    "subject",
+    "body"
+  ],
+  "title": "Output",
+  "type": "object"
+}
