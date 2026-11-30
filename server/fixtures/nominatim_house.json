@@ -1,0 +1,18 @@
+[
+  {
+    "place_id": 132643606,
+    "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+    "osm_type": "node",
+    "osm_id": 296566268,
+    "lat": "50.0869130",
+    "lon": "14.4203610",
+    "category": "place",
+    "type": "house",
+    "place_rank": 30,
+    "importance": 8.434958419160781e-05,
+    "addresstype": "place",
+    "name": "",
+    "display_name": "1/3, Staroměstské náměstí, Staré Město, obvod Praha 1, Praha, 110 00, Česko",
+    "boundingbox": ["50.0868630", "50.0869630", "14.4203110", "14.4204110"]
+  }
+]

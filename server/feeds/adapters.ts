@@ -22,6 +22,9 @@ export function day(v: unknown): string | null {
 
 const enc = encodeURIComponent;
 
+/** The street line of a postal address a feed gives (Ashby), when it has one. */
+const street = (a: Obj): string => str(a.streetAddress).trim();
+
 const post = (feed: FeedId, feedId: string, company: string, title: string, url: string, date: unknown, place: PlaceInput, text = ""): FeedPosting | null => {
   if (!feedId || !title.trim() || !url) return null;
   const plain = toPlainText(text);
@@ -127,6 +130,7 @@ const ashby: Adapter = {
               text: [str(o.location), ...second].filter(Boolean).join("; "),
               remote: wt === "Remote" ? true : wt === "Hybrid" || wt === "OnSite" ? false : o.isRemote === true ? true : null,
               ccHint: countryCode(country),
+              address: street(obj(obj(o.address).postalAddress)),
             },
             str(o.descriptionPlain) || str(o.descriptionHtml),
           );
@@ -168,6 +172,7 @@ const smartrecruiters: Adapter = {
           scopeHint: lo.remote === true && cc ? [cc] : [],
           ccHint: cc || null,
           structured: [{ city: str(lo.city) || undefined, cc, lat, lon }],
+          address: str(lo.address),
         });
         if (p) out.push(p);
       }

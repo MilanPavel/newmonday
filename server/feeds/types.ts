@@ -25,6 +25,8 @@ export type PlaceInput = {
   /** Country code the feed states for the posting. */
   ccHint?: string | null;
   structured?: StructuredPlace[];
+  /** A street address the feed gives for the posting's office, when it does. */
+  address?: string;
   /** More wording that only helps to read who may apply to a remote job (the title of a Workable job). */
   hintText?: string;
 };

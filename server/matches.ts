@@ -3,6 +3,7 @@ import { Refused, create, dayOf } from "./applications.ts";
 import { resolveHome, scopeSql, type Scope } from "./feeds/home.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
 import { alsoFound, feedName } from "./mcp.ts";
+import { placeColumns, withPlace, type PlaceOut, type PlaceRaw } from "./placing.ts";
 import { PERSON } from "./profile.ts";
 
 export const VERDICTS = ["strong", "maybe", "skip"] as const;
@@ -44,7 +45,7 @@ export type MatchRow = {
   firstSeen: string;
   /** First seen today, local time. */
   newToday: boolean;
-};
+} & PlaceOut;
 
 export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string };
 
@@ -71,12 +72,12 @@ const list = (v: string): string[] => {
 
 const COLUMNS = `m.posting, p.title, p.company, p.place_label AS place, p.scope_class AS cls, p.url, p.posted_at AS postedAt, p.feed AS source, p.prescore, p.first_seen AS firstSeen,
   m.score, m.verdict, m.state, m.had_text AS hadText, m.scored_at AS scoredAt,
-  m.profile_version <> (SELECT profile_version FROM people WHERE id = m.person) AS stale`;
+  m.profile_version <> (SELECT profile_version FROM people WHERE id = m.person) AS stale, ${placeColumns("p")}`;
 const FROM = "FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = m.person)";
 
-type Raw = Omit<MatchRow, "ageDays" | "url" | "stale" | "hadText" | "newToday" | "sourceName" | "alsoOn"> & { url: string; stale: number; hadText: number };
+type Raw = Omit<MatchRow, "ageDays" | "url" | "stale" | "hadText" | "newToday" | "sourceName" | "alsoOn" | keyof PlaceOut> & PlaceRaw & { url: string; stale: number; hadText: number };
 
-const shape = (r: Raw, now: Date, also: Map<number, { feed: string; name: string }[]>): MatchRow => ({ ...r, url: safeUrl(r.url), ageDays: ageOf(r.postedAt, now), stale: r.stale === 1, hadText: r.hadText === 1, newToday: dayOf(new Date(r.firstSeen)) === dayOf(now), sourceName: feedName(r.source), alsoOn: also.get(r.posting) ?? [] });
+const shape = (r: Raw, now: Date, also: Map<number, { feed: string; name: string }[]>): MatchRow => ({ ...withPlace(r), url: safeUrl(r.url), ageDays: ageOf(r.postedAt, now), stale: r.stale === 1, hadText: r.hadText === 1, newToday: dayOf(new Date(r.firstSeen)) === dayOf(now), sourceName: feedName(r.source), alsoOn: also.get(r.posting) ?? [] });
 
 export type Counts = { all: number; strong: number; maybe: number; skip: number; dismissed: number; stale: number; waiting: number };
 

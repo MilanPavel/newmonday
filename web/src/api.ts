@@ -396,7 +396,7 @@ export async function followPreparation(id: number, on: (out: PrepOut) => void, 
 
 // ---- today and the night shift -----------------------------------------------------------------------------------------
 
-export type NightStep = { key: "ingest" | "pick" | "scout"; title: string; status: "waiting" | "running" | "done" | "failed" | "skipped"; note: string };
+export type NightStep = { key: "ingest" | "mcp" | "pick" | "scout" | "places"; title: string; status: "waiting" | "running" | "done" | "failed" | "skipped"; note: string };
 export type Night = {
   id: number;
   trigger: "timer" | "manual" | "catch-up";

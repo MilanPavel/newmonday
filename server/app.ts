@@ -21,6 +21,9 @@ import { companyRows, feedDetail, feedRows, overview, placesNotRead, postingReas
 import { seedCompanies, syncHome } from "./feeds/store.ts";
 import { mcpView, setSiteEnabled } from "./mcp.ts";
 import type { Adapter, Http } from "./feeds/types.ts";
+import { GEOCODERS, geocoderSetting, setGeocoder, type Geocoder } from "./geocode.ts";
+import { listOffices, officesState, requestOffices } from "./offices.ts";
+import type { PlacesCaps } from "./placesStep.ts";
 
 export type Stats = {
   read: number;
@@ -77,6 +80,10 @@ export type AppDeps = {
   timer?: Timer;
   /** The feed adapters a night reads; all of them by default. */
   adapters?: Adapter[];
+  /** What the night's places step looks addresses up with (Nominatim, made once for the whole app). Without it nothing is looked up. */
+  geocoder?: Geocoder;
+  /** What the places step may spend in a night; 5 companies and 30 requests by default. */
+  placesCaps?: PlacesCaps;
 };
 
 /** The handler, and the night shift and the hourly read behind it: the caller starts their timers and stops them. */
@@ -212,7 +219,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     }
   };
   const scorer = new Scorer(db, hub, deps.http, now);
-  const night = new NightShift({ db, hub, http: deps.http, now, batchRunning: () => scorer.running(), readRunning: (): boolean => hourly.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) });
+  const night = new NightShift({ db, hub, http: deps.http, now, batchRunning: () => scorer.running(), readRunning: (): boolean => hourly.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}), ...(deps.geocoder ? { geocoder: deps.geocoder } : {}), ...(deps.placesCaps ? { placesCaps: deps.placesCaps } : {}) });
   // The hourly read shares the night's HTTP client, so the one request limiter holds for both. It calls no model.
   const hourly = new HourlyRead({ db, http: deps.http, now, nightRunning: (): boolean => night.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) });
   scorer.guard = () => (night.running() ? "the night shift is running; wait until it ends" : null);
@@ -432,6 +439,33 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (rest === "places") return json(placesNotRead(db, { q: q.get("q") ?? "", limit: limitOf(500, 50) }));
     return json({ error: "not found" }, 404);
   };
+  /** Places: a company's offices, the person's request to read them again, and the geocoder setting. */
+  const placesApi = async (req: Request, path: string, q: URLSearchParams): Promise<Response | null> => {
+    try {
+      if (path === "/api/offices" && req.method === "GET") {
+        const company = q.get("company")?.trim() || undefined;
+        return json({ offices: listOffices(db, company), ...(company ? { state: officesState(db, company) } : {}) });
+      }
+      if (path === "/api/offices/request" && req.method === "POST") {
+        const b = (await body(req)) as { company?: unknown } | null;
+        requestOffices(db, typeof b?.company === "string" ? b.company : "", now());
+        return json({ ok: true, note: "the next night reads this company's offices again" }, 202);
+      }
+      if (path === "/api/geocoder" && req.method === "GET") return json({ geocoder: geocoderSetting(db), options: GEOCODERS });
+      if (path === "/api/geocoder" && (req.method === "POST" || req.method === "PATCH")) {
+        const b = (await body(req)) as { geocoder?: unknown } | null;
+        try {
+          return json({ geocoder: setGeocoder(db, b?.geocoder), options: GEOCODERS });
+        } catch {
+          return json({ error: `the geocoder is one of: ${GEOCODERS.join(", ")}` }, 400);
+        }
+      }
+      return null;
+    } catch (err) {
+      if (err instanceof Refused) return json({ error: err.message }, err.status);
+      throw err;
+    }
+  };
   const api = async (req: Request, url: URL): Promise<Response> => {
     const path = url.pathname;
     const q = url.searchParams;
@@ -449,6 +483,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (tonight) return tonight;
     const sites = await jobSites(req, path);
     if (sites) return sites;
+    const placed = await placesApi(req, path, q);
+    if (placed) return placed;
     if (path === "/api/companies" && req.method === "POST") {
       const body = (await req.json().catch(() => null)) as { name?: unknown } | null;
       const name = typeof body?.name === "string" ? body.name.trim() : "";

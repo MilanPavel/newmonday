@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { openRuns, personUser } from "./select.ts";
 import type { GolemRuns, Verdict, WorkflowName } from "./types.ts";
 
-const NAMES: readonly WorkflowName[] = ["intake", "score_one", "nightly_scout", "prepare_application", "rehearse_turn", "mcp_scout"];
+const NAMES: readonly WorkflowName[] = ["intake", "score_one", "nightly_scout", "prepare_application", "rehearse_turn", "mcp_scout", "find_offices"];
 
 function ask(question: string): string {
   return (prompt(question) ?? "").trim();
