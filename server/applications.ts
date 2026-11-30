@@ -1,3 +1,4 @@
+import { MINE } from "./mcp.ts";
 import type { Database } from "bun:sqlite";
 import { DEFAULT_HOME } from "./feeds/home.ts";
 
@@ -127,7 +128,7 @@ export function create(db: Database, input: NewApplication, now: Date = new Date
     let posting: number;
     if (input.posting !== undefined) {
       posting = Number(input.posting);
-      if (!Number.isInteger(posting) || !db.query("SELECT 1 FROM postings WHERE id = ?").get(posting)) throw new Refused("no such posting", 404);
+      if (!Number.isInteger(posting) || !db.query(`SELECT 1 FROM postings WHERE id = ? AND ${MINE}`).get(posting)) throw new Refused("no such posting", 404);
     } else {
       const title = text(input.title, 200);
       const company = text(input.company, 120);

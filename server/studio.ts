@@ -1,3 +1,4 @@
+import { MINE } from "./mcp.ts";
 import type { Database } from "bun:sqlite";
 import { create, Refused } from "./applications.ts";
 import type { Http } from "./feeds/types.ts";
@@ -55,7 +56,7 @@ export type AdCheck = { state: "open" | "closed" | "unknown"; notice: string | n
  * "closed"; anything else, or no answer, says "unknown" without a notice.
  */
 export async function checkAd(db: Database, http: Http | undefined, posting: number): Promise<AdCheck> {
-  const p = db.query("SELECT url, feed, closed_at AS closedAt FROM postings WHERE id = ?").get(posting) as { url: string; feed: string; closedAt: string | null } | null;
+  const p = db.query(`SELECT url, feed, closed_at AS closedAt FROM postings WHERE id = ? AND ${MINE}`).get(posting) as { url: string; feed: string; closedAt: string | null } | null;
   if (!p || p.feed === "manual") return { state: "unknown", notice: null };
   if (p.closedAt) return { state: "closed", notice: "The feed no longer lists this ad. It may be closed. You can still prepare an application." };
   if (!http?.check || !/^https?:\/\/\S+$/.test(p.url)) return { state: "unknown", notice: null };
@@ -211,7 +212,7 @@ export type Studio = {
 
 /** What the studio screen of one posting needs, without asking golem. */
 export function studioOf(db: Database, posting: number): Studio {
-  const p = db.query("SELECT id, title, company, place_label AS place, url, text, closed_at IS NOT NULL AND feed <> 'manual' AS closed FROM postings WHERE id = ?").get(posting) as { id: number; title: string; company: string; place: string; url: string; text: string; closed: number } | null;
+  const p = db.query(`SELECT id, title, company, place_label AS place, url, text, closed_at IS NOT NULL AND feed <> 'manual' AS closed FROM postings WHERE id = ? AND ${MINE}`).get(posting) as { id: number; title: string; company: string; place: string; url: string; text: string; closed: number } | null;
   if (!p) throw new Refused("no such posting", 404);
   const who = db.query("SELECT cv, confirmed_at AS confirmedAt FROM people WHERE id = ?").get(PERSON) as { cv: string; confirmedAt: string | null } | null;
   const last = db.query(`${SELECT} WHERE q.posting = ? ORDER BY q.id DESC LIMIT 1`).get(posting) as Row | null;
@@ -244,7 +245,7 @@ const starting = new Set<number>();
 export async function startPreparation(db: Database, hub: GolemHub, posting: number, body: unknown, now: Date, http?: Http): Promise<PrepView & { adCheck: AdCheck }> {
   const b = isObj(body) ? body : {};
   const questions = questionsOf(b["questions"]);
-  const p = db.query("SELECT id, title, company, place_label AS place, text FROM postings WHERE id = ?").get(posting) as { id: number; title: string; company: string; place: string; text: string } | null;
+  const p = db.query(`SELECT id, title, company, place_label AS place, text FROM postings WHERE id = ? AND ${MINE}`).get(posting) as { id: number; title: string; company: string; place: string; text: string } | null;
   if (!p) throw new Refused("no such posting", 404);
   ensurePerson(db);
   const who = db.query("SELECT cv, profile, confirmed_at AS confirmedAt FROM people WHERE id = ?").get(PERSON) as { cv: string; profile: string; confirmedAt: string | null };

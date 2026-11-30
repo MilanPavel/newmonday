@@ -1,3 +1,4 @@
+import { MINE } from "./mcp.ts";
 import type { Database } from "bun:sqlite";
 import { Refused } from "./applications.ts";
 import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
@@ -145,7 +146,7 @@ export async function golemState(hub: GolemHub): Promise<{ golem: { available: b
 
 /** The first message of every turn: who is being interviewed for what, with what golem already knows. Contact details are out. */
 export function buildBriefing(db: Database, posting: number): string {
-  const p = db.query("SELECT title, company, place_label AS place, text FROM postings WHERE id = ?").get(posting) as { title: string; company: string; place: string; text: string } | null;
+  const p = db.query(`SELECT title, company, place_label AS place, text FROM postings WHERE id = ? AND ${MINE}`).get(posting) as { title: string; company: string; place: string; text: string } | null;
   if (!p) throw new Refused("no such posting", 404);
   ensurePerson(db);
   const who = db.query("SELECT profile FROM people WHERE id = ?").get(PERSON) as { profile: string };

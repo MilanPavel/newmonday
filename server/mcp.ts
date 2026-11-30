@@ -24,6 +24,9 @@ export const READS = 5;
 /** A find that its site has not returned for this many days is deleted. */
 export const FIND_DAYS = 30;
 
+/** SQL for "a posting this person may see": a feed's (shared) or their own find. A posting of another owner is answered like a missing one. */
+export const MINE = `(owner IS NULL OR owner = ${PERSON})`;
+
 export const siteOfId = (id: string): McpSite | undefined => MCP_SITES.find((s) => s.id === id);
 
 /** What the person sees for a posting's source: a feed's name or a site's. */
@@ -85,6 +88,7 @@ export type Stored = { added: number; seen: number; duplicates: number; dropped:
 type Held = { id: number; owner: number | null };
 
 /** The link without its query and a closing slash: a site may add tracking to the same address. */
+const BARE_URL = "rtrim(substr(url, 1, instr(url || '?', '?') - 1), '/')";
 const bare = (url: string): string => url.split(/[?#]/)[0]!.replace(/\/$/, "");
 
 /**
@@ -98,6 +102,7 @@ export function storeFinds(db: Database, owner: number, person: Person, finds: F
   const at = now.toISOString();
   const res: Stored = { added: 0, seen: 0, duplicates: 0, dropped: 0 };
   const classes = SCOPE_CLASSES[person.scope] as readonly string[];
+  const inScope = classes.map((c) => `'${c}'`).join(",");
   const insert = db.query(
     `INSERT INTO postings (feed, feed_id, source, company, title, url, posted_at, place_raw, places, remote, scope_hint, cc_hint, unread, place_label,
        scope_class, prescore, dedup_key, raw, first_seen, last_seen, last_run, text, text_from, owner)
@@ -123,9 +128,12 @@ export function storeFinds(db: Database, owner: number, person: Person, finds: F
         res.dropped++;
         continue;
       }
+      // The same link is always the same ad. The same company and title is one only when the other row is in the person's scope too:
+      // a company lists one title in several cities, and a row the person never sees must not swallow a find.
       const twin = db
         .query(
-          `SELECT id FROM postings WHERE closed_at IS NULL AND (owner IS NULL OR owner = ?) AND feed <> ? AND (url IN (?, ?) OR dedup_key LIKE ?)
+          `SELECT id FROM postings WHERE closed_at IS NULL AND (owner IS NULL OR owner = ?) AND feed <> ?
+             AND (url = ? OR ${BARE_URL} = ? OR (dedup_key LIKE ? AND scope_class IN (${inScope})))
            ORDER BY owner IS NULL DESC, id LIMIT 1`,
         )
         .get(owner, f.source, f.link, bare(f.link), f.company ? dedupPrefix(f.company, f.title) : null) as { id: number } | null;
@@ -180,14 +188,15 @@ export function purgeFinds(db: Database, now: Date): Purged {
  * for its owner, a score or a "not for me" moves to it, and the find goes. A find the person acted on (see `HELD`) is left as it is.
  * Returns how many finds were merged.
  */
-export function absorbFinds(db: Database, now: Date): number {
+export function absorbFinds(db: Database, now: Date, person: Person): number {
   const at = now.toISOString();
+  const inScope = SCOPE_CLASSES[person.scope].map((c) => `'${c}'`).join(",");
   const finds = db.query("SELECT p.id, p.owner, p.feed, p.url, p.company, p.title FROM postings p WHERE p.owner IS NOT NULL AND p.closed_at IS NULL").all() as { id: number; owner: number; feed: string; url: string; company: string; title: string }[];
   let merged = 0;
   db.transaction(() => {
     for (const f of finds) {
       const twin = db
-        .query(`SELECT id FROM postings WHERE owner IS NULL AND closed_at IS NULL AND (url IN (?, ?) OR dedup_key LIKE ?) ORDER BY id LIMIT 1`)
+        .query(`SELECT id FROM postings WHERE owner IS NULL AND closed_at IS NULL AND (url = ? OR ${BARE_URL} = ? OR (dedup_key LIKE ? AND scope_class IN (${inScope}))) ORDER BY id LIMIT 1`)
         .get(f.url, bare(f.url), f.company ? dedupPrefix(f.company, f.title) : null) as { id: number } | null;
       if (!twin) continue;
       if (db.query(`SELECT 1 FROM postings p WHERE p.id = ? AND ${HELD}`).get(f.id)) continue;

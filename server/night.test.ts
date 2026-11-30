@@ -814,7 +814,7 @@ describe("what happens to a find after scoring", () => {
     const id = rows(db)[0].id as number;
     scored(db, id, 75);
     upsertPosting(db, { feed: "remotive", feedId: "late", company: "Late Co", title: "Data Engineer", url: "https://jobs.example.test/late", postedAt: null, place: { text: "Prague, Czechia", remote: false } }, "", 1, now.toISOString(), home(db));
-    expect(absorbFinds(db, now)).toBe(1);
+    expect(absorbFinds(db, now, home(db))).toBe(1);
     expect(rows(db)).toHaveLength(0);
     const feedRow = rows(db, "feed = 'remotive'")[0].id;
     expect(db.query("SELECT posting, score FROM matches").all()).toEqual([{ posting: feedRow, score: 75 }]);
@@ -1058,5 +1058,73 @@ describe("the job sites over the API", () => {
     expect((await call("GET", `/api/matches/${one.posting}`)).body.match).toMatchObject({ source: "mcp:startupjobs", sourceName: "StartupJobs.cz" });
     expect(db.query("SELECT COUNT(*) AS n FROM nights WHERE mcp <> '[]'").get()).toEqual({ n: 1 });
     expect((await call("GET", "/api/today")).body.night.mcp).toHaveLength(2);
+  });
+});
+
+describe("duplicates only among what the person can see", () => {
+  const feedRow = (db: Database, o: { id: string; place: string; url: string }) =>
+    upsertPosting(db, { feed: "remotive", feedId: o.id, company: "Late Co", title: "Data Engineer", url: o.url, postedAt: null, place: { text: o.place, remote: false } }, "", 1, new Date().toISOString(), home(db));
+
+  test("the same title in a city outside the scope is not the find's twin: the find is kept as its own row", () => {
+    const { db } = setup();
+    feedRow(db, { id: "b", place: "Berlin, Germany", url: "https://jobs.example.test/berlin" });
+    expect(storeFinds(db, 1, home(db), [find()], new Date())).toMatchObject({ added: 1, duplicates: 0 });
+    expect(rows(db)).toHaveLength(1);
+  });
+
+  test("the same title in the person's scope merges, and the same link merges whatever the place", () => {
+    const { db } = setup();
+    feedRow(db, { id: "p", place: "Prague, Czechia", url: "https://jobs.example.test/prague" });
+    expect(storeFinds(db, 1, home(db), [find()], new Date())).toMatchObject({ added: 0, duplicates: 1 });
+    feedRow(db, { id: "b", place: "Berlin, Germany", url: "https://jobs.example.test/berlin?ref=1" });
+    const res = storeFinds(db, 1, home(db), [find({ id: "startupjobs:902", company: "", link: "https://jobs.example.test/berlin" })], new Date());
+    expect(res).toMatchObject({ added: 0, duplicates: 1 });
+  });
+
+  test("a feed row in another city does not absorb a find later either", () => {
+    const { db } = setup();
+    const now = new Date();
+    storeFinds(db, 1, home(db), [find()], now);
+    feedRow(db, { id: "b", place: "Berlin, Germany", url: "https://jobs.example.test/berlin" });
+    expect(absorbFinds(db, now, home(db))).toBe(0);
+    expect(rows(db)).toHaveLength(1);
+  });
+});
+
+describe("a posting of another owner is a missing one", () => {
+  test("matches, studio, rehearsal and the board answer 404 for another person's find, and work for one's own", async () => {
+    const { db, runs } = setup();
+    db.run("INSERT INTO people (id, name) VALUES (2, '')");
+    storeFinds(db, 2, home(db), [find({ id: "startupjobs:777", link: "https://s.test/777" })], new Date());
+    storeFinds(db, 1, home(db), [find({ id: "startupjobs:778", company: "Mine Co", link: "https://s.test/778" })], new Date());
+    const theirs = rows(db).find((r) => r.owner === 2).id as number;
+    const mine = rows(db).find((r) => r.owner === 1).id as number;
+    saveMatch(db, theirs, { score: 80, verdict: "strong", reasons: [], gaps: [] }, 1, true, "r", new Date());
+    const app = createApp(db, "/nonexistent", { now: () => at(1, 9), golem: hubOf(runs), http: NO_HTTP, adapters: [board(1)], timer: new FakeTimer() });
+    const call = async (method: string, path: string, body?: unknown) => (await app(new Request(`http://x${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }))).status;
+    expect(await call("GET", `/api/matches/${theirs}`)).toBe(404);
+    expect(await call("GET", `/api/studio/${theirs}`)).toBe(404);
+    expect(await call("POST", `/api/studio/${theirs}/prepare`, {})).toBe(404);
+    expect(await call("POST", "/api/rehearsals", { posting: theirs })).toBe(404);
+    expect(await call("POST", "/api/applications", { posting: theirs, stage: "saved" })).toBe(404);
+    expect(await call("GET", `/api/studio/${mine}`)).toBe(200);
+    expect(await call("POST", "/api/applications", { posting: mine, stage: "saved" })).toBe(201);
+  });
+});
+
+describe("remote searches", () => {
+  test("remote is searched when the scope lets remote work through, and the cap goes twice as far without it", async () => {
+    const on = setup();
+    await on.shift.runNow();
+    await on.shift.idle();
+    expect(on.runs.searched.map((s) => [s.input.remote, s.input.searches])).toEqual([[true, 2], [true, 2]]);
+    const off = setup();
+    saveProfile(off.db, { profile: { ...PROFILE, avoid: ["remote only roles"] } }, off.clock.now());
+    await off.shift.runNow();
+    await off.shift.idle();
+    expect(off.runs.searched.map((s) => [s.input.remote, s.input.searches])).toEqual([[false, 1], [false, 1]]);
+    // With one search a night a cap of 2 allows two nights, not one.
+    saveProfile(off.db, { mcpSearches: 2 }, off.clock.now());
+    expect(mcpView(off.db, off.clock.now()).sites[0]!.remainingToday).toBe(1);
   });
 });

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { Refused } from "./applications.ts";
-import { resolveHome } from "./feeds/home.ts";
+import { resolveHome, SCOPE_CLASSES } from "./feeds/home.ts";
 import type { GolemHub } from "./golem/hub.ts";
 import { personUser } from "./golem/select.ts";
 import { ENDED, type GolemRuns } from "./golem/types.ts";
@@ -114,7 +114,7 @@ export class McpScout {
   private async sites(l: Live): Promise<void> {
     const db = this.db;
     purgeFinds(db, this.now());
-    absorbFinds(db, this.now());
+    absorbFinds(db, this.now(), resolveHome(db));
     const row = db.query("SELECT profile, confirmed_at AS confirmedAt FROM people WHERE id = ?").get(PERSON) as { profile: string; confirmedAt: string | null } | null;
     const skipAll = (why: string): void => {
       for (const s of MCP_SITES) this.change(l, s, { status: "skipped", reason: why });
@@ -126,7 +126,9 @@ export class McpScout {
     } catch {
       // an unreadable profile has no roles
     }
-    const roles = (profilePayload(readProfile(parsed, false) ?? readProfile({}, false)!)["roles"] as string[]).filter((r) => r.trim() !== "").slice(0, 5);
+    const profile = readProfile(parsed, false) ?? readProfile({}, false)!;
+    const avoid = profile.avoid;
+    const roles = (profilePayload(profile)["roles"] as string[]).filter((r) => r.trim() !== "").slice(0, 5);
     if (!roles.length) return skipAll("the profile names no role to search for");
     const live = MCP_SITES.filter((s) => siteEnabled(db, s.id));
     for (const s of MCP_SITES) if (!live.includes(s)) this.change(l, s, { status: "skipped", reason: "switched off on Sources" });
@@ -140,8 +142,9 @@ export class McpScout {
     }
     const person = resolveHome(db);
     const place = person.isDefault ? "" : (person.place.split(",")[0] ?? "").trim();
-    // Remote ads are searched too: the app's scopes all let through the remote work the person can take.
-    const remote = true;
+    // Remote ads are searched when the person's scope lets remote work through (every scope has the "rok" class) and
+    // the profile does not list remote work under what to avoid. Without it each role gets the place search only.
+    const remote = SCOPE_CLASSES[person.scope].includes("rok") && !avoid.some((a) => /remote/i.test(a));
     const cap = capOf(db);
     for (const site of live) {
       const left = cap - searchesToday(db, site.id, this.now());
