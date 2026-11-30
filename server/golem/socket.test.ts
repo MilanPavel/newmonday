@@ -95,7 +95,7 @@ async function connect(): Promise<GolemRuns> {
   daemon = new FakeDaemon();
   await daemon.listen();
   daemon.answers["workflow.list"] = () => ({
-    workflows: [entry("intake"), entry("prepare_application"), entry("rehearse_turn"), entry("score_one", { state: "broken", error: "SyntaxError" })],
+    workflows: [entry("intake"), entry("prepare_application"), entry("rehearse_turn"), entry("drill_feedback"), entry("score_one", { state: "broken", error: "SyntaxError" })],
   });
   const { runs, close } = connectRuns({ socketPath: daemon.path, folder: FOLDER });
   closeRuns = close;
@@ -233,7 +233,7 @@ async function socketHarness(): Promise<Harness> {
   const answered: { interrupt: string; verdict: string; text?: string }[] = [];
   let cancelled = 0;
   daemon.answers["workflow.start"] = (p) => {
-    started.push({ name: "prepare_application", input: p["inputs"] });
+    started.push({ name: String(p["id"]).replace(/^.*\/workflows\/|\.py::.*$/g, ""), input: p["inputs"] });
     return { workflow_run_id: "wr_1" };
   };
   daemon.answers["workflow.status"] = () => ({
@@ -323,7 +323,7 @@ test("aborting the signal cancels the run and ends the stream quietly", async ()
   expect(called("workflow.cancel")[0]?.params).toMatchObject({ workflow_run_id: "wr_1" });
 });
 
-test("check says to trust the folder when golem does not list rehearse_turn, and passes when it does", async () => {
+test("check says to trust the folder when golem does not list rehearse_turn or drill_feedback, and passes when it does", async () => {
   const runs = await connect();
   await expect(runs.check!()).resolves.toBeUndefined();
   daemon.answers["workflow.list"] = () => ({ workflows: [entry("intake")] });
@@ -332,5 +332,13 @@ test("check says to trust the folder when golem does not list rehearse_turn, and
     await expect(fresh.runs.check!()).rejects.toThrow(/trust the folder/);
   } finally {
     fresh.close();
+  }
+  // the turn's reply is listed, the feedback is not: the drill cannot run either
+  daemon.answers["workflow.list"] = () => ({ workflows: [entry("rehearse_turn")] });
+  const half = connectRuns({ socketPath: daemon.path, folder: FOLDER });
+  try {
+    await expect(half.runs.check!()).rejects.toThrow(/drill_feedback/);
+  } finally {
+    half.close();
   }
 });

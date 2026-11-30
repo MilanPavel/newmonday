@@ -1,8 +1,9 @@
 # golem/workflows/rehearse_turn.py
-"""One turn of an interview rehearsal: the briefing and the conversation in, the interviewer's next message out.
+"""One turn of the interview drill's chat: the briefing and the conversation in, the interviewer's next message out.
 
-The app keeps the conversation and sends all of it every turn, because the socket has no stateless
-chat. The ``interviewer`` agent has no tools; its own instructions say how it asks and how it sums up.
+Over the socket, which has no stateless chat call, the app asks the interviewer through this workflow; over HTTP it
+uses chat completions and never starts it. The ``interviewer`` agent has no tools; its own instructions say how it
+answers an answer of the drill. The feedback on the answer is a different workflow, ``drill_feedback``.
 """
 
 from typing import Any, Literal

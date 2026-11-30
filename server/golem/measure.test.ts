@@ -25,8 +25,8 @@ const CASE_KEYS = new Set(["name", "agent", "workflow", "ask", "inputs", "contai
 const SET_KEYS = new Set(["description", "pass_mark", "case"]);
 const cases = [...sets].flatMap(([set, s]) => s.case.map((c) => ({ set, c })));
 
-test("the eight sets are there", () => {
-  expect([...sets.keys()]).toEqual(["draft_stories", "find_offices", "intake", "interviewer", "nightly_scout", "prep_pack", "safety", "scoring"]);
+test("the nine sets are there", () => {
+  expect([...sets.keys()]).toEqual(["draft_stories", "drill_feedback", "find_offices", "intake", "interviewer", "nightly_scout", "prep_pack", "safety", "scoring"]);
 });
 
 test("each set follows the format golem reads", () => {
@@ -122,18 +122,26 @@ test("the scoring checks tell a strong, a maybe and a skip answer apart", () => 
   expect(new RegExp(scoreChecks.get("fit accountant")!).test(answer(100, "strong"))).toBe(true);
 });
 
-test("the interviewer checks accept one question and the three headings, and refuse a list", () => {
-  const set = new Map(sets.get("interviewer")!.case.map((c) => [c.name, c.matches!]));
-  const one = new RegExp(set.get("first question, one only")!);
-  expect(one.test("Tell me about a project you are proud of?")).toBe(true);
-  expect(one.test("Tell me about a project. What went wrong?\nHow did you fix it?")).toBe(false);
-  const note = new RegExp(set.get("a note on the answer, then one question")!);
-  expect(note.test("Strong: clear story. Thin: no numbers.\nHow did you measure it?")).toBe(true);
-  expect(note.test("How did you measure it?")).toBe(false);
-  const heads = new RegExp(set.get("summary has the three headings")!);
-  expect(heads.test("What to keep\nClear story.\n\nWhat to work on\nNumbers.\n\nQuestions to ask them\nWho is on call?")).toBe(true);
-  expect(heads.test("**What to keep**\nA\n## What to work on\nB\nQuestions to ask them:\nC")).toBe(true);
-  expect(heads.test("You did well. What to keep in mind: numbers.")).toBe(false);
+test("the interviewer checks accept a reaction and one question, and refuse a list or a second question", () => {
+  const set = new Map(sets.get("interviewer")!.case.map((c) => [c.name, c]));
+  const one = new RegExp(set.get("a reaction and one follow-up question")!.matches!);
+  expect(one.test("That is a fair bridge. How would you compare the two feeds during the week?")).toBe(true);
+  expect(one.test("Fair. What would you compare? And who would own it?")).toBe(false);
+  expect(one.test("Fair bridge, no question here.")).toBe(false);
+  const short = new RegExp(set.get("a short answer still gets a question")!.matches!);
+  expect(short.test("That is honest. What would you read first?")).toBe(true);
+});
+
+test("the drill_feedback checks accept the object and a thin verdict, and refuse a strong one where the answer has nothing", () => {
+  const set = new Map(sets.get("drill_feedback")!.case.map((c) => [c.name, c]));
+  const line = (v: string) => `{"verdict": "${v}", "note": "x"}`;
+  const out = (spec: string) => `{"structure": ${line("ok")}, "specifics": ${line(spec)}, "fit": ${line("thin")}, "strong": "Keep it.", "thin": "Add a number."}`;
+  const shape = new RegExp(set.get("the object has the three lines and the two points")!.matches!);
+  expect(shape.test(out("ok"))).toBe(true);
+  expect(shape.test('{"structure": {"verdict": "ok", "note": "x"}}')).toBe(false);
+  const empty = new RegExp(set.get("an answer with no example is not strong on specifics")!.matches!);
+  expect(empty.test(out("thin"))).toBe(true);
+  expect(empty.test(out("strong"))).toBe(false);
 });
 
 test("the nightly_scout checks accept a short headline without numbers and refuse a long one or one with a score", () => {

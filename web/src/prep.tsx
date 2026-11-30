@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { editApplication, fetchBoard, type InterviewEdit } from "./api.ts";
+import { DrillPanel } from "./drill.tsx";
 import "./prep.css";
 import { InterviewForm } from "./prep-interview.tsx";
 import { buildPack, fetchPrepList, fetchStories, type PackSummary, type PrepList, type Settings } from "./prep-api.ts";
@@ -172,6 +173,8 @@ export function InterviewPrep({ route, onChange }: { route: PrepRoute; onChange:
   const [settings, setSettings] = useState<Settings | null>(null);
   const [bank, setBank] = useState<{ id: number; title: string }[] | null>(null);
   const [tick, setTick] = useState(0);
+  // Bumped when a rehearsal changes the pack (an answer counts as a practice), so the pack on screen reads itself again.
+  const [stamp, setStamp] = useState(0);
   const main = useRef<HTMLDivElement>(null);
   const reload = useCallback(() => setTick((n) => n + 1), []);
   useEffect(() => {
@@ -227,6 +230,33 @@ export function InterviewPrep({ route, onChange }: { route: PrepRoute; onChange:
     };
   }, [card, inList, tick]);
 
+  // The old rehearsal's addresses: `#prep/12` (by posting) goes to the drill of that card, `#prep/rehearse` to the usual questions' drill.
+  const legacy = route.kind === "legacy" ? route.posting : undefined;
+  useEffect(() => {
+    if (route.kind !== "legacy") return;
+    if (legacy === null) {
+      window.location.replace("#prep/usual/drill/new");
+      return;
+    }
+    if (!list) return;
+    const known = [...list.upcoming, ...list.undated].find((c) => c.posting === legacy);
+    if (known) {
+      window.location.replace(`#prep/a/${known.application}/drill/new`);
+      return;
+    }
+    let alive = true;
+    fetchBoard().then(
+      (b) => {
+        const a = b.applications.find((x) => x.posting === legacy);
+        if (alive) window.location.replace(a ? `#prep/a/${a.id}/drill/new` : "#prep");
+      },
+      () => alive && window.location.replace("#prep"),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [route.kind, legacy, list]);
+
   const explicit = route.kind === "card" || route.kind === "usual" || route.kind === "stories";
   const first = list?.upcoming[0]?.application ?? null;
   const shown: PrepRoute | { kind: "none" } = explicit ? route : first !== null ? { kind: "card", application: first } : { kind: "none" };
@@ -246,8 +276,14 @@ export function InterviewPrep({ route, onChange }: { route: PrepRoute; onChange:
     reload();
     onChange();
   }, [reload, onChange]);
+  const rehearsed = useCallback(() => {
+    setStamp((n) => n + 1);
+    reload();
+    onChange();
+  }, [reload, onChange]);
 
   let body: ReactNode;
+  let packId: number | null = null;
   if (error && !list) {
     body = (
       <div className="pr-state failed" role="alert">
@@ -267,8 +303,9 @@ export function InterviewPrep({ route, onChange }: { route: PrepRoute; onChange:
   } else if (shown.kind === "stories") {
     body = <StoryBank onChanged={changed} />;
   } else if (shown.kind === "usual") {
+    packId = list.usual?.id ?? null;
     body = list.usual ? (
-      <PackScreen key="usual" id={list.usual.id} settings={settings} onSettings={setSettings} golem={list.golem} bank={bank} onChanged={changed} />
+      <PackScreen key="usual" id={list.usual.id} stamp={stamp} settings={settings} onSettings={setSettings} golem={list.golem} bank={bank} onChanged={changed} />
     ) : (
       <NoPack
         what="The usual questions"
@@ -282,7 +319,8 @@ export function InterviewPrep({ route, onChange }: { route: PrepRoute; onChange:
   } else if (shown.kind === "card") {
     const up = list.upcoming.find((u) => u.application === shown.application);
     const un = list.undated.find((u) => u.application === shown.application);
-    if (up?.pack) body = <PackScreen key={`p${up.pack.id}`} id={up.pack.id} settings={settings} onSettings={setSettings} golem={list.golem} bank={bank} onChanged={changed} />;
+    packId = up?.pack?.id ?? (old && old.application === shown.application ? old.pack : null);
+    if (up?.pack) body = <PackScreen key={`p${up.pack.id}`} id={up.pack.id} stamp={stamp} settings={settings} onSettings={setSettings} golem={list.golem} bank={bank} onChanged={changed} />;
     else if (up)
       body = (
         <NoPack
@@ -314,7 +352,7 @@ export function InterviewPrep({ route, onChange }: { route: PrepRoute; onChange:
           </div>
         </div>
       );
-    else if (old && old.application === shown.application && old.pack !== null) body = <PackScreen key={`p${old.pack}`} id={old.pack} settings={settings} onSettings={setSettings} golem={list.golem} bank={bank} onChanged={changed} />;
+    else if (old && old.application === shown.application && old.pack !== null) body = <PackScreen key={`p${old.pack}`} id={old.pack} stamp={stamp} settings={settings} onSettings={setSettings} golem={list.golem} bank={bank} onChanged={changed} />;
     else if (old && old.application === shown.application)
       body = (
         <NoPack
@@ -353,6 +391,7 @@ export function InterviewPrep({ route, onChange }: { route: PrepRoute; onChange:
         ) : null}
         {body}
       </div>
+      {list && (shown.kind === "card" || shown.kind === "usual") && shown.drill ? <DrillPanel key={packId ?? "none"} target={shown.kind === "card" ? { kind: "card", application: shown.application } : { kind: "usual" }} packId={packId} ask={shown.drill} golem={list.golem} onChanged={rehearsed} /> : null}
     </div>
   );
 }

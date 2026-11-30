@@ -380,7 +380,7 @@ const isState = (v: unknown): v is QState => QSTATES.includes(v as QState);
 
 /**
  * How far a question is practised: `practised` sets the count, `state` the short state (new, thin, ok, strong).
- * Scoring an answer is the drill's job (22.23.10); this only keeps what it tells. `again` adds one practice, now.
+ * Rating an answer is the drill's job (`server/drill.ts`, which calls this with `again` and the state its rule gives); this only keeps what it tells. `again` adds one practice, now.
  */
 export function updateQuestion(db: Database, id: number, body: unknown, now: Date, again = false): PackView {
   const q = question(db, id);

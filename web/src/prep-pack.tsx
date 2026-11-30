@@ -3,11 +3,12 @@ import { After } from "./prep-after.tsx";
 import { cancelPack, fetchPack, fetchPrint, followPack, refreshPack, type Asked, type GolemState, type Pack, type PrintView, type Settings } from "./prep-api.ts";
 import { PrintPage } from "./prep-print.tsx";
 import { AskThem, Found, Gaps, How, Money, Notes, Questions, SourcesProvider, Stories, type SectionProps } from "./prep-sections.tsx";
+import { drillHash } from "./routes.ts";
 import { GLYPH, inDays, longDay, roundLine, timeRange } from "./prep-words.ts";
 import { message } from "./words.ts";
 
 /** The pack of one id: loaded, followed while it builds, and told to build again. */
-function usePack(id: number, golemNow: GolemState | null, onChanged: () => void) {
+function usePack(id: number, golemNow: GolemState | null, onChanged: () => void, stamp: number) {
   const [pack, setPack] = useState<Pack | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [golem, setGolem] = useState<GolemState | null>(golemNow);
@@ -21,7 +22,8 @@ function usePack(id: number, golemNow: GolemState | null, onChanged: () => void)
       (err: unknown) => setError(message(err)),
     );
   }, [id]);
-  useEffect(reload, [reload]);
+  // A newer stamp says the pack changed elsewhere (a rehearsal answered a question): read it again.
+  useEffect(reload, [reload, stamp]);
   const building = pack?.status === "building";
   useEffect(() => {
     if (!building) return;
@@ -182,7 +184,7 @@ function Head({ pack, onPrint, printing }: { pack: Pack; onPrint: () => void; pr
         <div className="pr-subline">{sub}</div>
       </div>
       <div className="pr-pact">
-        <a className="pr-btn p" href={usual || pack.posting === null ? "#prep/rehearse" : `#prep/${pack.posting}`}>
+        <a className="pr-btn p" href={drillHash(usual || pack.application === null ? { kind: "usual" } : { kind: "card", application: pack.application }, "/new")}>
           Rehearse 20 min
         </a>
         <button type="button" className="pr-btn g" onClick={onPrint} aria-busy={printing}>
@@ -194,8 +196,8 @@ function Head({ pack, onPrint, printing }: { pack: Pack; onPrint: () => void; pr
 }
 
 /** A pack on screen, whatever its state: the header, the Ready bar, the sections. */
-export function PackScreen({ id, settings, onSettings, golem, bank, onChanged }: { id: number; settings: Settings | null; onSettings: (s: Settings) => void; golem: GolemState | null; bank: { id: number; title: string }[] | null; onChanged: () => void }) {
-  const { pack, error, setError, golem: golemSaid, reload, take, ask } = usePack(id, golem, onChanged);
+export function PackScreen({ id, stamp = 0, settings, onSettings, golem, bank, onChanged }: { id: number; stamp?: number; settings: Settings | null; onSettings: (s: Settings) => void; golem: GolemState | null; bank: { id: number; title: string }[] | null; onChanged: () => void }) {
+  const { pack, error, setError, golem: golemSaid, reload, take, ask } = usePack(id, golem, onChanged, stamp);
   const [srcOpen, setSrcOpen] = useState(false);
   const [mark, setMark] = useState<number | null>(null);
   const [said, setSaid] = useState<Asked | null>(null);

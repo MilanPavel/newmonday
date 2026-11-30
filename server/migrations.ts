@@ -520,6 +520,45 @@ UPDATE people SET cv_stored_at = confirmed_at WHERE cv <> '';
 `,
   },
   {
+    id: 16,
+    sql: `
+-- The drill (22.23.10): a rehearsal session over a pack's questions, and the answers given in it. The old rehearsals tables stay as they are (the person's earlier rehearsals are still theirs, in the export).
+-- plan is the questions of the session in order, as JSON [{id, text}]: a refresh of the pack gives its questions new ids, the text stays.
+CREATE TABLE drills (
+  id INTEGER PRIMARY KEY,
+  person INTEGER NOT NULL REFERENCES people(id),
+  pack INTEGER NOT NULL REFERENCES prep_packs(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'open',
+  minutes INTEGER NOT NULL DEFAULT 20,
+  plan TEXT NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  started_at TEXT NOT NULL,
+  ended_at TEXT
+);
+CREATE INDEX drills_pack ON drills(pack, id);
+-- One row per question of the session that was answered, marked practised by the person, or skipped. feedback is the checked JSON of the
+-- four lines and the two points (NULL when golem gave none: feedback_note says why). counted is 1 once the question's practised count took it.
+CREATE TABLE drill_answers (
+  id INTEGER PRIMARY KEY,
+  drill INTEGER NOT NULL REFERENCES drills(id) ON DELETE CASCADE,
+  slot INTEGER NOT NULL,
+  question INTEGER,
+  text TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  answer TEXT NOT NULL DEFAULT '',
+  reply TEXT NOT NULL DEFAULT '',
+  reply_error TEXT,
+  feedback TEXT,
+  feedback_note TEXT,
+  words INTEGER NOT NULL DEFAULT 0,
+  state TEXT,
+  counted INTEGER NOT NULL DEFAULT 0,
+  at TEXT NOT NULL,
+  UNIQUE (drill, slot)
+);
+`,
+  },
+  {
     id: 17,
     sql: `
 -- B.99. The one-line headline golem wrote with the brief (at most 60 characters); empty when it gave none or an unfit one, then the page makes it.

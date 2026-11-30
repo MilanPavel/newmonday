@@ -1,12 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { Refused } from "./applications.ts";
 import { companyBank, debrief, Debriefs, debriefsOf } from "./debrief.ts";
+import { advance, beginDrillTurn, drillView, endDrill, latestDrill, markPractised, startDrill, stopDrillTurn } from "./drill.ts";
 import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import { addQuestion, ensurePack, ensureUsual, packView, patchPack, PrepBuilder, prepList, printable, removeQuestion, saveSettings, settingsOf, updateQuestion } from "./prep.ts";
-import { golemState } from "./rehearsal.ts";
+import { golemState } from "./golem/state.ts";
 import { createStory, deleteStory, listStories, StoryDrafter, story, updateStory } from "./stories.ts";
 
-export type PrepDeps = { db: Database; hub: GolemHub; now: () => Date; prep: PrepBuilder; debriefs: Debriefs; drafter: StoryDrafter; stream: (events: AsyncGenerator<unknown>) => Response };
+export type PrepDeps = { db: Database; hub: GolemHub; now: () => Date; prep: PrepBuilder; debriefs: Debriefs; drafter: StoryDrafter; stream: (events: AsyncGenerator<unknown>, onCancel?: () => void) => Response };
 
 const json = (body: unknown, status = 200): Response => Response.json(body, { status });
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -44,6 +45,7 @@ export function prepRoutes(d: PrepDeps): (req: Request, path: string, q: URLSear
         if (rest.length === 2 && method === "DELETE") return json({ pack: removeQuestion(db, id, now()) });
         if (rest[2] === "practise" && rest.length === 3 && method === "POST") return json({ pack: updateQuestion(db, id, await read(req), now(), true) });
       }
+      if (rest[0] === "drills" && /^\d+$/.test(rest[1] ?? "")) return await drills(req, Number(rest[1]), rest[2] ?? "", method);
       if (rest[0] === "debriefs") return await debriefApi(req, rest.slice(1), method, q);
       if (rest[0] === "bank" && method === "GET") {
         const app = q.get("application");
@@ -93,8 +95,28 @@ export function prepRoutes(d: PrepDeps): (req: Request, path: string, q: URLSear
         })(),
       );
     if (sub === "print" && method === "GET") return json({ print: printable(db, id, now()) });
+    if (sub === "drill" && method === "GET") return json({ drill: latestDrill(db, id, now()), ...(await golemState(hub)) });
+    if (sub === "drill" && method === "POST") return json({ drill: startDrill(db, id, await read(req), now()), ...(await golemState(hub)) }, 201);
     if (sub === "questions" && method === "POST") return json({ pack: addQuestion(db, id, await read(req), now()) }, 201);
     return json({ error: "method not allowed" }, 405);
+  }
+
+  /** One drill: its state, a turn (a stream of the interviewer's reply, then the answer with its feedback), the next question, and the end. */
+  async function drills(req: Request, id: number, sub: string, method: string): Promise<Response> {
+    if (sub === "" && method === "GET") return json({ drill: drillView(db, id, now()), ...(await golemState(hub)) });
+    if (method !== "POST") return json({ error: "method not allowed" }, 405);
+    if (sub === "turn") {
+      const turn = beginDrillTurn(db, hub, id, await read(req), now);
+      return d.stream(turn.events(), () => turn.stop());
+    }
+    if (sub === "next") return json({ drill: advance(db, id, now()) });
+    if (sub === "practised") return json({ drill: markPractised(db, id, now()) });
+    if (sub === "end") return json({ drill: endDrill(db, id, now()) });
+    if (sub === "stop") {
+      drillView(db, id, now());
+      return json({ stopped: stopDrillTurn(id) });
+    }
+    return json({ error: "not found" }, 404);
   }
 
   async function stories(req: Request, rest: string[], method: string): Promise<Response> {

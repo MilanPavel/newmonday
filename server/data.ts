@@ -144,6 +144,8 @@ function* exportParts(db: Database, now: Date): Generator<[string, unknown]> {
   yield ["debriefs", all(db, "SELECT * FROM debriefs WHERE person = ? ORDER BY id", PERSON).map((d) => ({ ...d, questions: asked.filter((q) => q["debrief"] === d["id"]) }))];
   const said = all(db, "SELECT m.* FROM rehearsal_messages m JOIN rehearsals r ON r.id = m.rehearsal WHERE r.person = ? ORDER BY m.rehearsal, m.id", PERSON);
   yield ["rehearsals", all(db, `SELECT r.*, ${POSTING} FROM rehearsals r JOIN postings p ON p.id = r.posting WHERE r.person = ? ORDER BY r.id`, PERSON).map((r) => ({ ...r, messages: said.filter((m) => m["rehearsal"] === r["id"]) }))];
+  const answered = all(db, "SELECT a.* FROM drill_answers a JOIN drills d ON d.id = a.drill WHERE d.person = ? ORDER BY a.drill, a.slot", PERSON);
+  yield ["drills", all(db, "SELECT * FROM drills WHERE person = ? ORDER BY id", PERSON).map((d) => ({ ...d, answers: answered.filter((a) => a["drill"] === d["id"]) }))];
   yield ["nights", all(db, "SELECT * FROM nights WHERE person = ? ORDER BY id", PERSON)];
   yield ["yourFinds", all(db, "SELECT p.feed, p.title, p.company, p.url AS link, p.place_label AS place, p.first_seen AS firstSeen FROM postings p WHERE p.owner = ? ORDER BY p.id", PERSON)];
 }
@@ -188,7 +190,7 @@ export function whatGoes(db: Database): Gone {
     prepPacks: count(db, "SELECT COUNT(*) AS n FROM prep_packs WHERE person = ?"),
     stories: count(db, "SELECT COUNT(*) AS n FROM stories WHERE person = ?"),
     debriefs: count(db, "SELECT COUNT(*) AS n FROM debriefs WHERE person = ?"),
-    rehearsals: count(db, "SELECT COUNT(*) AS n FROM rehearsals WHERE person = ?"),
+    rehearsals: count(db, "SELECT (SELECT COUNT(*) FROM rehearsals WHERE person = ?1) + (SELECT COUNT(*) FROM drills WHERE person = ?1) AS n"),
     finds: count(db, "SELECT COUNT(*) AS n FROM postings WHERE owner = ?"),
   };
 }
@@ -205,6 +207,7 @@ export function deleteEverything(db: Database, confirm: unknown): Gone {
     const run = (sql: string) => db.query(sql).run(PERSON);
     // Children first: a table that points at another keeps the order the foreign keys want.
     run("DELETE FROM rehearsal_messages WHERE rehearsal IN (SELECT id FROM rehearsals WHERE person = ?)");
+    run("DELETE FROM drills WHERE person = ?");
     run("DELETE FROM debrief_questions WHERE debrief IN (SELECT id FROM debriefs WHERE person = ?)");
     run("DELETE FROM prep_questions WHERE pack IN (SELECT id FROM prep_packs WHERE person = ?)");
     run("DELETE FROM application_history WHERE application IN (SELECT id FROM applications WHERE person = ?)");
