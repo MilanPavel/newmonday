@@ -89,6 +89,8 @@ class Model:
         self.wishes.append(wish)
         for phrase, reply in self.replies.items():
             if phrase in prompt:
+                if isinstance(reply, Exception):
+                    raise reply
                 text = reply if isinstance(reply, str) else json.dumps(reply)
                 return LlmAnswer(text=text, model="fake/model", cost_usd=0.0)
         raise AssertionError(f"no scripted reply for: {prompt[:80]}")
@@ -452,8 +454,21 @@ async def test_nightly_scout_fails_in_plain_words_when_no_posting_can_be_scored(
         world.service(), "nightly_scout", {"profile": PROFILE, "postings": postings(2)}
     )
     reason = await world.failure(run_id)
-    assert "No posting could be scored" in reason
-    assert "schema" not in reason
+    assert "No posting could be scored: the model's answers could not be used" in reason
+    assert "schema" not in reason and "validation" not in reason.lower()
+
+
+async def test_nightly_scout_names_the_real_reason_when_every_posting_fails_otherwise(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    down = RuntimeError("the model is unreachable\nsecond line")
+    world = build({"Job 0 at": down, "Job 1 at": down})
+    run_id = await world.start(
+        world.service(), "nightly_scout", {"profile": PROFILE, "postings": postings(2)}
+    )
+    reason = await world.failure(run_id)
+    assert "No posting could be scored: the model is unreachable" in reason
+    assert "second line" not in reason
 
 
 # --- prepare_application --------------------------------------------------------------------

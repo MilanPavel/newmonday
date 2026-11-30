@@ -7,7 +7,7 @@ the question is repeated here; a test keeps the two equal).
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from golem.workflow import Run, WorkflowError, workflow
 
@@ -70,6 +70,16 @@ class Output(BaseModel):
     )
 
 
+def plain_error(error: Exception) -> str:
+    """Why one posting was not scored, in a line: a schema miss in plain words, else the error's
+    first line (at most 200 characters)."""
+    text = str(error)
+    if isinstance(error, ValidationError) or "does not fit the schema" in text:
+        return "the model's answers could not be used."
+    line = (text.strip().splitlines() or [""])[0].strip()
+    return (line[:199] + "…" if len(line) > 200 else line) or type(error).__name__
+
+
 def ask(profile: dict[str, Any], posting: Posting) -> str:
     return (
         "Score how well this posting fits this person, from 0 (no fit) to 100 (perfect).\n"
@@ -89,6 +99,8 @@ def ask(profile: dict[str, Any], posting: Posting) -> str:
 async def nightly_scout(run: Run) -> dict[str, Any]:
     given = Input.model_validate(run.inputs)
 
+    failures: list[str] = []
+
     async def score_posting(posting: Posting) -> Scored | None:
         """One posting's score, or None when the model's answer could not be used. One bad
         answer must not fail the night: run.llm raises for that step only, and this catches it."""
@@ -100,7 +112,8 @@ async def nightly_scout(run: Run) -> dict[str, Any]:
                 title=f"Score {posting.title}",
             )
             one = Score.model_validate(got)
-        except Exception:  # the step is marked failed in the run; the night goes on without it
+        except Exception as error:  # the step is marked failed in the run; the night goes on without it
+            failures.append(plain_error(error))
             return None
         return Scored(id=posting.id, **one.model_dump(), verdict=verdict_of(one.score))
 
@@ -110,9 +123,7 @@ async def nightly_scout(run: Run) -> dict[str, Any]:
     scores = [one for one in found if one is not None]
     unscored = [p.id for p, one in zip(given.postings, found, strict=True) if one is None]
     if given.postings and not scores:
-        raise WorkflowError(
-            "No posting could be scored: the model's answers could not be used. Try again later."
-        )
+        raise WorkflowError(f"No posting could be scored: {failures[0]}")
     best = sorted(scores, key=lambda s: -s.score)[: given.top]
     headline = ""
     brief = ""

@@ -430,6 +430,15 @@ describe("a failure", () => {
     expect(count(db, "SELECT COUNT(*) AS n FROM matches")).toBe(0);
   });
 
+  test("of a run where no posting could be scored for another reason shows that reason", async () => {
+    const { shift, runs } = setup();
+    runs.state = "failed";
+    runs.error = "No posting could be scored: the model is unreachable";
+    await shift.runNow();
+    await shift.idle();
+    expect(shift.current()!.steps[3]).toMatchObject({ status: "failed", note: "No posting could be scored: the model is unreachable" });
+  });
+
   test("of a run that returns nothing usable", async () => {
     const { shift, runs, db } = setup();
     runs.garbage = true;
