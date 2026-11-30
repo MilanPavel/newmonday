@@ -8,6 +8,7 @@ import { personUser } from "./golem/select.ts";
 import { stripContacts } from "./golem/strip.ts";
 import { ENDED, type GolemRuns, type RunState } from "./golem/types.ts";
 import { candidates, DEFAULT_BATCH, isVerdict, MAX_BATCH, personScope, verdictOf, type Pick, type Verdict } from "./matches.ts";
+import { purgeFinds } from "./mcp.ts";
 import { ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
 
 /** Postings scored at the same time. */
@@ -200,6 +201,12 @@ export class Scorer {
       await Promise.all(Array.from({ length: AT_ONCE }, worker));
     } finally {
       for (const r of b.queue.splice(0)) this.settle(b, r.id, "canceled");
+      // A find scored "skip" is not a match: it goes now that the scores are in.
+      try {
+        purgeFinds(this.db, this.now());
+      } catch {
+        // retention is tried again at the next search
+      }
       b.view.state = b.stopping ? "stopped" : b.aborted ? "aborted" : "done";
       b.view.error = b.aborted;
       this.emit(b);

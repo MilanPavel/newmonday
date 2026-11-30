@@ -7,6 +7,8 @@ import type { GolemHub } from "./golem/hub.ts";
 import { personUser } from "./golem/select.ts";
 import { ENDED, type GolemRuns } from "./golem/types.ts";
 import { candidates, personScope, type Pick } from "./matches.ts";
+import { purgeFinds, type SiteRun } from "./mcp.ts";
+import { McpScout, scoutLine } from "./scout.ts";
 import { DEFAULT_BUDGET, DEFAULT_HOUR, MAX_BUDGET, ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
 import { finishRun, memo, postingText, profilePayload, readScore, saveMatch, type Score } from "./scoring.ts";
 
@@ -20,7 +22,7 @@ export const TOO_SOON_MS = 4 * 3600_000;
 export const RETRY_MS = 15 * 60_000;
 const MAX_BRIEF = 4000;
 
-export type StepKey = "ingest" | "pick" | "scout";
+export type StepKey = "ingest" | "mcp" | "pick" | "scout";
 export type StepStatus = "waiting" | "running" | "done" | "failed" | "skipped";
 export type NightStep = { key: StepKey; title: string; status: StepStatus; note: string };
 export type Trigger = "timer" | "manual" | "catch-up";
@@ -42,6 +44,8 @@ export type NightView = {
   cost: number | null;
   brief: string;
   top: number[];
+  /** What each job site did in the night's search (the `mcp` step): searched, skipped or failed, and why. It costs no model call. */
+  mcp: SiteRun[];
   error: string | null;
 };
 
@@ -81,6 +85,8 @@ export type NightDeps = {
   adapters?: Adapter[];
   /** True while the hourly read runs: a night does not start then. */
   readRunning?: () => boolean;
+  /** The search of the job sites over MCP; one is made from `hub` and `now` when absent. */
+  mcp?: McpScout;
 };
 
 type Row = {
@@ -97,6 +103,7 @@ type Row = {
   cost: number | null;
   brief: string;
   top: string;
+  mcp: string;
   error: string | null;
 };
 
@@ -112,6 +119,7 @@ const json = <T>(text: string, fallback: T): T => {
 
 const STEPS: { key: StepKey; title: string }[] = [
   { key: "ingest", title: "Read the feeds" },
+  { key: "mcp", title: "Search the job sites" },
   { key: "pick", title: "Pick what to score" },
   { key: "scout", title: "golem scores and writes the brief" },
 ];
@@ -131,6 +139,7 @@ function view(r: Row): NightView {
     cost: r.cost,
     brief: r.brief,
     top: json<number[]>(r.top, []),
+    mcp: json<SiteRun[]>(r.mcp, []),
     error: r.error,
   };
 }
@@ -149,9 +158,12 @@ export class NightShift {
   private stopped = true;
   private job: Promise<void> = Promise.resolve();
   private readonly timer: Timer;
+  /** The search of the job sites: the night's step and the "Search more sources" button share it. */
+  readonly mcp: McpScout;
 
   constructor(private readonly d: NightDeps) {
     this.timer = d.timer ?? REAL_TIMER;
+    this.mcp = d.mcp ?? new McpScout(d.db, d.hub, d.now);
   }
 
   running(): boolean {
@@ -269,8 +281,8 @@ export class NightShift {
   private save(l: Live, patch: Partial<Omit<NightView, "id" | "trigger" | "startedAt">>): void {
     const n = Object.assign(l.night, patch);
     this.d.db
-      .query("UPDATE nights SET status = ?, finished_at = ?, steps = ?, feeds = ?, added = ?, picked = ?, scored = ?, cost = ?, brief = ?, top = ?, error = ? WHERE id = ?")
-      .run(n.status, n.finishedAt, JSON.stringify(n.steps), n.feeds, n.added, n.picked, n.scored, n.cost, n.brief, JSON.stringify(n.top), n.error, n.id);
+      .query("UPDATE nights SET status = ?, finished_at = ?, steps = ?, feeds = ?, added = ?, picked = ?, scored = ?, cost = ?, brief = ?, top = ?, mcp = ?, error = ? WHERE id = ?")
+      .run(n.status, n.finishedAt, JSON.stringify(n.steps), n.feeds, n.added, n.picked, n.scored, n.cost, n.brief, JSON.stringify(n.top), JSON.stringify(n.mcp), n.error, n.id);
     l.rev++;
     const waiting = [...l.waiters];
     l.waiters.clear();
@@ -297,11 +309,20 @@ export class NightShift {
   private async drive(l: Live): Promise<void> {
     try {
       await this.ingestStep(l);
+      await this.mcpStep(l);
       const picked = await this.pickStep(l);
       if (picked) await this.scoutStep(l, picked);
     } catch (e) {
       l.night.error = `the night stopped: ${reason(e)}`;
     } finally {
+      // Scores are in: a find that is not a match goes now.
+      try {
+        purgeFinds(this.d.db, this.d.now());
+      } catch {
+        // retention is tried again at the next search
+      }
+      const brief = this.skippedLine(l.night);
+      if (brief && l.night.brief) l.night.brief = `${l.night.brief}\n\n${brief}`;
       const failed = l.night.steps.some((s) => s.status === "failed") || l.night.error !== null;
       // A step that never got its turn is not left looking as if it were about to run.
       const steps = l.night.steps.map((s) => (s.status === "waiting" || s.status === "running" ? { ...s, status: "skipped" as const, note: s.note || "not reached" } : s));
@@ -326,6 +347,32 @@ export class NightShift {
       else this.step(l, "ingest", "done", `${answered} of ${asked.length} feeds answered, ${added} postings new${firstError ? `; first error: ${firstError}` : ""}`);
     } catch (e) {
       this.step(l, "ingest", "failed", reason(e));
+    }
+  }
+
+  /** One line for the brief naming the job sites that were not searched, and why. Null when every site that is on was searched. */
+  private skippedLine(n: NightView): string | null {
+    const out = n.mcp.filter((s) => s.status === "failed" || (s.status === "skipped" && s.reason !== "switched off on Sources"));
+    return out.length ? `Job sites not searched tonight: ${out.map((s) => `${s.name} (${s.reason || "not reached"})`).join("; ")}.` : null;
+  }
+
+  /**
+   * Search the job sites over MCP, after the feeds and before the pre-score. It calls no model, so it costs no part of the
+   * night's budget; what it finds is scored later like any posting. A site that fails never stops the night.
+   */
+  private async mcpStep(l: Live): Promise<void> {
+    this.step(l, "mcp", "running");
+    try {
+      const view = await this.mcp.run("night");
+      this.save(l, { mcp: view.sites });
+      const tried = view.sites.filter((s) => s.status === "done" || s.status === "failed");
+      const note = scoutLine(view.sites);
+      if (tried.length === 0) this.step(l, "mcp", "skipped", note);
+      else if (tried.every((s) => s.status === "failed")) this.step(l, "mcp", "failed", note);
+      else this.step(l, "mcp", "done", note);
+    } catch (e) {
+      // Another search holds the sites (the button), or something broke: the night goes on.
+      this.step(l, "mcp", "skipped", reason(e));
     }
   }
 

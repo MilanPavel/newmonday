@@ -264,6 +264,47 @@ ALTER TABLE ingest_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'full';
 ALTER TABLE feed_runs ADD COLUMN unchanged INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    id: 10,
+    sql: `
+-- Finds of a person's own search of job sites (feed "mcp:<site>") carry an owner; feed postings keep it NULL and stay shared.
+ALTER TABLE postings ADD COLUMN owner INTEGER REFERENCES people(id);
+CREATE INDEX postings_owner ON postings(owner) WHERE owner IS NOT NULL;
+-- The second source of an ad a person's search found that a feed (or another site) holds already. Per person: no one else sees it.
+CREATE TABLE posting_sources (
+  person INTEGER NOT NULL REFERENCES people(id),
+  posting INTEGER NOT NULL REFERENCES postings(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  seen_at TEXT NOT NULL,
+  PRIMARY KEY (person, posting, source)
+);
+ALTER TABLE people ADD COLUMN mcp_searches INTEGER NOT NULL DEFAULT 6;
+CREATE TABLE mcp_sites (
+  person INTEGER NOT NULL REFERENCES people(id),
+  site TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (person, site)
+);
+-- One row per site and search run (a night's, or "Search more sources"); the day's searches are summed from it for the cap.
+CREATE TABLE mcp_runs (
+  id INTEGER PRIMARY KEY,
+  person INTEGER NOT NULL REFERENCES people(id),
+  site TEXT NOT NULL,
+  day TEXT NOT NULL,
+  trigger TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  status TEXT NOT NULL,
+  searches INTEGER NOT NULL DEFAULT 0,
+  found INTEGER NOT NULL DEFAULT 0,
+  stored INTEGER NOT NULL DEFAULT 0,
+  duplicates INTEGER NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX mcp_runs_day ON mcp_runs(person, site, day);
+ALTER TABLE nights ADD COLUMN mcp TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

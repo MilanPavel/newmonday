@@ -21,7 +21,7 @@
     },
     "searches": {
       "default": 2,
-      "maximum": 3,
+      "maximum": 6,
       "minimum": 1,
       "title": "Searches",
       "type": "integer"
@@ -32,6 +32,22 @@
       "minimum": 0,
       "title": "Reads",
       "type": "integer"
+    },
+    "sites": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Sites"
     }
   },
   "required": [

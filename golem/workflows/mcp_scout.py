@@ -3,7 +3,7 @@
 
 Only `run.tool` is used: no agent and no model is called. Plain Python per site builds each call
 and reads each answer, because every site names its search options differently. Each site gets a
-few searches (`searches`), then the full text of the best few (`reads`). A site that fails is
+few searches (`searches`, at most 6), then the full text of the best few (`reads`). A site that fails is
 named in `errors`; the other still answers. Nothing is stored here.
 
 Sites (config.toml, `[mcp.<name>]`):
@@ -30,8 +30,11 @@ class Input(BaseModel):
     roles: list[str] = Field(min_length=1, max_length=5)
     place: str = ""
     remote: bool = False
-    searches: int = Field(default=2, ge=1, le=3)
+    searches: int = Field(default=2, ge=1, le=6)
     reads: int = Field(default=3, ge=0, le=5)
+    sites: list[str] | None = Field(default=None, max_length=2)
+    """Only these sites are searched (`startupjobs`, `hitprace`); all of them when absent. A site the
+    app switched off is left out here, so it is never called."""
 
 
 class Posting(BaseModel):
@@ -200,7 +203,7 @@ def best(hits: list[Hit], count: int) -> list[Hit]:
 
 
 @workflow(
-    inputs={"roles": list, "place": str, "remote": bool, "searches": int, "reads": int},
+    inputs={"roles": list, "place": str, "remote": bool, "searches": int, "reads": int, "sites": list},
     title="Scout job sites over MCP",
     description="Searches StartupJobs.cz and Hitprace.cz for wanted roles and reads the best few. No model.",
 )
@@ -217,13 +220,17 @@ async def mcp_scout(run: Run) -> dict[str, Any]:
             errors.append(f"{key}: {str(exc)[:300]}")
             return None
 
+    def wanted(site: str) -> bool:
+        return given.sites is None or site in given.sites
+
     sj: list[Hit] = []
-    for n, (role, remote) in enumerate(plan(given), start=1):
+    for n, (role, remote) in enumerate(plan(given) if wanted(STARTUPJOBS) else [], start=1):
         args = startupjobs_args(role, given.place, remote)
         got = await call(f"mcp__{STARTUPJOBS}__search_offers", f"sj search {n}", **args)
         if got is not None:
             sj += startupjobs_hits(got)
-    found[f"mcp:{STARTUPJOBS}"] = len({h.ref for h in sj})
+    if wanted(STARTUPJOBS):
+        found[f"mcp:{STARTUPJOBS}"] = len({h.ref for h in sj})
     for hit in best(sj, given.reads):
         got = await call(f"mcp__{STARTUPJOBS}__get_offer", f"sj read {hit.ref}", id=int(hit.ref))
         if got is not None:
@@ -232,12 +239,13 @@ async def mcp_scout(run: Run) -> dict[str, Any]:
                 postings.append(hit.posting.model_copy(update={"text": text, "posted": posted}))
 
     hp: list[Hit] = []
-    for n, (role, remote) in enumerate(plan(given), start=1):
+    for n, (role, remote) in enumerate(plan(given) if wanted(HITPRACE) else [], start=1):
         args = hitprace_args(role, given.place, remote)
         got = await call(f"mcp__{HITPRACE}__search_jobs", f"hp search {n}", **args)
         if got is not None:
             hp += hitprace_hits(got, remote)
-    found[f"mcp:{HITPRACE}"] = len({h.ref for h in hp})
+    if wanted(HITPRACE):
+        found[f"mcp:{HITPRACE}"] = len({h.ref for h in hp})
     for hit in best(hp, given.reads):
         got = await call(f"mcp__{HITPRACE}__get_job_public_content", f"hp read {hit.ref}", id=hit.ref)
         if got is not None:

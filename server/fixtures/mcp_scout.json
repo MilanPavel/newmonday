@@ -1,0 +1,74 @@
+{
+  "startupjobs": {
+    "postings": [
+      {
+        "id": "startupjobs:101",
+        "title": "Data Engineer",
+        "company": "Nova Labs",
+        "link": "https://www.startupjobs.cz/nabidka/101/data-engineer",
+        "place": "Praha",
+        "text": "Build the pipelines that feed our reports. SQL and Python every day.\n\nContact: hiring@novalabs.example or +420 601 234 567.",
+        "source": "mcp:startupjobs",
+        "posted": "2026-11-13"
+      },
+      {
+        "id": "startupjobs:102",
+        "title": "Data Engineer",
+        "company": "Spree Data",
+        "link": "https://www.startupjobs.cz/nabidka/102/data-engineer",
+        "place": "Berlin",
+        "text": "Pipelines in Berlin, on site.",
+        "source": "mcp:startupjobs",
+        "posted": "2026-11-20"
+      },
+      {
+        "id": "startupjobs:103",
+        "title": "Office Manager",
+        "company": "Nova Labs",
+        "link": "https://www.startupjobs.cz/nabidka/103/office-manager",
+        "place": "Praha",
+        "text": "Keep the office running.",
+        "source": "mcp:startupjobs",
+        "posted": "2026-11-21"
+      },
+      {
+        "id": "startupjobs:104",
+        "title": "Data Engineer 1",
+        "company": "Acme 1",
+        "link": "https://www.startupjobs.cz/nabidka/104/data-engineer",
+        "place": "Praha; Remote",
+        "text": "The same job the board lists, found through the site's search.",
+        "source": "mcp:startupjobs",
+        "posted": "2026-11-25"
+      }
+    ],
+    "found": { "mcp:startupjobs": 10 },
+    "errors": []
+  },
+  "hitprace": {
+    "postings": [
+      {
+        "id": "hitprace:a8b2d41f",
+        "title": "Data Platform Engineer",
+        "company": "Brick Works",
+        "link": "https://www.hitprace.cz/pracovni-nabidka/a8b2d41f",
+        "place": "Prague",
+        "text": "Model the warehouse in SQL. Questions: tel. 602 111 222.",
+        "source": "mcp:hitprace",
+        "posted": "2026-09-22"
+      },
+      {
+        "id": "hitprace:c77e0a12",
+        "title": "Data Engineer",
+        "company": "Nova Labs",
+        "link": "https://www.hitprace.cz/pracovni-nabidka/c77e0a12",
+        "place": "Praha",
+        "text": "The same ad StartupJobs lists, from the second site.",
+        "source": "mcp:hitprace",
+        "posted": "2026-11-13"
+      }
+    ],
+    "found": { "mcp:hitprace": 7 },
+    "errors": []
+  }
+}

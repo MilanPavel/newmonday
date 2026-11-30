@@ -27,7 +27,7 @@ export type Today = {
 };
 
 const MATCH = `SELECT m.posting, p.title, p.company, p.place_label AS place, m.score, m.verdict, m.state
-  FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND p.closed_at IS NULL`;
+  FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = m.person)`;
 
 /** What the Today screen shows: the brief and the top of the last good night, what needs the person, the last nights. */
 export function today(db: Database, night: NightShift, now: Date): Today {

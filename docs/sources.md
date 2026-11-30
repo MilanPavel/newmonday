@@ -23,6 +23,8 @@ Two Czech job sites publish an MCP server. `golem/workflows/mcp_scout.py` uses b
 
 Nothing is stored by this step. For the night shift (a later step) the plan stays as in the research: keep a find only while it is a match for that person, always keep the link to the original ad, show it to nobody else, never republish it. No retention period is written down by either site (Hitprace's own ads live 31 days: section 6.1, and an offer that leaves a feed is removed). So: drop a find when the site stops listing it, and keep nothing past that. StartupJobs' terms give no allowance to store; ask them by e-mail before a nightly run is built (small volume, links back, no republishing).
 
+The night shift (step 22.16) stores finds on these terms: only for the person who searched, only title, company, place, link and the text needed for scoring (contacts taken out), only while the find is not scored "skip", and at most 30 days after the site last returned it. See the README, "Job sites over MCP".
+
 ### Not allowed or not safe
 
 - Mass reads of either site, any login, and the tools that need an account (StartupJobs' `list_managed_companies`, `list_company_*`, `get_candidate`).
