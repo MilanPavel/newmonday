@@ -29,7 +29,7 @@
 .t-map .maplibregl-ctrl-bottom-right {
   /* the credit stays readable above the "run by golem" badge that sits in the screen's corner */
   z-index: 2;
-  bottom: 58px;
+  bottom: var(--gb-clear);
 }
 
 /* the veil: while the map is drawn, and when it could not be */

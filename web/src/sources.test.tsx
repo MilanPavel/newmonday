@@ -163,14 +163,13 @@ describe("Sources, job sites", () => {
 });
 
 describe("Sources, the researcher", () => {
-  const WORDS = /golem.s researcher may not use the web: allow web_search and web_fetch in golem/;
+  const WORDS = /golem refused the researcher.s web tools, so no offices were read\./;
 
-  test("a researcher that may not use the web is a problem on the job sites and in last night's list, with the link to what to allow", async () => {
+  test("a researcher that may not use the web is a problem on the job sites and in last night's list, with the rules to copy", async () => {
     MCP.researcher = "refused";
     const { container, unmount } = open("#sources/sites");
     const note = await screen.findByText(WORDS);
-    const link = within(note.closest("p")!).getByRole("link", { name: /golem\/README\.md/ });
-    expect(link.getAttribute("href")).toContain("golem/README.md#let-the-researcher-use-the-web");
+    expect(within(note.closest("p")!).getByRole("button", { name: "copy the rules" })).toBeTruthy();
     await audit(container);
     unmount();
     open("#sources");

@@ -362,12 +362,18 @@ dl.tiles dd {
   margin-bottom: 14px;
 }
 
-/* the run-by-golem badge, bottom right on every page */
+/* the run-by-golem badge, bottom right on every page and in every state: it sits above every other layer (the drawer, the map, the
+   save bar, the dialogs), so no pane may hide it. --gb-clear is the room it needs: a pane that ends at the bottom right keeps that
+   much padding under its last control, so the badge never covers one. */
+:root {
+  --gb-z: 1000;
+  --gb-clear: 64px;
+}
 .gbadge {
   position: fixed;
   right: 16px;
   bottom: 14px;
-  z-index: 9;
+  z-index: var(--gb-z);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1470,6 +1476,36 @@ a.btn {
   display: block;
   color: var(--muted);
 }
+/* golem refused the researcher's web tools: what happened, what to do, the copy control and one muted line */
+.rr > span,
+.rr-note {
+  display: block;
+}
+.rr .rr-what {
+  font-weight: 700;
+}
+.rr-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 2px;
+  font-size: var(--t-small);
+}
+.rr-note {
+  margin-top: 2px;
+  font-size: var(--t-small);
+  color: var(--faint);
+}
+.rr-rules {
+  flex: 1 0 100%;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  background: var(--paper);
+  border: 1px solid var(--line2);
+  user-select: all;
+  white-space: pre-wrap;
+}
 .t-tech {
   margin-top: 2px;
   font-size: var(--t-small);
@@ -2006,11 +2042,17 @@ a.btn {
 }
 
 /* the run-by-golem badge sits bottom right: the last row of the wide list and the end of the drawer stay clear of it */
-.t-split.l-list .t-rows > ul {
-  padding-bottom: 64px;
-}
 .t-drawer .t-db {
-  padding-bottom: 80px;
+  padding-bottom: calc(var(--gb-clear) + 16px);
+}
+/* the foot of the wide list runs the full width: its right end keeps clear of the badge (the badge is about 112px wide) */
+@media (min-width: 700px) {
+  .t-split.l-list .t-foot {
+    padding-right: 144px;
+  }
+}
+.t-split.l-list .t-rows > ul {
+  padding-bottom: var(--gb-clear);
 }
 
 /* the drawer: over the map, at the side of the list, a full-screen sheet on a phone */
