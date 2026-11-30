@@ -48,6 +48,17 @@ class Posting(BaseModel):
     posted: str = ""
 
 
+class Search(BaseModel):
+    """One search call: what was asked and what it gave. `fresh` counts the hits no earlier search of this run on the site had."""
+
+    site: str
+    query: str
+    place: str = ""
+    remote: bool = False
+    found: int = 0
+    fresh: int = 0
+
+
 class Output(BaseModel):
     postings: list[Posting]
     found: dict[str, int]
@@ -56,6 +67,8 @@ class Output(BaseModel):
     """Per site (`mcp:<site>`): the search calls that really reached the site. A call golem refused
     or did not have (unknown tool, denied, not approved) is not one; a call the site answered with an
     error, or that timed out there, is. The app counts these against the day's cap."""
+    searches: list[Search] = []
+    """Each search call in order: its words, place, how many hits it gave and how many were new in this run."""
 
 
 class Hit(BaseModel):
@@ -236,6 +249,13 @@ async def mcp_scout(run: Run) -> dict[str, Any]:
     found: dict[str, int] = {}
     postings: list[Posting] = []
     made: dict[str, int] = {}
+    searches: list[Search] = []
+
+    def record(site: str, query: str, place: str, remote: bool, got: dict[str, Any] | None, hits: list[Hit], seen: list[Hit]) -> None:
+        known = {h.ref for h in seen}
+        searches.append(
+            Search(site=f"mcp:{site}", query=query, place="" if remote else place, remote=remote, found=len({h.ref for h in hits}), fresh=len({h.ref for h in hits} - known))
+        )
 
     async def call(tool: str, key: str, counts: str | None = None, **args: Any) -> dict[str, Any] | None:
         """`counts` is the site's feed name for a search call: it is counted when it reached the site."""
@@ -261,8 +281,9 @@ async def mcp_scout(run: Run) -> dict[str, Any]:
     for n, (role, remote) in enumerate(plan(given) if wanted(STARTUPJOBS) else [], start=1):
         args = startupjobs_args(role, given.place, remote)
         got = await call(f"mcp__{STARTUPJOBS}__search_offers", f"sj search {n}", f"mcp:{STARTUPJOBS}", **args)
-        if got is not None:
-            sj += startupjobs_hits(got)
+        hits_n = startupjobs_hits(got) if got is not None else []
+        record(STARTUPJOBS, role, given.place, remote, got, hits_n, sj)
+        sj += hits_n
     if wanted(STARTUPJOBS):
         made.setdefault(f"mcp:{STARTUPJOBS}", 0)
         found[f"mcp:{STARTUPJOBS}"] = len({h.ref for h in sj})
@@ -277,8 +298,9 @@ async def mcp_scout(run: Run) -> dict[str, Any]:
     for n, (role, remote) in enumerate(plan(given) if wanted(HITPRACE) else [], start=1):
         args = hitprace_args(role, given.place, remote)
         got = await call(f"mcp__{HITPRACE}__search_jobs", f"hp search {n}", f"mcp:{HITPRACE}", **args)
-        if got is not None:
-            hp += hitprace_hits(got, remote)
+        hits_n = hitprace_hits(got, remote) if got is not None else []
+        record(HITPRACE, role, given.place, remote, got, hits_n, hp)
+        hp += hits_n
     if wanted(HITPRACE):
         made.setdefault(f"mcp:{HITPRACE}", 0)
         found[f"mcp:{HITPRACE}"] = len({h.ref for h in hp})
@@ -289,4 +311,4 @@ async def mcp_scout(run: Run) -> dict[str, Any]:
             if text:
                 postings.append(hit.posting.model_copy(update={"text": text}))
 
-    return Output(postings=postings, found=found, errors=errors, searches_made=made).model_dump(mode="json")
+    return Output(postings=postings, found=found, errors=errors, searches_made=made, searches=searches).model_dump(mode="json")

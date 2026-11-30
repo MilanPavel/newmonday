@@ -98,7 +98,7 @@ export function officesLine(t: OfficesTally | undefined): string {
 export function plainFailure(raw: string): string {
   const t = raw.toLowerCase();
   if (SCHEMA_MISS.test(raw)) return "the model's answers could not be used";
-  if (/time(?:d)? ?out|deadline|no answer|did not answer|within \d+ seconds/.test(t)) return "no answer in time";
+  if (/time(?:d)? ?out|deadline|no answer|did not answer within|within \d+ seconds/.test(t)) return "no answer in time";
   if (/not reachable|econnrefused|could not connect|unavailable|no network|did not start the run|without golem/.test(t)) return "golem could not be reached";
   if (/unknown tool|no such tool|denied|not allowed|permission|forbidden|refused/.test(t)) return "golem did not allow the call";
   if (/cancel/.test(t)) return "the run was stopped";

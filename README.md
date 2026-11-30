@@ -124,15 +124,15 @@ API: `GET /api/matches?scope=&verdict=&show=dismissed&sort=score|new` (matches w
 
 ### A run is six stages (22.24.1)
 
-A run is the `nights` row with six **stages** in order (`server/stages.ts`, `server/night.ts`): `feeds` (read the job feeds), `sites` (search the job sites), `pick` (pick what is worth scoring), `score` (golem scores), `places` (offices and placing), `brief` (the brief and the prep packs). The older `steps` (five, with `scout` for `score`) stay for Today. Each stage has: `status` (`waiting`, `running`, `done`, `failed`, `skipped`, `stopped`, `idle` = not part of this run), `startedAt`, `finishedAt`, `counts` (numbers by name, live while it runs), `detail` (lists), `note` (one plain sentence), `problems` (`{ text, action, details }`: plain words, what to do, the raw text apart), `golemRuns` (golem's run ids), `calls` and `cost` (what golem reports; null otherwise: `GolemRuns.usage` is optional).
+A run is the `nights` row with six **stages** in order (`server/stages.ts`, `server/night.ts`): `feeds` (read the job feeds), `sites` (search the job sites), `pick` (pick what is worth scoring), `score` (golem scores), `places` (offices and placing), `brief` (the brief and the prep packs). The older `steps` (five, with `scout` for `score`) stay for Today. Each stage has: `status` (`waiting`, `running`, `done`, `failed`, `skipped`, `stopped`, `idle` = not part of this run), `startedAt`, `finishedAt`, `counts` (numbers by name, live while it runs), `detail` (lists), `note` (one plain sentence), `problems` (`{ text, action, details }`: plain words, what to do, the raw text apart), `golemRuns` (golem's run ids), `calls`, `cost` and `model` (what golem reports; null otherwise). `GolemRuns.usage(id)` gives them: over the socket from `workflow.status` (calls = finished `llm` and `agent` steps that name a model, cost = the run's `cost_usd`, model = the first step's); over HTTP from `GET /v1/runs/{id}` `usage.cost_usd` only (calls and model are null, golem's HTTP run does not send them).
 
 | stage | counts | detail |
 |---|---|---|
-| `feeds` | `feeds`, `read`, `failed`, `seen`, `new`, `closed` | `feeds` (one row each) |
-| `sites` | `sites`, `searches`, `found`, `read`, `new`, `searchesLeft` | `sites` (a row each: searches, found, new, reason) |
+| `feeds` | `feeds`, `read`, `failed`, `seen`, `new`, `closed`: live, as each feed ends | `feeds`: a row each with `status` (waiting, reading, read, failed), `reason` (plain), `details` (raw), postings, new |
+| `sites` | `sites`, `searches`, `found`, `read`, `new`, `searchesLeft` | `sites`: a row each, with `queries` = the searches it made (`query`, `place`, `remote`, `found`, `fresh` = hits no earlier search of the run had) |
 | `pick` | the funnel: `new`, `inScope`, `yourKind`, `picked`, `waiting`, `limit`, `withText` | `notPicked`: `[{ key: scope/kind/limit, text, count }]`, biggest first |
 | `score` | `total`, `scored`, `strong`, `maybe`, `skip`, `couldNot` | `inWork` (postings sent, while it runs), `golemStep`, `unscored` |
-| `places` | `companies` (the cap), `read`, `offices`, `looked`, `waiting`, `placed` | |
+| `places` | `companies` (the cap), `read`, `offices` (live), `looked`, `waiting`, `placed` | `companies`: a row each with `status` (waiting, reading, read, failed, skipped), `offices`, `reason`, `details` |
 | `brief` | `brief` (0/1), `packs`, `packsReady`, `top` | `packs`, `day`, `headline` |
 
 A run also has `startedBy` (`person`, `night`, `first`), `only` (the one stage it was asked for, else null), `stopped` (a stop cut it short; what it finished is kept), `stop` (what was asked, while it goes), `calls` and `cost` (sums). The brief text is written by golem's `nightly_scout` in the same run as the scores, so the `brief` stage puts it in place and refreshes the packs; a `brief` run alone takes the last brief.

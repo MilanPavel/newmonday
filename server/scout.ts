@@ -11,6 +11,23 @@ import { finishRun, profilePayload } from "./scoring.ts";
 /** A site that has not answered after this long is given up on; the others go on. */
 export const SITE_TIMEOUT_MS = 180_000;
 
+/** One search call of a site: its words, place, the hits it gave and how many of them no earlier search of the run had. */
+export type SearchRow = { query: string; place: string; remote: boolean; found: number; fresh: number };
+
+/** The searches `mcp_scout` lists for a site (an older workflow lists none). */
+export function readSearches(out: unknown, feed: string): SearchRow[] {
+  const list = typeof out === "object" && out !== null ? (out as { searches?: unknown }).searches : undefined;
+  const rows: SearchRow[] = [];
+  for (const item of Array.isArray(list) ? (list as unknown[]) : []) {
+    if (typeof item !== "object" || item === null) continue;
+    const o = item as Record<string, unknown>;
+    if (o["site"] !== feed || typeof o["query"] !== "string") continue;
+    const n = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+    rows.push({ query: o["query"].slice(0, 120), place: typeof o["place"] === "string" ? o["place"].slice(0, 80) : "", remote: o["remote"] === true, found: n(o["found"]), fresh: n(o["fresh"]) });
+  }
+  return rows;
+}
+
 export type ScoutTrigger = "night" | "manual";
 export type ScoutView = { state: "running" | "done"; trigger: ScoutTrigger; startedAt: string; finishedAt: string | null; sites: SiteRun[] };
 
@@ -42,6 +59,8 @@ export class McpScout {
 
   /** golem's run ids of the search under way or the last one, one for each site that was started. */
   readonly runIds: string[] = [];
+  /** The searches each site made in the search under way or the last one, by site id. */
+  readonly searchRows: Record<string, SearchRow[]> = {};
   private halted = false;
   private current: { runs: GolemRuns; id: string } | null = null;
 
@@ -91,6 +110,7 @@ export class McpScout {
     const l: Live = { view: { state: "running", trigger, startedAt: this.now().toISOString(), finishedAt: null, sites: MCP_SITES.map((s) => emptyRun(s)) }, rev: 0, waiters: new Set() };
     this.live = l;
     this.runIds.length = 0;
+    for (const k of Object.keys(this.searchRows)) delete this.searchRows[k];
     this.halted = false;
     void this.drive(l).catch(() => undefined);
     return this.view() as ScoutView;
@@ -222,6 +242,7 @@ export class McpScout {
       else {
         const out = (await runs.output(id)) as { postings?: unknown; found?: unknown; errors?: unknown } | null;
         const finds = readFinds(out, site.feed);
+        this.searchRows[site.id] = readSearches(out, site.feed);
         const kept = storeFinds(db, PERSON, person, finds, this.now());
         const errors = (Array.isArray(out?.errors) ? (out.errors as unknown[]) : []).filter((e): e is string => typeof e === "string");
         const listed = out && typeof out.found === "object" && out.found !== null ? Number((out.found as Record<string, unknown>)[site.feed]) : 0;

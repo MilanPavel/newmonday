@@ -342,3 +342,19 @@ test("check says to trust the folder when golem does not list rehearse_turn or d
     half.close();
   }
 });
+
+test("usage counts the finished model steps, names the model and takes the run's cost from golem", async () => {
+  const runs = await connect();
+  const step = (key: string, kind: string, status: string, extra: Record<string, unknown> = {}) => ({ key, kind, status, title: key, ...extra });
+  daemon.answers["workflow.status"] = () => ({
+    run: info("done", { cost_usd: 0.0031 }),
+    steps: [step("a", "llm", "done", { model: "anthropic/claude-haiku-5-5", cost_usd: 0.001 }), step("b", "agent", "done", { model: "anthropic/claude-haiku-5-5", cost_usd: 0.002 }), step("c", "tool", "done"), step("d", "llm", "running", { model: "x" }), step("e", "llm", "failed", { model: "anthropic/claude-haiku-5-5" })],
+  });
+  expect(await runs.usage!("wr_1")).toEqual({ calls: 3, costUsd: 0.0031, model: "anthropic/claude-haiku-5-5" });
+});
+
+test("usage of a run with no model step is zero calls, no model and the cost golem says", async () => {
+  const runs = await connect();
+  daemon.answers["workflow.status"] = () => ({ run: info("done"), steps: [{ key: "t", kind: "tool", status: "done", title: "t" }] });
+  expect(await runs.usage!("wr_1")).toEqual({ calls: 0, costUsd: 0, model: null });
+});

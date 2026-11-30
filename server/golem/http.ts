@@ -31,6 +31,7 @@ type RunBody = {
   error?: { message?: string } | null;
   output?: { result?: unknown } | null;
   interrupts?: Interrupt[];
+  usage?: { cost_usd?: number };
 };
 
 function state(value: string): RunState {
@@ -223,6 +224,11 @@ export function httpRuns(options: HttpOptions): GolemRuns {
       return id;
     },
     status,
+    // golem's run says the cost of its steps and nothing else: no call count and no model name over HTTP.
+    async usage(id) {
+      const cost = (await run(id)).usage?.cost_usd;
+      return { calls: null, costUsd: typeof cost === "number" ? cost : null, model: null };
+    },
     async output(id) {
       const body = await run(id);
       const now = state(body.status);

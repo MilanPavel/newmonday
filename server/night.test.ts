@@ -56,7 +56,7 @@ class ScoutRuns implements GolemRuns {
   /** The `mcp_scout` runs (the job sites' search): kept apart, they are not the scoring runs these tests count. */
   searched: { id: string; input: any; user: string }[] = [];
   /** What each `mcp_scout` run returns: by site id; a site that is not here finds nothing. */
-  sites = new Map<string, { postings: any[]; found?: number | Record<string, number>; errors?: string[] }>();
+  sites = new Map<string, { postings: any[]; found?: number | Record<string, number>; errors?: string[]; searches?: any[] }>();
   /** Sites whose run never ends, and a reason golem gives for not starting an `mcp_scout` run. */
   hang = new Set<string>();
   mcpStartError: Error | null = null;
@@ -99,7 +99,7 @@ class ScoutRuns implements GolemRuns {
     if (searched) {
       const site = searched.input.sites[0] as string;
       const got = this.sites.get(site) ?? { postings: [] };
-      return { postings: got.postings, found: typeof got.found === "object" ? got.found : { [`mcp:${site}`]: got.found ?? got.postings.length }, errors: got.errors ?? [] };
+      return { postings: got.postings, found: typeof got.found === "object" ? got.found : { [`mcp:${site}`]: got.found ?? got.postings.length }, errors: got.errors ?? [], searches: got.searches ?? [] };
     }
     const sent = this.started.find((s) => s.id === id)?.input.postings as { id: string }[];
     if (this.garbage) return { nonsense: true };
@@ -113,12 +113,14 @@ class ScoutRuns implements GolemRuns {
   }
   /** The scoring run never ends until it is canceled; `canceled` lists the runs canceled. `report` makes golem say what a run used. */
   hangScout = false;
+  /** While set, a `find_offices` run does not end until the promise does. */
+  holdOffices: Promise<void> | null = null;
   canceled: string[] = [];
   report = false;
   private release = new Map<string, () => void>();
   async usage(id: string) {
     void id;
-    return this.report ? { calls: 4, costUsd: 0.01 } : { calls: null, costUsd: null };
+    return this.report ? { calls: 4, costUsd: 0.01, model: "anthropic/claude-haiku-5-5" } : { calls: null, costUsd: null, model: null };
   }
   async *events(id: string): AsyncGenerator<RunEvent> {
     if (this.hangScout && id.startsWith("run_")) {
@@ -126,6 +128,7 @@ class ScoutRuns implements GolemRuns {
       yield { kind: "state", state: "canceled", error: null };
       return;
     }
+    if (this.holdOffices && id.startsWith("off_")) await this.holdOffices;
     const site = this.searched.find((s) => s.id === id)?.input.sites[0] as string | undefined;
     if (site && this.hang.has(site)) await new Promise(() => undefined);
     yield { kind: "step", key: "score", title: "Score", status: "done" };
@@ -1633,5 +1636,98 @@ describe("the run API", () => {
     expect((await call("GET", "/api/run")).body.missed).toEqual({ at: at(5, 2).toISOString() });
     expect(count(db, "SELECT COUNT(*) AS n FROM nights")).toBe(0);
     app.night.stop();
+  });
+});
+
+describe("what a run shows while it goes", () => {
+  const gate = () => {
+    let open = (): void => undefined;
+    const wait = new Promise<void>((resolve) => (open = resolve));
+    return { wait, open };
+  };
+
+  test("the feeds stage counts feed by feed as each ends: waiting, reading, read, failed with a plain reason", async () => {
+    const hold = gate();
+    const slow: Adapter = { ...board(3), feed: "remoteok" as Adapter["feed"], name: "Slow board", fetch: async () => (await hold.wait, { postings: [] }) };
+    const broken: Adapter = { ...board(2, { fail: true }), feed: "himalayas" as Adapter["feed"], name: "Broken board" };
+    const { shift } = setup({ adapters: [board(4), slow, broken] });
+    await shift.runNow();
+    let sawMid = false;
+    for await (const n of shift.watch()) {
+      const feeds = n.stages[0]!;
+      const rows = (feeds.detail["feeds"] ?? []) as { feed: string; status: string; reason: string; details: string }[];
+      const by = Object.fromEntries(rows.map((r) => [r.feed, r]));
+      if (by["remotive"]?.status === "read" && by["himalayas"]?.status === "failed" && by["remoteok"]?.status === "reading") {
+        sawMid = true;
+        expect(feeds.status).toBe("running");
+        expect(feeds.counts).toMatchObject({ feeds: 3, read: 1, failed: 1, seen: 4, new: 4 });
+        expect(by["himalayas"]!.reason).toBe("it did not answer");
+        expect(by["himalayas"]!.details).toContain("the board did not answer");
+        hold.open();
+      }
+    }
+    expect(sawMid).toBe(true);
+    const done = shift.current()!.stages[0]!;
+    expect(done.counts).toMatchObject({ feeds: 3, read: 2, failed: 1 });
+    expect((done.detail["feeds"] as any[]).map((r) => r.status).sort()).toEqual(["failed", "read", "read"]);
+  });
+
+  test("the offices stage lists each company with its status and offices as they are read", async () => {
+    const hold = gate();
+    const { shift, runs } = setup({ adapters: [board(3)] });
+    runs.holdOffices = hold.wait;
+    runs.offices.set("Acme 1", { offices: [{ label: "HQ", address: "Main 1", city: "Prague", country: "Czechia", source_url: "https://acme.example/contact" }] });
+    await shift.runNow();
+    let mid = false;
+    for await (const n of shift.watch()) {
+      const rows = (n.stages[4]!.detail["companies"] ?? []) as { name: string; status: string }[];
+      if (!mid && rows.some((r) => r.status === "reading")) {
+        mid = true;
+        expect(rows.map((r) => r.status)).toEqual(["reading", ...rows.slice(1).map(() => "waiting")]);
+        expect(n.stages[4]!.status).toBe("running");
+        hold.open();
+      }
+    }
+    expect(mid).toBe(true);
+    const rows = shift.current()!.stages[4]!.detail["companies"] as { name: string; status: string; offices: number }[];
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.every((r) => r.status === "read")).toBe(true);
+    expect(rows.reduce((a, r) => a + r.offices, 0)).toBe(shift.current()!.stages[4]!.counts["offices"]!);
+  });
+
+  test("each job site lists its searches: words, place, hits and the ones new in the run", async () => {
+    const { shift, runs } = setup();
+    runs.sites.set("startupjobs", {
+      postings: [],
+      found: 3,
+      searches: [
+        { site: "mcp:startupjobs", query: "data engineer", place: "Prague", remote: false, found: 2, fresh: 2 },
+        { site: "mcp:startupjobs", query: "data engineer", place: "", remote: true, found: 2, fresh: 1 },
+        { site: "mcp:hitprace", query: "other site", place: "", remote: false, found: 9, fresh: 9 },
+      ],
+    });
+    await shift.runNow();
+    await shift.idle();
+    const sites = shift.current()!.stages[1]!.detail["sites"] as { site: string; queries: any[] }[];
+    expect(sites.find((s) => s.site === "startupjobs")!.queries).toEqual([
+      { query: "data engineer", place: "Prague", remote: false, found: 2, fresh: 2 },
+      { query: "data engineer", place: "", remote: true, found: 2, fresh: 1 },
+    ]);
+    expect(sites.find((s) => s.site === "hitprace")!.queries).toEqual([]);
+  });
+
+  test("the scoring and offices stages carry the model golem named; a golem that names none leaves it null", async () => {
+    const a = setup();
+    a.runs.report = true;
+    await a.shift.runNow();
+    await a.shift.idle();
+    const withModel = a.shift.current()!.stages;
+    expect(withModel[3]!.model).toBe("anthropic/claude-haiku-5-5");
+    expect(withModel[3]!.calls).toBe(4);
+    const b = setup();
+    await b.shift.runNow();
+    await b.shift.idle();
+    expect(b.shift.current()!.stages.map((s) => s.model)).toEqual([null, null, null, null, null, null]);
+    expect(b.shift.current()!.calls).toBeNull();
   });
 });

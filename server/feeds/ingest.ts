@@ -17,7 +17,12 @@ export type IngestOptions = {
   kind?: ReadKind;
   now?: () => Date;
   log?: (line: string) => void;
+  /** Called when the read starts and each time a feed's task starts or ends, with what each feed has done so far. For a page that watches. */
+  onProgress?: (rows: FeedProgress[]) => void;
 };
+
+/** One feed (all its companies count as one) while it is read: tasks planned, begun and ended, and what they gave so far. */
+export type FeedProgress = { feed: FeedId; planned: number; started: number; ended: number; answered: number; postings: number; added: number; closed: number; error: string | null };
 
 export type ReadKind = "full" | "hourly";
 export type FeedSummary = {
@@ -115,8 +120,8 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
   const insCompany = db.query("INSERT OR REPLACE INTO company_runs (run, feed, source, at, answered, not_modified, postings, closed, retries, took_ms, truncated, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 
   // Every task goes through the one request limiter inside `http`, so this is as polite as one at a time per slot.
-  await Promise.all(
-    tasks.map(async ({ adapter, company }) => {
+  const work = async ({ adapter, company }: { adapter: Adapter; company?: CompanyRow }): Promise<void> => {
+    {
       const sum = sums.get(adapter.feed) as FeedSummary;
       sum.asked++;
       const source = company?.slug ?? "";
@@ -177,6 +182,32 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
         insCompany.run(run, adapter.feed, source, at, 1, res.notModified ? 1 : 0, res.postings.length, closed, mine.retries, done(), res.truncated ? 1 : 0, null);
       } else done();
       log(`${label}: ${res.notModified ? "not modified" : `${res.postings.length} postings`}`);
+    }
+  };
+  const begun = new Map<FeedId, { started: number; ended: number }>();
+  const planned = new Map<FeedId, number>();
+  for (const t of tasks) planned.set(t.adapter.feed, (planned.get(t.adapter.feed) ?? 0) + 1);
+  const emit = (): void =>
+    o.onProgress?.(
+      [...planned].map(([feed, n]) => {
+        const sum = sums.get(feed) as FeedSummary;
+        const b = begun.get(feed) ?? { started: 0, ended: 0 };
+        return { feed, planned: n, started: b.started, ended: b.ended, answered: sum.answered, postings: sum.postings, added: sum.added, closed: sum.closed, error: sum.error };
+      }),
+    );
+  emit();
+  await Promise.all(
+    tasks.map(async (task) => {
+      const b = begun.get(task.adapter.feed) ?? { started: 0, ended: 0 };
+      begun.set(task.adapter.feed, b);
+      b.started++;
+      emit();
+      try {
+        await work(task);
+      } finally {
+        b.ended++;
+        emit();
+      }
     }),
   );
 

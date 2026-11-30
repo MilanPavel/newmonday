@@ -444,3 +444,15 @@ describe("choosing socket or HTTP", () => {
     }
   });
 });
+
+describe("usage over HTTP", () => {
+  test("is the cost golem recorded for the run's steps; calls and the model are not sent, so they are null", async () => {
+    fake = new FakeServe();
+    fake.cost = 0.0026;
+    const r = runs();
+    expect(await r.usage!(fake.id)).toEqual({ calls: null, costUsd: 0.0026, model: null });
+    fake.cost = undefined;
+    expect(await r.usage!(fake.id)).toEqual({ calls: null, costUsd: null, model: null });
+    fake.stop();
+  });
+});

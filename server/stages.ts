@@ -31,6 +31,8 @@ export type Stage = {
   /** Model calls and cost in dollars where golem reports them; null otherwise. */
   calls: number | null;
   cost: number | null;
+  /** The model golem used for the stage's runs, where golem says (over the socket); null otherwise. */
+  model: string | null;
 };
 
 export const STAGES: { key: StageKey; title: string }[] = [
@@ -59,6 +61,7 @@ export const emptyStage = (key: StageKey, status: StageStatus = "waiting"): Stag
   golemRuns: [],
   calls: null,
   cost: null,
+  model: null,
 });
 
 /** The stages of a new run: those it will run wait, the others are idle. */

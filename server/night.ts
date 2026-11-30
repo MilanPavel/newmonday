@@ -11,6 +11,8 @@ import type { NightPrep, PrepBuilder } from "./prep.ts";
 import { correctRefusedRuns, purgeFinds, type SiteRun } from "./mcp.ts";
 import { McpScout, scoutLine } from "./scout.ts";
 import { cleanHeadline, officesLine, plainFailure, scoutReason, shortNote, stripSkippedSites, unscoredLine } from "./notes.ts";
+import type { FeedProgress } from "./feeds/ingest.ts";
+import type { SearchRow } from "./scout.ts";
 import { emptyStage, funnel, isOnly, newStages, ONLY, readStages, STAGES, type Problem, type Stage, type StageKey, type StageStatus } from "./stages.ts";
 import { feedName, searchesToday, capOf, MCP_SITES } from "./mcp.ts";
 import { activeGeocoder, type Geocoder } from "./geocode.ts";
@@ -441,6 +443,10 @@ export class NightShift {
     this.save(l, { calls: sum(l.night.stages.map((s) => s.calls)), cost: sum(l.night.stages.map((s) => s.cost)) ?? l.night.cost });
   }
 
+  private stageOf(l: Live, key: StageKey): Stage | undefined {
+    return l.night.stages.find((s) => s.key === key);
+  }
+
   private open(l: Live, key: StageKey): void {
     this.stage(l, key, { status: "running", startedAt: this.d.now().toISOString() });
   }
@@ -450,15 +456,16 @@ export class NightShift {
   }
 
   /** Model calls and cost of some golem runs, where golem reports them (the sum of those that do). */
-  private async usage(ids: string[]): Promise<{ calls: number | null; cost: number | null }> {
-    if (ids.length === 0) return { calls: null, cost: null };
+  private async usage(ids: string[]): Promise<{ calls: number | null; cost: number | null; model: string | null }> {
+    const none = { calls: null, cost: null, model: null };
+    if (ids.length === 0) return none;
     try {
       const runs = await this.d.hub.get();
-      if (!runs.usage) return { calls: null, cost: null };
-      const all = await Promise.all(ids.map((id) => runs.usage!(id).catch(() => ({ calls: null, costUsd: null }))));
-      return { calls: sum(all.map((u) => u.calls)), cost: sum(all.map((u) => u.costUsd)) };
+      if (!runs.usage) return none;
+      const all = await Promise.all(ids.map((id) => runs.usage!(id).catch(() => ({ calls: null, costUsd: null, model: null }))));
+      return { calls: sum(all.map((u) => u.calls)), cost: sum(all.map((u) => u.costUsd)), model: all.find((u) => u.model)?.model ?? null };
     } catch {
-      return { calls: null, cost: null };
+      return none;
     }
   }
 
@@ -541,7 +548,7 @@ export class NightShift {
       return;
     }
     try {
-      const res = await ingest(this.d.db, { http: this.d.http, adapters: this.d.adapters ?? ADAPTERS, now: this.d.now });
+      const res = await ingest(this.d.db, { http: this.d.http, adapters: this.d.adapters ?? ADAPTERS, now: this.d.now, onProgress: (rows) => this.stage(l, "feeds", feedsView(rows)) });
       const asked = res.feeds.filter((f) => f.asked > 0);
       const answered = asked.filter((f) => f.answered > 0).length;
       const added = res.feeds.reduce((n, f) => n + f.added, 0);
@@ -554,8 +561,7 @@ export class NightShift {
         .map((f) => ({ text: `${feedName(f.feed)}: ${plainFailure(f.error ?? "")}.`.replace("something went wrong.", "it did not answer."), action: "It is tried again next run; or read the feeds again now", details: f.error ?? "" }));
       const failedAll = asked.length > 0 && answered === 0;
       this.close(l, "feeds", failedAll ? "failed" : "done", {
-        counts: { feeds: asked.length, read: answered, failed: asked.length - answered, seen: res.feeds.reduce((n, f) => n + f.postings, 0), new: added, closed: res.feeds.reduce((n, f) => n + f.closed, 0) },
-        detail: { feeds: asked.map((f) => ({ feed: f.feed, name: feedName(f.feed), asked: f.asked, answered: f.answered, postings: f.postings, new: f.added, closed: f.closed, error: f.error })) },
+        ...feedsView(res.feeds.filter((f) => f.asked > 0).map((f) => ({ feed: f.feed, planned: f.asked, started: f.asked, ended: f.asked, answered: f.answered, postings: f.postings, added: f.added, closed: f.closed, error: f.error }))),
         note: failedAll ? "no feed answered" : `${answered} of ${asked.length} feeds read, ${added} postings new`,
         problems,
       });
@@ -618,7 +624,7 @@ export class NightShift {
     });
     try {
       this.mcp.start("night");
-      for await (const v of this.mcp.watch()) this.stage(l, "sites", { counts: tally(v.sites), detail: { sites: v.sites }, golemRuns: [...this.mcp.runIds] });
+      for await (const v of this.mcp.watch()) this.stage(l, "sites", { counts: tally(v.sites), detail: { sites: this.siteRows(v.sites) }, golemRuns: [...this.mcp.runIds] });
       const view = await this.mcp.done();
       this.save(l, { mcp: view.sites });
       const tried = view.sites.filter((s) => s.status === "done" || s.status === "failed");
@@ -629,18 +635,24 @@ export class NightShift {
       const usage = await this.usage(this.mcp.runIds);
       this.close(l, "sites", status, {
         counts,
-        detail: { sites: view.sites },
+        detail: { sites: this.siteRows(view.sites) },
         golemRuns: [...this.mcp.runIds],
         note: tried.length === 0 ? "no site was searched" : `${counts["searches"]} searches, ${counts["found"]} found, ${counts["new"]} new to you`,
         problems: siteProblems(view.sites, cap),
         calls: usage.calls,
         cost: usage.cost,
+        model: usage.model,
       });
     } catch (e) {
       // Another search holds the sites (the button), or something broke: the night goes on.
       this.step(l, "mcp", "skipped", reason(e));
       this.close(l, "sites", "skipped", { note: e instanceof Refused ? "another search of the job sites is running" : plainFailure(reason(e)), problems: [{ text: e instanceof Refused ? "another search of the job sites is running" : "the job sites could not be searched", action: "run this step again when it ends", details: reason(e) }] });
     }
+  }
+
+  /** The sites' rows with the searches each made (words, place, hits, new in the run). */
+  private siteRows(sites: SiteRun[]): (SiteRun & { queries: SearchRow[] })[] {
+    return sites.map((s) => ({ ...s, queries: this.mcp.searchRows[s.site] ?? [] }));
   }
 
   /** Choose and read the candidates. Null when nothing is to be scored: the stages say why. */
@@ -702,7 +714,7 @@ export class NightShift {
     this.step(l, "places", "running");
     try {
       const caps = this.caps();
-      const res = await placesStep({ db: this.d.db, hub: this.d.hub, geocoder: activeGeocoder(this.d.db, this.d.geocoder), now: this.d.now, caps });
+      const res = await placesStep({ db: this.d.db, hub: this.d.hub, geocoder: activeGeocoder(this.d.db, this.d.geocoder), now: this.d.now, caps, onCompanies: (rows) => this.stage(l, "places", { counts: { companies: caps.companies, read: rows.filter((r) => r.status === "read").length, offices: rows.reduce((n, r) => n + r.offices, 0) }, detail: { companies: companyRows(rows) } }) });
       this.step(l, "places", res.status, res.note, res.offices);
       const problems: Problem[] = res.problems.map((raw) => {
         const at = raw.indexOf(": ");
@@ -715,10 +727,12 @@ export class NightShift {
       this.close(l, "places", res.status, {
         counts: { companies: caps.companies, read: res.counts.read, offices: res.counts.found, looked: res.counts.asked, waiting: res.counts.waiting, placed: res.counts.pointed },
         golemRuns: res.runs,
+        detail: { companies: this.stageOf(l, "places")?.detail["companies"] ?? [] },
         note: `${res.counts.read} companies read for offices, ${res.counts.found} offices found, ${res.counts.pointed} postings with a point`,
         problems,
         calls: usage.calls,
         cost: usage.cost,
+        model: usage.model,
       });
     } catch (e) {
       this.step(l, "places", "skipped", `places not done: ${reason(e)}`);
@@ -798,6 +812,7 @@ export class NightShift {
         problems: unscored > 0 ? [{ text: `${unscoredLine(unscored)}.`, action: "they are picked again in the next run", details: "" }] : [],
         calls: usage.calls,
         cost: usage.cost,
+        model: usage.model,
       });
     } catch (e) {
       fail(reason(e));
@@ -819,4 +834,24 @@ export function siteProblems(sites: SiteRun[], cap: number): Problem[] {
     }
   }
   return out;
+}
+
+/** Counts and rows of the feeds stage from what each feed has done so far: waiting, reading, read or failed (with a plain reason). */
+export function feedsView(rows: FeedProgress[]): { counts: Record<string, number>; detail: Record<string, unknown> } {
+  const feeds = rows.map((r) => {
+    const finished = r.ended >= r.planned;
+    const status = r.started === 0 ? "waiting" : !finished ? "reading" : r.answered > 0 ? "read" : "failed";
+    const reason = r.error ? `${plainFailure(r.error).replace("something went wrong", "it did not answer")}` : status === "failed" ? "it did not answer" : "";
+    return { feed: r.feed, name: feedName(r.feed), status, tasks: r.planned, done: r.ended, postings: r.postings, new: r.added, closed: r.closed, reason: status === "failed" || (r.error && finished) ? reason : "", details: r.error ?? "" };
+  });
+  const n = (f: (r: (typeof feeds)[number]) => boolean): number => feeds.filter(f).length;
+  return {
+    counts: { feeds: rows.length, read: n((f) => f.status === "read"), failed: n((f) => f.status === "failed"), seen: rows.reduce((a, r) => a + r.postings, 0), new: rows.reduce((a, r) => a + r.added, 0), closed: rows.reduce((a, r) => a + r.closed, 0) },
+    detail: { feeds },
+  };
+}
+
+/** The companies read for offices, as the page shows them: a plain reason apart from the raw one. */
+export function companyRows(rows: { company: string; status: string; offices: number; reason: string }[]): unknown[] {
+  return rows.map((r) => ({ name: r.company, status: r.status, offices: r.offices, reason: r.reason ? plainFailure(r.reason).replace("something went wrong", "it could not be read") : "", details: r.reason }));
 }

@@ -30,6 +30,8 @@ export class FakeServe {
   streamsOpened = 0;
   /** Leave the run `input-required` after a resume, so a test can answer again. */
   keepWaiting = false;
+  /** What the run's `usage.cost_usd` says; undefined leaves `usage` empty of a cost. */
+  cost: number | undefined = 0;
   /** What `POST /v1/chat/completions` answers. */
   readonly chat = {
     /** The agents the fake knows; any other `model` is a 404 `model_not_found`. */
@@ -90,7 +92,7 @@ export class FakeServe {
       created_at: now,
       updated_at: now,
       interrupts: this.state === "input-required" ? this.interrupts : [],
-      usage: { cost_usd: 0 },
+      usage: this.cost === undefined ? {} : { cost_usd: this.cost },
       metadata: {},
       ...(this.state === "failed" ? { error: { code: "workflow_failed", message: this.error ?? "failed" } } : {}),
       ...(this.state === "completed" ? { output: { result: this.output ?? null, items: [] } } : {}),
