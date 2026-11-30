@@ -162,10 +162,92 @@
   background: #f6f6f3eb;
   border-style: dashed;
 }
+/* what lies over the map */
+.mp-legend {
+  position: absolute;
+  left: 14px;
+  top: 12px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  max-width: calc(100% - 140px);
+  padding: 5px 10px;
+  font-size: 11px;
+  color: var(--muted);
+  background: #f6f6f3e6;
+  border: 1px solid var(--line);
+}
+.mp-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  vertical-align: -1px;
+  background: var(--paper);
+}
+.mp-legend i.strong {
+  background: var(--accent);
+}
+.mp-legend i.maybe {
+  border: 1px solid var(--amber);
+}
+.mp-legend i.none {
+  border: 1px solid var(--line2);
+}
+.mp-legend i.nocity {
+  border: 1px dashed var(--line2);
+}
+.mp-zoom {
+  position: absolute;
+  right: 14px;
+  top: 12px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border: 1px solid var(--line2);
+}
+.mp-zoom button {
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.mp-zoom button:last-child {
+  border: 0;
+  font-size: 12px;
+}
+.mp-zoom button:hover {
+  background: var(--accent-soft);
+}
+.mp-zoom button:focus-visible {
+  outline-offset: -2px;
+}
+.mp-hint {
+  position: absolute;
+  /* bottom left: the top edge holds the legend, the chips and the zoom buttons */
+  left: 14px;
+  bottom: 14px;
+  z-index: 2;
+  padding: 2px 6px;
+  font-size: var(--t-label);
+  color: var(--faint);
+  background: #f6f6f3cc;
+  pointer-events: none;
+}
 /* the bubble of a dense centre, as a chip in a row at the top edge of the map */
 .mp-chips {
   position: absolute;
-  top: 8px;
+  /* under the legend and beside the zoom buttons, which lie in the top corners */
+  top: 48px;
   left: 50%;
   z-index: 3;
   display: flex;
@@ -289,6 +371,15 @@
     width: 36px;
     height: 36px;
   }
+  /* the legend takes two rows here: the chips start below it and stop before the zoom buttons */
+  .mp-chips {
+    top: 60px;
+    right: 56px;
+    left: 10px;
+    max-width: none;
+    justify-content: flex-start;
+    transform: none;
+  }
   .mp-trays {
     left: 10px;
     /* above the credit line and the "run by golem" badge in the screen's corner */
@@ -307,6 +398,13 @@
   }
   .t-split.has-drawer .mp-trays {
     max-width: max(220px, calc(100% - 480px - 28px));
+  }
+  /* the chips stand left of the drawer too */
+  .t-split.has-drawer .mp-chips {
+    left: 14px;
+    max-width: max(220px, calc(100% - 480px - 76px));
+    justify-content: flex-start;
+    transform: none;
   }
   .t-split.has-drawer .mp-zoom {
     right: 494px;

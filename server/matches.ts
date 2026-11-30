@@ -136,17 +136,18 @@ export function matchDetail(db: Database, posting: number, now: Date): MatchDeta
 }
 
 /** A posting as the feed gave it: what the drawer of a posting that has no score yet shows. The text is data, never read as anything else. */
-export type PostingDetail = { id: number; title: string; company: string; place: string; url: string | null; postedAt: string | null; ageDays: number | null; sourceName: string; text: string; remote: boolean; scored: boolean };
+export type PostingDetail = { id: number; title: string; company: string; place: string; url: string | null; postedAt: string | null; ageDays: number | null; sourceName: string; text: string; remote: boolean; scored: boolean; /** Sent away with "Not for me" while it had no score. */ dismissed: boolean };
 
 /** One open or closed posting a person may see (the shared ones and their own), with or without a score. */
 export function postingDetail(db: Database, id: number, now: Date): PostingDetail {
   const r = db
     .query(`SELECT p.id, p.title, p.company, p.place_label AS place, p.url, p.posted_at AS postedAt, p.feed, p.text, p.remote,
-      EXISTS (SELECT 1 FROM matches m WHERE m.posting = p.id AND m.person = ${PERSON}) AS scored
+      EXISTS (SELECT 1 FROM matches m WHERE m.posting = p.id AND m.person = ${PERSON}) AS scored,
+      EXISTS (SELECT 1 FROM posting_dismissals d WHERE d.posting = p.id AND d.person = ${PERSON}) AS dismissed
       FROM postings p WHERE p.id = ? AND (p.owner IS NULL OR p.owner = ${PERSON})`)
-    .get(id) as { id: number; title: string; company: string; place: string; url: string; postedAt: string | null; feed: string; text: string; remote: number | null; scored: number } | null;
+    .get(id) as { id: number; title: string; company: string; place: string; url: string; postedAt: string | null; feed: string; text: string; remote: number | null; scored: number; dismissed: number } | null;
   if (!r) throw new Refused("no such posting", 404);
-  return { id: r.id, title: r.title, company: r.company, place: r.place, url: safeUrl(r.url ?? ""), postedAt: r.postedAt, ageDays: ageOf(r.postedAt, now), sourceName: feedName(r.feed), text: r.text ?? "", remote: r.remote === 1, scored: r.scored === 1 };
+  return { id: r.id, title: r.title, company: r.company, place: r.place, url: safeUrl(r.url ?? ""), postedAt: r.postedAt, ageDays: ageOf(r.postedAt, now), sourceName: feedName(r.feed), text: r.text ?? "", remote: r.remote === 1, scored: r.scored === 1, dismissed: r.dismissed === 1 };
 }
 
 /** The stored judgments of a "new" score; null when there are none or they do not read. */
@@ -168,8 +169,11 @@ export function markSeen(db: Database, posting: number, now: Date): void {
 /** What a scoring run needs from a posting. */
 export type Pick = { id: number; title: string; company: string; place: string; cls: string; url: string; postedAt: string | null; prescore: number; feed: string; feedId: string; source: string; text: string; stale: boolean };
 
+/** `again`: "score again" on one posting. That one may be on the board (a posting taken there unscored can be scored later) or sent away (it is scored and stays sent away). */
 const notYet = (again: boolean) => `(m.id IS NULL OR (m.state = 'new' AND (m.profile_version <> (SELECT profile_version FROM people WHERE id = ${PERSON})${again ? " OR m.scoring = 'old'" : ""})))
-  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.posting = p.id)`;
+${again ? "" : `
+  AND NOT EXISTS (SELECT 1 FROM posting_dismissals d WHERE d.posting = p.id AND d.person = ${PERSON})
+  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.posting = p.id)`}`;
 const NOT_YET = notYet(false);
 
 /**
@@ -219,23 +223,33 @@ export function funnelCounts(db: Database, scope: Scope): { fresh: number; inSco
   return { fresh: n(""), inScope: n(` AND ${scopeSql(scope, "p.scope_class")}`), yourKind: n(` AND ${scopeSql(scope, "p.scope_class")} AND p.prescore >= ${KIND_MIN}`) };
 }
 
-/** Put the match on the board at "saved" and take it off the list. A posting already on the board is not added twice. */
+/** A posting the person may see, scored or not; a refusal when there is none. */
+const seeable = (db: Database, posting: number): boolean => db.query(`SELECT 1 FROM postings p WHERE p.id = ? AND ${VISIBLE}`).get(posting) !== null;
+
+/** Put the posting on the board at "saved" and take it off the list. A posting already on the board is not added twice. One with no score goes there too (it can be scored later). */
 export function toPipeline(db: Database, posting: number, now: Date): void {
   db.transaction(() => {
-    if (!db.query("SELECT 1 FROM matches WHERE person = ? AND posting = ?").get(PERSON, posting)) throw new Refused("no such match", 404);
+    const scored = db.query("SELECT 1 FROM matches WHERE person = ? AND posting = ?").get(PERSON, posting) !== null;
+    if (!scored && !seeable(db, posting)) throw new Refused("no such match", 404);
     try {
       create(db, { posting, stage: "saved" }, now);
     } catch (e) {
       if (!(e instanceof Refused && e.status === 409)) throw e;
     }
     db.query("UPDATE matches SET state = 'moved' WHERE person = ? AND posting = ?").run(PERSON, posting);
+    db.query("DELETE FROM posting_dismissals WHERE person = ? AND posting = ?").run(PERSON, posting);
   })();
 }
 
-/** "Not for me" hides a match; `undo` brings it back. */
+/** "Not for me" hides a posting; `undo` brings it back. A posting with no score is marked in `posting_dismissals`, one with a score keeps the state on its match. */
 export function dismiss(db: Database, posting: number, undo: boolean): void {
-  const r = db.query("UPDATE matches SET state = ? WHERE person = ? AND posting = ? AND state <> 'moved'").run(undo ? "new" : "dismissed", PERSON, posting);
-  if (!r.changes && !db.query("SELECT 1 FROM matches WHERE person = ? AND posting = ?").get(PERSON, posting)) throw new Refused("no such match", 404);
+  db.transaction(() => {
+    const has = db.query("SELECT 1 FROM matches WHERE person = ? AND posting = ?").get(PERSON, posting) !== null;
+    if (!has && !seeable(db, posting)) throw new Refused("no such match", 404);
+    if (has) db.query("UPDATE matches SET state = ? WHERE person = ? AND posting = ? AND state <> 'moved'").run(undo ? "new" : "dismissed", PERSON, posting);
+    if (undo) db.query("DELETE FROM posting_dismissals WHERE person = ? AND posting = ?").run(PERSON, posting);
+    else if (!has && !db.query("SELECT 1 FROM applications WHERE posting = ?").get(posting)) db.query("INSERT OR IGNORE INTO posting_dismissals (person, posting, at) VALUES (?, ?, ?)").run(PERSON, posting, new Date().toISOString());
+  })();
 }
 
 export const personScope = (db: Database): Scope => resolveHome(db).scope;

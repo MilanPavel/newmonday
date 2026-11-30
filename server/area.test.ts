@@ -6,6 +6,10 @@ import { AWAY_CAP, estimate, estimateKit, postingsInArea, refreshEstimates, remo
 import { openDb } from "./db.ts";
 import type { GolemHub } from "./golem/hub.ts";
 import type { GolemRuns, RunEvent, WorkflowName } from "./golem/types.ts";
+import { classifyVia, titleScope, type StoredPlace } from "./feeds/places.ts";
+import { dismissedPostings } from "./area.ts";
+import { saveMatch } from "./scoring.ts";
+import { candidates, pool } from "./matches.ts";
 import { EMPTY_PROFILE } from "./profile.ts";
 
 const NOW = new Date("2026-12-01T09:00:00Z");
@@ -309,5 +313,86 @@ describe("POST /api/postings/area/score", () => {
     expect(one.body.batch.items.map((i: any) => i.posting)).toEqual([id]);
     await new Promise((r) => setTimeout(r, 30));
     expect((await w.call("POST", "/api/postings/area/score", { bounds: { west: 1 } })).status).toBe(400);
+  });
+});
+
+describe("an unscored posting: Not for me and To pipeline (B.114)", () => {
+  test("Not for me hides it from the area and the pick, the dismissed list shows it, Bring it back undoes it", async () => {
+    const w = setup();
+    await w.confirm();
+    const id = seed(w.db, { title: "Data Engineer", how: "city", city: "Prague", cityLat: PRAGUE.lat, cityLon: PRAGUE.lon });
+    const other = seed(w.db, { title: "Data Analyst", how: "city", city: "Prague", cityLat: PRAGUE.lat, cityLon: PRAGUE.lon });
+    expect((await w.call("POST", `/api/matches/${id}/dismiss`)).status).toBe(200);
+    const area = (await w.call("GET", `/api/postings/area?${BOX_PRAGUE}`)).body;
+    expect(area.postings.map((p: any) => p.id)).toEqual([other]);
+    expect(area.counts.total).toBe(1);
+    expect(area.cities[0].count).toBe(1);
+    const gone = (await w.call("GET", "/api/postings/dismissed")).body.postings;
+    expect(gone).toMatchObject([{ id, score: null }]);
+    expect(dismissedPostings(w.db).map((p) => p.id)).toEqual([id]);
+    expect((await w.call("GET", `/api/postings/${id}`)).body.posting).toMatchObject({ dismissed: true, scored: false });
+    // the night does not pick it, and a person's "score the best here" does not either
+    expect(candidates(w.db, { scope: "anywhere", limit: 10 }).map((c) => c.id)).toEqual([other]);
+    expect(pool(w.db, "anywhere").map((c) => c.id)).toEqual([other]);
+    expect(candidates(w.db, { scope: "anywhere", limit: 10, only: id }).map((c) => c.id)).toEqual([id]);
+    // undo
+    await w.call("POST", `/api/matches/${id}/restore`);
+    expect((await w.call("GET", "/api/postings/dismissed")).body.postings).toEqual([]);
+    expect((await w.call("GET", `/api/postings/area?${BOX_PRAGUE}`)).body.postings.length).toBe(2);
+    expect(candidates(w.db, { scope: "anywhere", limit: 10 }).length).toBe(2);
+    expect((await w.call("POST", "/api/matches/99999/dismiss")).status).toBe(404);
+  });
+
+  test("a dismissed posting that is scored anyway stays dismissed until it is brought back", async () => {
+    const w = setup();
+    await w.confirm();
+    const id = seed(w.db, { title: "Data Engineer" });
+    await w.call("POST", `/api/matches/${id}/dismiss`);
+    saveMatch(w.db, id, { score: 80, verdict: "strong", reasons: [], gaps: [] } as never, 0, true, "r", NOW);
+    expect((w.db.query("SELECT state FROM matches WHERE posting = ?").get(id) as { state: string }).state).toBe("dismissed");
+    expect(dismissedPostings(w.db)).toEqual([]);
+    await w.call("POST", `/api/matches/${id}/restore`);
+    expect((w.db.query("SELECT state FROM matches WHERE posting = ?").get(id) as { state: string }).state).toBe("new");
+    expect(w.db.query("SELECT 1 FROM posting_dismissals").get()).toBeNull();
+  });
+
+  test("To pipeline puts it on the board without a score; it can be scored later and keeps its place", async () => {
+    const w = setup();
+    await w.confirm();
+    const a = seed(w.db, { title: "Data Engineer" });
+    const b = seed(w.db, { title: "Data Analyst" });
+    expect((await w.call("POST", `/api/matches/${a}/pipeline`)).status).toBe(200);
+    expect((await w.call("POST", `/api/matches/${b}/pipeline`)).status).toBe(200);
+    expect((await w.call("POST", `/api/matches/${a}/pipeline`)).status).toBe(200);
+    expect((await w.call("POST", "/api/matches/99999/pipeline")).status).toBe(404);
+    const board = (await w.call("GET", "/api/applications")).body.applications;
+    expect(board.map((c: any) => [c.posting, c.stage, c.score, c.verdict])).toEqual([[a, "saved", null, null], [b, "saved", null, null]]);
+    // the night leaves a card on the board alone, "score this posting" may take it
+    expect(candidates(w.db, { scope: "anywhere", limit: 10 })).toEqual([]);
+    expect(candidates(w.db, { scope: "anywhere", limit: 10, only: a }).map((c) => c.id)).toEqual([a]);
+    saveMatch(w.db, a, { score: 75, verdict: "strong", reasons: [], gaps: [] } as never, 0, true, "r", NOW);
+    expect((w.db.query("SELECT state FROM matches WHERE posting = ?").get(a) as { state: string }).state).toBe("moved");
+    const after = (await w.call("GET", "/api/applications")).body.applications;
+    expect(after.map((c: any) => [c.posting, c.position, c.score])).toEqual([[a, 0, 75], [b, 1, null]]);
+  });
+});
+
+describe("the remote label reads the title (B.114)", () => {
+  const sp = (title: string): StoredPlace => ({ text: "Remote", places: [], remote: true, scopeHint: [], ccHint: null, title });
+  const home = { lat: 49.2, lon: 16.6, cc: "CZ", roles: [], radiusKm: null } as never;
+  test("titleScope: only a place next to remote or only counts", () => {
+    expect(titleScope("Data Engineer - Brazil/Remote")).toEqual(["BR"]);
+    expect(titleScope("Data Engineer (US only)")).toEqual(["US"]);
+    expect(titleScope("Data Engineer, Remote Europe")).toEqual(["EU"]);
+    expect(titleScope("Data Engineer (Remote - Canada)")).toEqual(["CA"]);
+    expect(titleScope("Berlin Wall Designer")).toEqual([]);
+    expect(titleScope("Brazil Market Analyst")).toEqual([]);
+    expect(titleScope("Remote support for us")).toEqual([]);
+    expect(titleScope("Data Engineer")).toEqual([]);
+  });
+  test("the label says Brazil only; a title without a limit still says region not stated", () => {
+    expect(classifyVia(sp("Data Engineer - Brazil/Remote"), home)).toMatchObject({ cls: "rno", label: "Remote · Brazil only" });
+    expect(classifyVia(sp("Data Engineer"), home)).toMatchObject({ cls: "run", label: "Remote · region not stated" });
+    expect(classifyVia(sp("Berlin Wall Designer"), home).label).toBe("Remote · region not stated");
   });
 });

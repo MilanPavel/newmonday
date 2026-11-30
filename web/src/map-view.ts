@@ -2,7 +2,7 @@
    React (map-pane.tsx) owns the state; this class draws it. The library is passed in, so tests can hand it a fake. */
 import type * as MapLibre from "maplibre-gl";
 import type { MapInfo } from "./map-api.ts";
-import { circlePolygon, clampBox, type Bounds, type Box, type Mark } from "./map-data.ts";
+import { circlePolygon, clampBox, clusterTags, mergeMarks, type Bounds, type Box, type Mark } from "./map-data.ts";
 import { offlineStyle, paperize, type Style } from "./map-style.ts";
 
 export type Lib = typeof MapLibre;
@@ -24,11 +24,14 @@ export type Handlers = {
 
 export type Options = { info: MapInfo; handlers: Handlers; start?: Bounds; style?: Style };
 
-type Entry = { marker: MapLibre.Marker; el: HTMLElement; btn: HTMLButtonElement; mark: Mark; sig: string; /** The city bubble, shown in the row at the top edge because tags lie where it would be. */ chip?: HTMLButtonElement };
+type Entry = { marker: MapLibre.Marker; el: HTMLElement; btn: HTMLButtonElement; mark: Mark; /** What is drawn: the mark, or the one it was merged into when tags overlap (`mark` stays its own). */ shown: Mark; sig: string; /** The city bubble, shown in the row at the top edge because tags lie where it would be. */ chip?: HTMLButtonElement };
 
 /** A "without address" bubble (about 150 px wide) and a tag (about 40 px wide) both stand above their point: they overlap when the points are this close. */
 const CLASH_X = 95;
 const CLASH_Y = 28;
+/** A tag's size before it is measured (a score and a "+N"). */
+const TAG_W = 46;
+const TAG_H = 26;
 
 /** The style for the map: the offline file's, else OpenFreeMap's positron in paper. Throws when it cannot be had. */
 export async function styleFor(info: MapInfo, fetcher: typeof fetch = fetch): Promise<Style> {
@@ -139,16 +142,12 @@ export class MapView {
         btn.tabIndex = -1; // the list is the way to every posting; the marks are for the eye and the mouse
         wrap.appendChild(btn);
         const marker = new this.lib.Marker({ element: wrap, anchor: mark.kind === "circle" ? "center" : "bottom" }).setLngLat([mark.lng, mark.lat]).addTo(this.map);
-        e = { marker, el: wrap, btn, mark, sig: "" };
+        e = { marker, el: wrap, btn, mark, shown: mark, sig: "" };
         this.entries.set(mark.key, e);
         this.wire(e);
       }
       e.mark = mark;
-      const sig = `${mark.kind}|${mark.verdict}|${mark.text}|${mark.sub}|${mark.size}|${mark.more}|${mark.rough}|${mark.label}`;
-      if (e.sig !== sig) {
-        e.sig = sig;
-        this.draw(e);
-      }
+      e.shown = mark;
     }
     for (const [key, e] of this.entries) {
       if (keep.has(key)) continue;
@@ -166,7 +165,32 @@ export class MapView {
    */
   private arrange(): void {
     if (this.dead) return;
-    const tags = [...this.entries.values()].filter((e) => e.mark.kind === "tag").map((e) => this.map.project([e.mark.lng, e.mark.lat]));
+    // Tags that overlap on screen become one tag (the best score, "+N"); each is its own again once zoomed in far enough.
+    const tagEntries = [...this.entries.values()].filter((e) => e.mark.kind === "tag");
+    for (const e of tagEntries) e.el.style.display = "";
+    const spots = tagEntries.map((e) => {
+      const p = this.map.project([e.mark.lng, e.mark.lat]);
+      const best = e.mark.text === "–" ? -1 : Number(e.mark.text);
+      return { key: e.mark.key, x: p.x, y: p.y, w: e.el.offsetWidth || TAG_W, h: e.el.offsetHeight || TAG_H, best: Number.isFinite(best) ? best : -1, e };
+    });
+    const hidden = new Set<string>();
+    for (const g of clusterTags(spots)) {
+      const lead = g[0]!;
+      lead.e.shown = g.length > 1 ? mergeMarks(g.map((s) => s.e.mark)) : lead.e.mark;
+      for (const s of g.slice(1)) {
+        s.e.shown = s.e.mark;
+        s.e.el.style.display = "none";
+        hidden.add(s.key);
+      }
+    }
+    for (const e of this.entries.values()) {
+      const sig = `${e.shown.kind}|${e.shown.verdict}|${e.shown.text}|${e.shown.sub}|${e.shown.size}|${e.shown.more}|${e.shown.rough}|${e.shown.label}`;
+      if (e.sig !== sig) {
+        e.sig = sig;
+        this.draw(e);
+      }
+    }
+    const tags = spots.filter((s) => !hidden.has(s.key)).map((s) => ({ x: s.x, y: s.y }));
     for (const e of this.entries.values()) {
       if (e.mark.kind !== "bubble") continue;
       const p = this.map.project([e.mark.lng, e.mark.lat]);
@@ -192,7 +216,7 @@ export class MapView {
   }
 
   private draw(e: Entry): void {
-    const m = e.mark;
+    const m = e.shown;
     e.btn.setAttribute("aria-label", m.label);
     e.btn.title = m.label;
     if (m.kind === "circle") {
@@ -216,9 +240,9 @@ export class MapView {
     btn.addEventListener("dblclick", stop);
     btn.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      this.opts.handlers.onMark(e.mark);
+      this.opts.handlers.onMark(e.shown);
     });
-    btn.addEventListener("mouseenter", () => this.opts.handlers.onHover(e.mark.ids.length ? e.mark.ids : null));
+    btn.addEventListener("mouseenter", () => this.opts.handlers.onHover(e.shown.ids.length ? e.shown.ids : null));
     btn.addEventListener("mouseleave", () => this.opts.handlers.onHover(null));
   }
 
@@ -236,7 +260,7 @@ export class MapView {
   /** Mark the tags of the selected and hovered postings. */
   private highlight(): void {
     for (const e of this.entries.values()) {
-      const has = (id: number) => e.mark.ids.includes(id);
+      const has = (id: number) => e.shown.ids.includes(id);
       const hov = [...this.hover].some(has);
       const sel = this.selected !== null && has(this.selected);
       e.btn.classList.toggle("hov", hov);

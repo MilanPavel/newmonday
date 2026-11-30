@@ -107,6 +107,9 @@ export type Application = {
   interview?: Interview | null;
   /** The prep pack of the card's current round, if one was made. */
   pack?: { id: number; status: string } | null;
+  /** golem's score; null (or absent on an older server) when the card was taken to the board without one. */
+  score?: number | null;
+  verdict?: string | null;
 };
 /** The interview of a card: all null or empty until the person sets one. `place` never goes to golem. */
 export type Interview = { date: string | null; time: string | null; minutes: number | null; round: number | null; rounds: number | null; kind: string; place: string };
@@ -275,6 +278,13 @@ export async function fetchDismissed(): Promise<MatchRow[]> {
   return v["matches"] as MatchRow[];
 }
 
+/** The postings sent away while they had no score: the matches' dismissed list does not hold them. */
+export async function fetchDismissedPostings(): Promise<AreaPosting[]> {
+  const v = await call<unknown>("GET", "/api/postings/dismissed");
+  if (!isObj(v) || !Array.isArray(v["postings"])) throw new ApiError("/api/postings/dismissed: not the answer expected");
+  return v["postings"] as AreaPosting[];
+}
+
 // ---- the postings in a map area ----------------------------------------------------------------------------------------
 
 export type Bounds = { west: number; south: number; east: number; north: number };
@@ -324,7 +334,7 @@ export async function fetchArea(q: { bounds: Bounds | null; show: Show; remote: 
 }
 
 /** A posting as the feed gave it, scored or not: what the drawer of an unscored posting reads. */
-export type PostingDetail = { id: number; title: string; company: string; place: string; url: string | null; postedAt: string | null; ageDays: number | null; sourceName: string; text: string; remote: boolean; scored: boolean };
+export type PostingDetail = { id: number; title: string; company: string; place: string; url: string | null; postedAt: string | null; ageDays: number | null; sourceName: string; text: string; remote: boolean; scored: boolean; /** Sent away with "Not for me" while it had no score. */ dismissed?: boolean };
 
 export async function fetchPosting(id: number): Promise<PostingDetail> {
   const v = await call<{ posting?: PostingDetail }>("GET", `/api/postings/${id}`);

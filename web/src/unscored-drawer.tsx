@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useState } from "react";
-import { fetchPosting, type AreaPosting, type PostingDetail } from "./api.ts";
+import { dismissMatch, fetchPosting, moveToPipeline, restoreMatch, type AreaPosting, type PostingDetail } from "./api.ts";
 import { PostingText, postedWords } from "./match-drawer.tsx";
 import { estimateWord } from "./map-data.ts";
 import { message } from "./words.ts";
@@ -13,13 +13,15 @@ type Props = {
   onClose: () => void;
   /** Score this one posting. Rejects with a sentence when it cannot. */
   onScore: (id: number) => Promise<void>;
+  /** The person sent it to the pipeline or away, or brought it back. */
+  onActed: (what: "pipeline" | "dismissed" | "restored") => void;
 };
 
 /** The place of a posting in words: its address kind, or "city only". Anything the page does not know reads as city only. */
 export const placeWords = (p: AreaPosting): string => (p.remote ? "Remote" : p.hasAddress ? `${p.city} (address known)` : p.placeHow === "district" ? `${p.city} (district)` : `${p.city} (city only)`);
 
 /** A posting that has no score yet: what the quick estimate says, and one button to have golem score it. */
-export const UnscoredDrawer = forwardRef<HTMLDivElement, Props>(function UnscoredDrawer({ row, working, onClose, onScore }, ref) {
+export const UnscoredDrawer = forwardRef<HTMLDivElement, Props>(function UnscoredDrawer({ row, working, onClose, onScore, onActed }, ref) {
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [detail, setDetail] = useState<{ id: number; posting: PostingDetail } | { id: number; error: string } | null>(null);
@@ -46,7 +48,15 @@ export const UnscoredDrawer = forwardRef<HTMLDivElement, Props>(function Unscore
       },
     );
   };
+  const act = (what: () => Promise<unknown>, done: "pipeline" | "dismissed" | "restored") => {
+    setError(null);
+    what().then(
+      () => onActed(done),
+      (e: unknown) => setError(message(e)),
+    );
+  };
   const busy = working || starting;
+  const dismissed = posting?.dismissed === true;
   const from = row.placeSource ? (SOURCES[row.placeSource] ?? null) : null;
   return (
     <div className="t-drawer" role="dialog" aria-modal="false" aria-label={`${row.title}, ${row.company}`} tabIndex={-1} ref={ref}>
@@ -69,9 +79,23 @@ export const UnscoredDrawer = forwardRef<HTMLDivElement, Props>(function Unscore
           <small>{estimateWord(row.estimate)}</small>
         </div>
         <div className="t-acts">
-          <button type="button" className="t-btn p" aria-busy={busy} onClick={score}>
-            {busy ? "Scoring…" : "Score this posting"}
-          </button>
+          {dismissed ? (
+            <button type="button" className="t-btn p" onClick={() => act(() => restoreMatch(row.id), "restored")}>
+              Bring it back
+            </button>
+          ) : (
+            <>
+              <button type="button" className="t-btn p" aria-busy={busy} onClick={score}>
+                {busy ? "Scoring…" : "Score this posting"}
+              </button>
+              <button type="button" className="t-btn" onClick={() => act(() => moveToPipeline(row.id), "pipeline")}>
+                To pipeline
+              </button>
+              <button type="button" className="t-btn g" onClick={() => act(() => dismissMatch(row.id), "dismissed")}>
+                Not for me
+              </button>
+            </>
+          )}
         </div>
         {error ? (
           <p className="t-err t-wide" role="alert">

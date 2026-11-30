@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
 import type { Area } from "./api.ts";
 import { mapTilesText, type MapInfo } from "./map-api.ts";
-import { circlePolygon, CITY_ZOOM, clampBox, estimateWord, fromMatch, jumpBounds, marksFor, scopeBounds, viewOf } from "./map-data.ts";
+import { circlePolygon, CITY_ZOOM, clampBox, clusterTags, estimateWord, fromMatch, jumpBounds, marksFor, mergeMarks, scopeBounds, viewOf } from "./map-data.ts";
 import { state } from "./map-fake.ts";
 import { offlineStyle, paperize, type Style } from "./map-style.ts";
 import { areaOf, cityOnly, GENT, post, row, serve } from "./test-server.ts";
@@ -38,6 +38,17 @@ describe("what the map draws", () => {
     expect(tags[1]).toMatchObject({ verdict: "none" });
     const bubble = marks.find((m) => m.kind === "bubble")!;
     expect(bubble).toMatchObject({ text: "Gent · 2 without address", ids: [4, 3] });
+  });
+
+  test("tags that would overlap on screen are grouped around the best score; far ones stay alone", () => {
+    const spot = (key: string, x: number, y: number, best: number) => ({ key, x, y, w: 46, h: 26, best });
+    const groups = clusterTags([spot("a", 100, 100, 40), spot("b", 120, 110, 90), spot("c", 400, 100, 70), spot("d", 130, 300, -1)]);
+    expect(groups.map((g) => g.map((s) => s.key))).toEqual([["b", "a"], ["c"], ["d"]]);
+    const marks = marksFor(area([post(1, { score: 40, verdict: "maybe" as const }), post(2, { score: 91, verdict: "strong" as const, lat: post(1).lat! + 0.01 }), post(3, { estimate: 20, lat: post(1).lat! + 0.02 })]), CITY_ZOOM + 1, "all").filter((m) => m.kind === "tag");
+    const one = mergeMarks(marks);
+    expect(one).toMatchObject({ text: "91", sub: "+2", more: 2 });
+    expect(one.ids.sort()).toEqual([1, 2, 3]);
+    expect(one.label).toContain("3 postings close together, best 91");
   });
 
   test("company names show on the tags from a closer zoom", () => {
@@ -142,7 +153,7 @@ beforeEach(() => {
   window.localStorage.setItem("newmonday-layout", "split");
   window.location.hash = "#today";
   width(1440);
-  Object.assign(state, { map: null, fail: null, protocols: [], markers: [], workerUrl: "", zoom: 4, rendered: null });
+  Object.assign(state, { map: null, fail: null, protocols: [], markers: [], workerUrl: "", zoom: 4, scale: 1000, rendered: null });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -179,6 +190,7 @@ describe("the map on the Today page", () => {
   test("a posting opened in the drawer is marked on its tag, and the mark clears when it closes", async () => {
     const m = await open();
     m.zoom = 12;
+    state.scale = 60_000; // tags far enough apart not to merge
     await act(async () => m.fire("moveend"));
     const tag = await waitFor(() => {
       const t = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.textContent?.startsWith("91"));

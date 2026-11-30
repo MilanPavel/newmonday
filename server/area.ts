@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { Refused } from "./applications.ts";
 import { resolveHome } from "./feeds/home.ts";
 import { explainPrescore } from "./feeds/prescore.ts";
-import { EUROPE, km, remoteScope, type Place } from "./feeds/places.ts";
+import { EUROPE, km, titleScope, type Place } from "./feeds/places.ts";
 import { PLACE_HOWS, type PlaceHow } from "./placing.ts";
 import { EMPTY_PROFILE, PERSON, stored, type Profile } from "./profile.ts";
 import { verdictOf, type Verdict } from "./matches.ts";
@@ -95,7 +95,7 @@ export const AWAY_CAP = 35;
  */
 export function remoteAway(title: string, scopeClass: string, homeCc: string): boolean {
   if (scopeClass === "rno") return true;
-  const s = new Set(remoteScope(title));
+  const s = new Set(titleScope(title));
   if (!s.size || s.has("WORLD")) return false;
   return !(s.has(homeCc) || (EUROPE.has(homeCc) && s.has("EU")));
 }
@@ -198,7 +198,8 @@ const parsePlaces = (s: string): Place[] => {
 const LOAD = `SELECT p.id, p.title, p.company, p.place_label AS label, p.remote, p.lat, p.lon, p.place_how AS how, p.places, p.estimate, p.scope_class AS cls,
     m.score, m.verdict, m.profile_version <> (SELECT profile_version FROM people WHERE id = ${PERSON}) AS old
   FROM postings p LEFT JOIN matches m ON m.posting = p.id AND m.person = ${PERSON}
-  WHERE p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = ${PERSON}) AND (m.id IS NULL OR m.state <> 'dismissed')`;
+  WHERE p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = ${PERSON}) AND (m.id IS NULL OR m.state <> 'dismissed')
+  AND NOT EXISTS (SELECT 1 FROM posting_dismissals d WHERE d.posting = p.id AND d.person = ${PERSON})`;
 
 type Placed = { post: AreaPosting; city: { name: string; lat: number; lng: number } | null };
 
@@ -286,6 +287,22 @@ export function postingsInArea(db: Database, q: AreaQuery): AreaResult {
     cities: [...bubbles.values()].sort((a, b) => b.count - a.count || a.city.localeCompare(b.city)).slice(0, MAX_CITIES),
     remote: remote.filter(shows).sort(byRank).slice(0, q.limit),
   };
+}
+
+/** The postings the person sent away with "Not for me" while they had no score (the scored ones are in the matches' "dismissed" list), best estimate first. */
+export function dismissedPostings(db: Database): AreaPosting[] {
+  refreshEstimates(db);
+  const person = resolveHome(db);
+  const home = person.isDefault ? null : { lat: person.lat, lon: person.lon };
+  const rows = db
+    .query(
+      `SELECT p.id, p.title, p.company, p.place_label AS label, p.remote, p.lat, p.lon, p.place_how AS how, p.places, p.estimate, p.scope_class AS cls,
+         NULL AS score, NULL AS verdict, 0 AS old
+       FROM postings p JOIN posting_dismissals d ON d.posting = p.id AND d.person = ${PERSON}
+       WHERE p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = ${PERSON}) AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.posting = p.id AND m.person = ${PERSON})`,
+    )
+    .all() as Row[];
+  return rows.map((r) => place(r, home, person.cc).post).sort(byRank);
 }
 
 /** The query of `GET /api/postings/area`, checked. */

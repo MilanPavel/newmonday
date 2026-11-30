@@ -324,7 +324,8 @@ export async function postingText(db: Database, http: Http | undefined, row: Pic
 /** Save one score as the person's match for the posting; a batch and a night save it the same way. */
 export function saveMatch(db: Database, posting: number, s: Score, version: number, hadText: boolean, run: string, now: Date): void {
   db.query(
-    `INSERT INTO matches (person, posting, score, verdict, reasons, gaps, profile_version, had_text, run, scored_at, scoring, judged) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO matches (person, posting, score, verdict, reasons, gaps, profile_version, had_text, run, scored_at, scoring, judged, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+       CASE WHEN EXISTS (SELECT 1 FROM applications a WHERE a.posting = ?2) THEN 'moved' WHEN EXISTS (SELECT 1 FROM posting_dismissals d WHERE d.person = ?1 AND d.posting = ?2) THEN 'dismissed' ELSE 'new' END)
      ON CONFLICT (person, posting) DO UPDATE SET score = excluded.score, verdict = excluded.verdict, reasons = excluded.reasons, gaps = excluded.gaps,
        profile_version = excluded.profile_version, had_text = excluded.had_text, run = excluded.run, scored_at = excluded.scored_at, scoring = excluded.scoring, judged = excluded.judged`,
   ).run(PERSON, posting, s.score, s.verdict, JSON.stringify(s.reasons), JSON.stringify(s.gaps), version, hadText ? 1 : 0, run, now.toISOString(), s.judged ? "new" : "old", s.judged ? JSON.stringify(s.judged) : "");

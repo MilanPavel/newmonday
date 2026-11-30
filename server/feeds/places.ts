@@ -230,6 +230,35 @@ export function remoteScope(text: string, places: Place[] = []): string[] {
   return [...s];
 }
 
+/** Region words a title may name next to "remote" or "only", on top of the country names. */
+const TITLE_REGIONS = ["us", "usa", "u.s.", "uk", "eu", "europe", "emea", "eea", "worldwide", "anywhere", "north america", "americas", "latam", "apac"];
+const TITLE_NAMES = [...new Set([...Object.keys(COUNTRY).filter((n) => n.length > 3 || n === "us" || n === "uk"), ...TITLE_REGIONS])].sort((a, b) => b.length - a.length);
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const TITLE_RE = (() => {
+  const name = `(?<![\\p{L}\\p{N}])(${TITLE_NAMES.map(esc).join("|")})(?![\\p{L}\\p{N}])`;
+  const tie = "(?:remote|only)";
+  const gap = "[\\s/\\-\\u2013\\u2014(),|:]{0,4}(?:(?:in|from|within|across|based in)\\s+)?";
+  return { after: new RegExp(`${tie}${gap}${name}`, "giu"), before: new RegExp(`${name}${"[\\s/\\-\\u2013\\u2014(),|:]{0,4}"}(?:-?based\\s+)?${tie}`, "giu") };
+})();
+
+/**
+ * Who may apply to a remote job, read from its title, and only where the title names it plainly: a country or region
+ * next to "remote" or "only" ("... - Brazil/Remote", "Remote (US only)", "Remote Europe"). A name anywhere else in the title
+ * ("Berlin Wall Designer") says nothing. A set of "WORLD", "EU", "XX" and country codes, like `remoteScope`.
+ */
+export function titleScope(title: string): string[] {
+  const out = new Set<string>();
+  for (const re of [TITLE_RE.after, TITLE_RE.before]) {
+    re.lastIndex = 0;
+    for (let m = re.exec(title); m; m = re.exec(title)) {
+      const name = m[1] ?? "";
+      if (name.toLowerCase() === "us" && name !== "US") continue; // the word "us" is not the country
+      for (const c of remoteScope(name)) out.add(c);
+    }
+  }
+  return [...out];
+}
+
 // ---- the class of a posting ----------------------------------------------------------------------------------------
 
 /** What is kept of a posting's place, enough to classify it again for another home. */
@@ -239,6 +268,8 @@ export type StoredPlace = {
   remote: boolean | null;
   scopeHint: string[];
   ccHint: string | null;
+  /** The posting's title: a remote limit it names ("Brazil/Remote") counts like one in the place text. */
+  title?: string;
 };
 
 const spaced = (n: number) => n.toLocaleString("en").replace(/,/g, " ");
@@ -295,7 +326,7 @@ export function classifyVia(sp: StoredPlace, home: Home): { cls: PlaceClass; lab
     if (!sp.places.length && sp.ccHint && !isRemote) best = { cls: classOfCountry(sp.ccHint, home), label: sp.ccHint, via: "country" };
   }
   if (isRemote) {
-    const s = new Set([...sp.scopeHint, ...remoteScope(sp.text, sp.places)]);
+    const s = new Set([...sp.scopeHint, ...remoteScope(sp.text, sp.places), ...(sp.title ? titleScope(sp.title) : [])]);
     if (sp.ccHint) s.add(sp.ccHint);
     const open = s.has("WORLD") || s.has(home.cc) || (EUROPE.has(home.cc) && s.has("EU"));
     const cls: PlaceClass = open ? "rok" : s.size ? "rno" : "run";

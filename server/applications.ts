@@ -34,6 +34,9 @@ export type Application = {
   interview: Interview | null;
   /** The prep pack of the card's current round, if one was made (see prep.ts). */
   pack: { id: number; status: string } | null;
+  /** golem's score of the posting, or null when it was taken to the board without one ("not scored"). */
+  score: number | null;
+  verdict: string | null;
 };
 
 export type Board = { today: string; stages: readonly Stage[]; applications: Application[] };
@@ -80,6 +83,8 @@ type Row = {
   interview_rounds: number | null;
   interview_kind: string;
   interview_place: string;
+  score: number | null;
+  verdict: string | null;
 };
 
 /** The card's interview, or null when nothing of it is set. */
@@ -90,8 +95,8 @@ export const interviewOf = (r: Pick<Row, "interview_date" | "interview_time" | "
 
 const SELECT = `SELECT a.id, a.posting, p.title, p.company, p.place_label AS place, p.url, a.stage, a.position, a.note, a.next_step, a.next_date, a.stage_since,
   a.interview_date, a.interview_time, a.interview_minutes, a.interview_round, a.interview_rounds, a.interview_kind, a.interview_place,
-  p.closed_at IS NOT NULL AND p.feed <> 'manual' AS ad_closed
-  FROM applications a JOIN postings p ON p.id = a.posting`;
+  p.closed_at IS NOT NULL AND p.feed <> 'manual' AS ad_closed, m.score, m.verdict
+  FROM applications a JOIN postings p ON p.id = a.posting LEFT JOIN matches m ON m.posting = a.posting AND m.person = a.person`;
 
 export function board(db: Database, now: Date = new Date()): Board {
   const rows = db.query(`${SELECT} ORDER BY a.stage, a.position, a.id`).all() as Row[];
@@ -127,6 +132,8 @@ export function board(db: Database, now: Date = new Date()): Board {
       adClosed: r.ad_closed === 1,
       interview: interviewOf(r),
       pack: packs.get(r.id) ?? null,
+      score: r.score ?? null,
+      verdict: r.verdict ?? null,
     });
   }
   // Positions are dense, 0..n-1 in each stage, whatever the file holds.
