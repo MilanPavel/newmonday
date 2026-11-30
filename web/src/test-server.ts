@@ -77,6 +77,12 @@ export const row = (posting: number, o: Partial<MatchRow> = {}): MatchRow => ({
   newToday: false,
   seen: true,
   firstReason: `Reason one of ${posting}`,
+  lat: null,
+  lon: null,
+  placeHow: "",
+  office: null,
+  cityLat: null,
+  cityLon: null,
   ...o,
 });
 export const detail = (r: MatchRow, o: Partial<MatchDetail> = {}): MatchDetail => ({ ...r, reasons: ["Uses SQL and Python every day", "Pipelines are the whole job"], gaps: ["Asks for Kafka, which your profile does not list"], text: "Build the nightly pipeline.\n\n- SQL\n- Python", adClosed: false, ...o });

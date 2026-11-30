@@ -248,6 +248,13 @@ export type MatchRow = {
   seen: boolean;
   /** golem's first reason, shown on a row in list mode. */
   firstReason: string;
+  /** Where the posting is. lat and lon are its own point (an address, or its company's office), null for "city" and for no place; cityLat and cityLon are its city's point, drawn only as "no address". */
+  lat: number | null;
+  lon: number | null;
+  placeHow: "address" | "office" | "city" | "";
+  office: string | null;
+  cityLat: number | null;
+  cityLon: number | null;
 };
 export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string; adClosed: boolean };
 export type Candidate = { posting: number; title: string; company: string; place: string; cls: string; url: string | null; postedAt: string | null; ageDays: number | null; prescore: number; stale: boolean };

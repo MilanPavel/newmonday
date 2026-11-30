@@ -185,15 +185,6 @@ describe("the view switch: list · list + map · map", () => {
     expect(split().className).toContain("l-map");
   });
 
-  test("the map pane says the map arrives with the next update, and map-only offers the way back", async () => {
-    await shown();
-    expect(screen.getByRole("heading", { level: 2, name: "The map arrives with the next update" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Back to the list" })).toBeNull();
-    fireEvent.click(view("map"));
-    fireEvent.click(await screen.findByRole("button", { name: "Back to the list" }));
-    expect(split().className).toContain("l-list");
-  });
-
   test("every mode has the same list, and a blocked storage does not break the switch", async () => {
     const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("blocked");

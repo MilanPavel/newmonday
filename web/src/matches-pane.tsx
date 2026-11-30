@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchMatches, SCOPES, type MatchList, type MatchRow, type MatchSort, type Scope } from "./api.ts";
 import { useScoring, useSearch } from "./jobs.ts";
 import { ListFoot } from "./list-foot.tsx";
+import type { Pin } from "./map-data.ts";
 import { MapPane } from "./map-pane.tsx";
 import { MatchDrawer } from "./match-drawer.tsx";
 import { ageWords, countryOf, fmt, message, ROW_WORDS } from "./words.ts";
@@ -35,11 +36,11 @@ const SORTS: [MatchSort, string][] = [
 export type Opened = { id: number; hint: string; from: HTMLElement | null };
 
 /** One row: the score, the title (a blue dot while a strong match is unopened), who and where, then how old, how new and from where. */
-function Row({ m, on, onOpen }: { m: MatchRow; on: boolean; onOpen: (from: HTMLElement) => void }) {
+const Row = memo(function Row({ m, on, onOpen }: { m: MatchRow; on: boolean; onOpen: (m: MatchRow, from: HTMLElement) => void }) {
   const unseen = m.verdict === "strong" && !m.seen && m.state === "new";
   return (
     <li>
-      <button type="button" className={on ? "t-row sel" : "t-row"} data-id={m.posting} aria-current={on ? "true" : undefined} aria-haspopup="dialog" onClick={(e) => onOpen(e.currentTarget)}>
+      <button type="button" className={on ? "t-row sel" : "t-row"} data-id={m.posting} aria-current={on ? "true" : undefined} aria-haspopup="dialog" onClick={(e) => onOpen(m, e.currentTarget)}>
         <span className={`sc ${m.verdict}`}>
           {m.score}
           <span className="sr"> of 100, {m.verdict}</span>
@@ -78,6 +79,17 @@ function Row({ m, on, onOpen }: { m: MatchRow; on: boolean; onOpen: (from: HTMLE
       </button>
     </li>
   );
+});
+
+/** Whether the map has room: list + map needs a wide screen (on a phone the map is its own view). */
+function useRoom(): boolean {
+  const [wide, setWide] = useState(() => window.innerWidth > 720);
+  useEffect(() => {
+    const on = () => setWide(window.innerWidth > 720);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return wide;
 }
 
 type Props = {
@@ -106,6 +118,12 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
   const [reload, setReload] = useState(0);
   const [seen, setSeen] = useState<Set<number>>(() => new Set());
   const [toast, setToast] = useState<string | null>(null);
+  // The map: what the pointer is over, the office the list is narrowed to, and the nudges to the camera.
+  const [hover, setHover] = useState<number[]>([]);
+  const [narrow, setNarrow] = useState<{ ids: Set<number>; label: string } | null>(null);
+  const [focus, setFocus] = useState<{ id: number; n: number } | null>(null);
+  const [fit, setFit] = useState(0);
+  const room = useRoom();
   const rowsRef = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -188,9 +206,51 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
     target?.focus({ preventScroll: true });
   }, [opened]);
 
-  const open = (m: MatchRow, from: HTMLElement) => onOpen({ id: m.posting, hint: `${m.title}, ${m.company}`, from });
+  /** Open a match. From a row or a pin the map flies to it; from the map's tray it stays where it is. */
+  const open = (m: MatchRow, from: HTMLElement | null, fly = true) => {
+    onOpen({ id: m.posting, hint: `${m.title}, ${m.company}`, from });
+    if (fly) setFocus((f) => ({ id: m.posting, n: (f?.n ?? 0) + 1 }));
+  };
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  });
+  const openRow = useCallback((m: MatchRow, from: HTMLElement) => openRef.current(m, from), []);
+  const onPin = (pin: Pin) => {
+    if (pin.rows.length === 1) return open(pin.rows[0]!, null);
+    // An office with several jobs (or a city's no-address jobs): the list narrows to them, and the chip undoes it.
+    setNarrow({ ids: new Set(pin.rows.map((r) => r.posting)), label: pin.label });
+    setFocus((f) => ({ id: pin.rows[0]!.posting, n: (f?.n ?? 0) + 1 }));
+    top();
+  };
+  const pick = (s: Scope, fromMap = false) => {
+    setScope(s);
+    setNarrow(null);
+    if (!fromMap) setFit((n) => n + 1);
+    top();
+  };
+  // A match opened from a pin scrolls into view in the list.
+  useEffect(() => {
+    if (!opened) return;
+    const row = rowsRef.current?.querySelector<HTMLElement>(`[data-id="${opened.id}"]`);
+    row?.scrollIntoView?.({ block: "nearest" });
+  }, [opened?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The row the pointer is over on a pin shows too.
+  useEffect(() => {
+    const host = rowsRef.current;
+    if (!host) return;
+    for (const r of host.querySelectorAll<HTMLElement>(".t-row")) r.classList.toggle("hov", hover.includes(Number(r.dataset["id"])));
+  }, [hover, loaded, opened?.id]);
 
   const list = loaded?.list ?? null;
+  const rows = useMemo(
+    () =>
+      (list?.matches ?? [])
+        .filter((m) => dismissed || filter === "all" || (filter === "strong" ? m.verdict === "strong" : m.verdict !== "skip"))
+        .filter((m) => !narrow || narrow.ids.has(m.posting))
+        .map((m) => (seen.has(m.posting) ? { ...m, seen: true } : m)),
+    [list, dismissed, filter, seen, narrow],
+  );
   const busy = loaded !== null && loaded.key !== key;
   if (failed && !list) {
     return (
@@ -217,7 +277,6 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
     ["all", "all", c ? c.all : null],
     ["dismissed", "dismissed", c ? c.dismissed : null],
   ];
-  const rows = (list?.matches ?? []).filter((m) => dismissed || filter === "all" || (filter === "strong" ? m.verdict === "strong" : m.verdict !== "skip")).map((m) => (seen.has(m.posting) ? { ...m, seen: true } : m));
   const label = dismissed ? "Dismissed matches" : sort === "new" ? "Matches, newest first" : "Matches, best score first";
 
   return (
@@ -230,10 +289,7 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
               type="button"
               className={o.key === wanted ? "on" : undefined}
               aria-pressed={o.key === wanted}
-              onClick={() => {
-                setScope(o.key);
-                top();
-              }}
+              onClick={() => pick(o.key)}
             >
               {scopeLabel(o.key, o.label)}
             </button>
@@ -256,6 +312,16 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
             </button>
           ))}
         </div>
+        {narrow ? (
+          <span className="t-chip" role="status">
+            <span>
+              showing {rows.length} at {narrow.label}
+            </span>
+            <button type="button" aria-label="Show all the matches again" onClick={() => setNarrow(null)}>
+              ×
+            </button>
+          </span>
+        ) : null}
         <div className="t-seg t-order" role="group" aria-label="Order">
           {SORTS.map(([key, text]) => (
             <button
@@ -290,9 +356,16 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
                 Reading the matches…
               </p>
             ) : rows.length ? (
-              <ul aria-label={label}>
+              <ul
+                aria-label={label}
+                onMouseOver={(e) => {
+                  const id = Number((e.target as HTMLElement).closest<HTMLElement>("[data-id]")?.dataset["id"]);
+                  setHover((h) => (Number.isFinite(id) ? (h.length === 1 && h[0] === id ? h : [id]) : h.length ? [] : h));
+                }}
+                onMouseLeave={() => setHover((h) => (h.length ? [] : h))}
+              >
                 {rows.map((m) => (
-                  <Row key={m.posting} m={m} on={opened?.id === m.posting} onOpen={(from) => open(m, from)} />
+                  <Row key={m.posting} m={m} on={opened?.id === m.posting} onOpen={openRow} />
                 ))}
               </ul>
             ) : (
@@ -339,7 +412,22 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
             onClearSearch={searching.clear}
           />
         </div>
-        <MapPane only={layout === "map"} onList={() => setLayout("list")} />
+        <MapPane
+          visible={layout === "map" || (layout === "split" && room)}
+          only={layout === "map"}
+          rows={rows}
+          scope={wanted}
+          opened={opened?.id ?? null}
+          drawer={opened !== null}
+          hover={hover}
+          focus={focus}
+          fit={fit}
+          onList={() => setLayout("list")}
+          onPin={onPin}
+          onOpen={(m, from) => open(m, from, false)}
+          onHover={(ids) => setHover(ids ?? [])}
+          onScope={(s) => pick(s, true)}
+        />
         {opened ? (
           <MatchDrawer
             key={opened.id}

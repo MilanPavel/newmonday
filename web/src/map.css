@@ -1,0 +1,425 @@
+/* The map of the matches: MapLibre in paper, pins as markers over a clustering source. Tokens come from styles.css. */
+
+.t-map {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--sea);
+  isolation: isolate;
+}
+.t-map .t-mapgl {
+  position: absolute;
+  inset: 0;
+}
+.t-map .maplibregl-canvas {
+  outline: none;
+}
+.t-map .maplibregl-map:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.t-map .maplibregl-ctrl-attrib {
+  font: 10px var(--mono);
+  background: #f6f6f3cc;
+}
+.t-map .maplibregl-ctrl-attrib a {
+  color: var(--muted);
+}
+.t-map .maplibregl-ctrl-bottom-right {
+  /* the credit stays readable above the "run by golem" badge that sits in the screen's corner */
+  z-index: 2;
+  bottom: 58px;
+}
+
+/* the veil: while the map is drawn, and when it could not be */
+.mp-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--faint);
+  background: var(--sea);
+}
+.t-mapcard {
+  max-width: 360px;
+  padding: 18px 22px 20px;
+  text-align: center;
+  background: var(--paper);
+  border: 1px solid var(--line2);
+}
+.t-mapcard h2 {
+  margin: 8px 0 6px;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 720;
+}
+.t-mapcard p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.mp-acts {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.t-pin {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+/* pins: a marker wraps the button, because MapLibre moves the marker and the button is free to grow on hover */
+.mp-wrap {
+  pointer-events: none;
+  animation: mp-in 0.16s ease-out;
+}
+@keyframes mp-in {
+  from {
+    opacity: 0;
+  }
+}
+.mp {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 7px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+  color: #fff;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  cursor: pointer;
+  pointer-events: auto;
+  transform-origin: 50% 100%;
+  transition: transform 0.12s;
+}
+.mp::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 1px;
+  height: 6px;
+  background: var(--accent);
+}
+.mp.maybe {
+  color: var(--amber);
+  background: var(--paper);
+  border-color: var(--amber);
+}
+.mp.maybe::after {
+  background: var(--amber);
+}
+.mp.skip {
+  color: var(--faint);
+  background: var(--sunk);
+  border-color: var(--line2);
+}
+.mp.skip::after {
+  background: var(--line2);
+}
+.mp.cl {
+  color: var(--paper);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.mp.cl::after {
+  background: var(--ink);
+}
+.mp.city {
+  color: var(--muted);
+  background: var(--paper);
+  border: 1px dashed var(--line2);
+}
+.mp.city::after {
+  background: var(--line2);
+}
+.mp.city b {
+  color: var(--accent);
+  font-weight: 700;
+}
+.mp.city.maybe b {
+  color: var(--amber);
+}
+.mp.city.skip b {
+  color: var(--faint);
+}
+.mp .c {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  font-weight: 450;
+  opacity: 0.88;
+}
+.mp .x {
+  padding-left: 6px;
+  font-size: 10.5px;
+  font-weight: 450;
+  border-left: 1px solid currentColor;
+  opacity: 0.88;
+}
+.mp:hover,
+.mp.hov {
+  z-index: 5;
+  transform: scale(1.12);
+}
+.mp.hov {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mp.sel {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.mp:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* the home: a blue dot and its word */
+.mp-home {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px #fff, 0 0 0 4px var(--accent);
+  pointer-events: none;
+}
+.mp-home-l {
+  position: absolute;
+  right: 17px;
+  top: -3px;
+  font-size: var(--t-label);
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+}
+
+/* what lies over the map */
+.mp-legend {
+  position: absolute;
+  left: 14px;
+  top: 12px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  max-width: calc(100% - 140px);
+  padding: 5px 10px;
+  font-size: 11px;
+  color: var(--muted);
+  background: #f6f6f3e6;
+  border: 1px solid var(--line);
+}
+.mp-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  vertical-align: -1px;
+  background: var(--paper);
+}
+.mp-legend i.strong {
+  background: var(--accent);
+}
+.mp-legend i.maybe {
+  border: 1px solid var(--amber);
+}
+.mp-legend i.several {
+  background: var(--ink);
+}
+.mp-legend i.nocity {
+  border: 1px dashed var(--line2);
+}
+.mp-zoom {
+  position: absolute;
+  right: 14px;
+  top: 12px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border: 1px solid var(--line2);
+}
+.mp-zoom button {
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.mp-zoom button:last-child {
+  border: 0;
+  font-size: 12px;
+}
+.mp-zoom button:hover {
+  background: var(--accent-soft);
+}
+.mp-zoom button:focus-visible {
+  outline-offset: -2px;
+}
+.mp-hint {
+  position: absolute;
+  right: 58px;
+  top: 16px;
+  z-index: 2;
+  padding: 2px 6px;
+  font-size: var(--t-label);
+  color: var(--faint);
+  background: #f6f6f3cc;
+  pointer-events: none;
+}
+.mp-trays {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(440px, calc(100% - 28px));
+  max-height: 45%;
+  overflow: auto;
+}
+.mp-tray {
+  padding: 8px 10px;
+  background: var(--paper);
+  border: 1px solid var(--line2);
+}
+.mp-tray-h {
+  margin: 0 0 6px;
+  font-size: var(--t-label);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.mp-tray-h b {
+  color: var(--ink);
+}
+.mp-tray .rr {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mp-tray button {
+  padding: 2px 7px;
+  font: inherit;
+  font-size: var(--t-small);
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.mp-tray button:hover,
+.mp-tray button.on {
+  border-color: var(--accent);
+}
+.mp-tray button.on {
+  background: var(--accent-soft);
+}
+.mp-tray b {
+  margin-right: 6px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.mp-tray b.maybe {
+  color: var(--amber);
+}
+.mp-tray b.skip {
+  color: var(--faint);
+}
+
+/* the list side of the link: the row under a pin the pointer is on, and the chip that undoes "this office only" */
+.t-row.hov {
+  background: var(--paper);
+}
+.t-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 4px 2px 8px;
+  font-size: var(--t-small);
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+}
+.t-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.t-chip button {
+  padding: 0 4px;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-wrap {
+    animation: none;
+  }
+  .mp {
+    transition: none;
+  }
+}
+
+/* a phone: the map is its own view, full width under the filters, and the pane has the height of the screen */
+@media (max-width: 720px) {
+  .t-split.l-map .t-map {
+    height: calc(100dvh - var(--header-h) - 120px);
+    min-height: 420px;
+  }
+  .mp-hint {
+    display: none;
+  }
+  .mp-legend {
+    max-width: calc(100% - 64px);
+    left: 10px;
+    top: 10px;
+    gap: 2px 10px;
+    font-size: var(--t-label);
+  }
+  .mp-zoom {
+    right: 10px;
+    top: 10px;
+  }
+  .mp-zoom button {
+    width: 36px;
+    height: 36px;
+  }
+  .mp-trays {
+    left: 10px;
+    bottom: 10px;
+    /* clear of the "run by golem" badge in the screen's corner */
+    max-width: calc(100% - 140px);
+  }
+}

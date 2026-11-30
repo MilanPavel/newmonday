@@ -28,6 +28,7 @@ import { mcpView, setSiteEnabled } from "./mcp.ts";
 import type { Adapter, Http } from "./feeds/types.ts";
 import { GEOCODERS, geocoderSetting, setGeocoder, type Geocoder } from "./geocode.ts";
 import { listOffices, officesState, requestOffices } from "./offices.ts";
+import { mapInfo, serveTiles } from "./map.ts";
 import type { PlacesCaps } from "./placesStep.ts";
 
 export type Stats = {
@@ -89,6 +90,8 @@ export type AppDeps = {
   geocoder?: Geocoder;
   /** What the places step may spend in a night; 5 companies and 30 requests by default. */
   placesCaps?: PlacesCaps;
+  /** The offline map file (`map.pmtiles` in the data folder). When it exists the map uses it and no tile request leaves the machine. */
+  tilesFile?: string | null;
 };
 
 /** The handler, and the night shift and the hourly read behind it: the caller starts their timers and stops them. */
@@ -524,6 +527,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       return json({ me: me ?? null });
     }
     if (path === "/api/stats") return json(stats(db, now()));
+    if (path === "/api/map") return json(mapInfo(db, deps.tilesFile));
+    if (path === "/api/map/tiles.pmtiles") return serveTiles(req, deps.tilesFile);
     if (path === "/api/sources") return json(sources(db, q.get("scope"), now()));
     if (path.startsWith("/api/sources/")) return sourcesApi(path.slice("/api/sources/".length), q);
     if (path === "/api/companies") return json({ companies: companies(db) });
