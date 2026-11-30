@@ -210,6 +210,20 @@ const slugs = (name: string): string[] => {
   return [...new Set([plain, dashed, camel].filter(Boolean))];
 };
 
+/**
+ * Stop following a company: its row goes, and the postings it held are closed now. Nothing reads a company that is not followed,
+ * so no later read would ever close them. Closed, never deleted. Null when there is no such company.
+ */
+export function unfollow(db: Database, id: number, now: Date = new Date()): { name: string; closed: number } | null {
+  const c = db.query("SELECT name, feed, slug FROM companies WHERE id = ?").get(id) as { name: string; feed: string; slug: string } | null;
+  if (!c) return null;
+  return db.transaction(() => {
+    const closed = db.query("UPDATE postings SET closed_at = ? WHERE feed = ? AND source = ? AND closed_at IS NULL AND owner IS NULL").run(now.toISOString(), c.feed, c.slug).changes;
+    db.query("DELETE FROM companies WHERE id = ?").run(id);
+    return { name: c.name, closed };
+  })();
+}
+
 /** "Follow a company": try the name on each company feed and keep the first that answers with postings. */
 export async function follow(db: Database, http: Http, name: string, adapters: Adapter[] = ADAPTERS, now: () => Date = () => new Date()): Promise<FollowResult> {
   const steps: FollowStep[] = [];
