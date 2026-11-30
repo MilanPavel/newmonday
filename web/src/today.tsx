@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { fetchToday, followNight, runNight, type Night, type Stats, type Today, type TodayMatch } from "./api.ts";
 import { MatchesPane, type Opened } from "./matches-pane.tsx";
 import { NightLine } from "./night-line.tsx";
-import { dateLine, dayWords, hourText, message, plural, splitBrief } from "./words.ts";
+import { dateLine, dayWords, hourText, message, plural } from "./words.ts";
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -173,7 +173,7 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
   const running = live !== null && live.status === "running";
   const last = today.night && today.night.status !== "running" ? today.night : (today.log.find((n) => n.status !== "running") ?? null);
   const first = today.log.length === 0 && !running;
-  const brief = today.brief ? splitBrief(today.brief.text) : null;
+  const brief = today.brief;
   const staleBrief = today.brief && new Date(today.brief.at).toDateString() !== now.toDateString();
   const openMatch = (m: TodayMatch, from: HTMLElement | null) => setOpened({ id: m.posting, hint: `${m.title}, ${m.company}`, from });
   // The server says how old the data is in one line; only a warning belongs on the page (older than, or sources that need a look).
@@ -197,7 +197,7 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
     );
   } else if (brief) {
     headline = brief.headline;
-    body = brief.rest ? <Linked text={brief.rest} top={today.top} onOpen={openMatch} /> : null;
+    body = brief.text ? <Linked text={brief.text} top={today.top} onOpen={openMatch} /> : null;
   } else {
     headline = "No brief this morning.";
     body = last && last.status === "failed" ? "The last night failed before golem could write one; the line below says why." : last ? "The last night scored nothing, so golem had nothing to write about." : "No night has scored anything yet.";

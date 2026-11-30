@@ -329,7 +329,7 @@ async def test_nightly_scout_scores_each_posting_and_briefs_the_top(
 ) -> None:
     world = build(
         {
-            "brief of at most": {"brief": "Job 1 fits best."},
+            "headline: one short": {"headline": "Job 1 stands out.", "brief": "Job 1 fits best."},
             "Job 0 at": {**SCORE, "score": 30, "verdict": "skip"},
             "Job 1 at": {**SCORE, "score": 90},
             "Job 2 at": {**SCORE, "score": 60, "verdict": "maybe"},
@@ -344,8 +344,23 @@ async def test_nightly_scout_scores_each_posting_and_briefs_the_top(
     assert [s["id"] for s in out["scores"]] == ["p0", "p1", "p2", "p3"]
     assert out["top"] == ["p1", "p3", "p2"]
     assert out["brief"] == "Job 1 fits best."
+    assert out["headline"] == "Job 1 stands out."
+    assert len(out["headline"]) <= 60
     assert len(world.model.prompts) == 5
     assert "Job 0" not in world.model.prompts[-1]
+
+
+async def test_nightly_scout_keeps_a_brief_when_the_model_gives_no_headline(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    world = build({"headline: one short": {"brief": "Job 0 fits."}, "Job 0 at": SCORE})
+    run_id = await world.start(
+        world.service(), "nightly_scout", {"profile": PROFILE, "postings": postings(1)}
+    )
+    await world.until(run_id, "done")
+    out = await world.result(run_id)
+    assert out["headline"] == ""
+    assert out["brief"] == "Job 0 fits."
 
 
 async def test_nightly_scout_with_no_postings_asks_no_one(
@@ -356,7 +371,7 @@ async def test_nightly_scout_with_no_postings_asks_no_one(
         world.service(), "nightly_scout", {"profile": PROFILE, "postings": []}
     )
     await world.until(run_id, "done")
-    assert await world.result(run_id) == {"scores": [], "top": [], "brief": ""}
+    assert await world.result(run_id) == {"scores": [], "top": [], "headline": "", "brief": ""}
 
 
 async def test_nightly_scout_fails_when_one_score_does_not_fit(

@@ -1,0 +1,56 @@
+import type { SiteRun } from "./mcp.ts";
+
+/** How long a step's short note and the headline may be. */
+export const SHORT_NOTE = 160;
+export const MAX_HEADLINE = 60;
+
+const flat = (s: string): string => s.replace(/\s+/g, " ").trim();
+
+/** The first sentence of a text, on one line, cut at `max` characters (at a word, with "…") when it is longer. */
+export function firstSentence(text: string, max = SHORT_NOTE): string {
+  const one = flat(text);
+  const end = /[.!?](?=\s|$)/.exec(one);
+  const sentence = end ? one.slice(0, end.index + 1) : one;
+  if (sentence.length <= max) return sentence;
+  const cut = sentence.slice(0, max - 1);
+  const at = cut.lastIndexOf(" ");
+  return `${(at > max / 2 ? cut.slice(0, at) : cut).replace(/[\s,;:.]+$/, "")}…`;
+}
+
+/** What a known golem error says, in plain words; else the error's first sentence. */
+export function plainReason(raw: string): string {
+  const t = raw.toLowerCase();
+  if (/unknown tool|no such tool|tool .{0,40}not (?:found|available|registered)|unknown mcp/.test(t)) return "golem does not have this site's tools (check the MCP servers in golem)";
+  if (/denied|not allowed|permission|forbidden|refused/.test(t)) return "golem did not allow the call";
+  if (/time(?:d)? ?out|deadline|no answer|did not answer/.test(t)) return "no answer in time";
+  return firstSentence(raw, 100);
+}
+
+/** One site in a few words: "StartupJobs.cz: golem does not have this site's tools (…)". */
+export function siteShort(s: SiteRun): string {
+  if (s.status === "done") return `${s.name}: ${s.added} new ${s.added === 1 ? "find" : "finds"}${s.reason ? ` (${plainReason(s.reason)})` : ""}`;
+  return `${s.name}: ${s.reason ? plainReason(s.reason) : s.status === "failed" ? "failed" : "not reached"}`;
+}
+
+/** The short form of a step's note: the first sentence; for the job-site search a few words per site. */
+export function shortNote(key: string, note: string, sites: SiteRun[]): string {
+  if (key === "mcp" && sites.length > 0) return firstSentence(sites.map(siteShort).join("; "), 400);
+  return firstSentence(note);
+}
+
+/** A headline golem wrote, if it is fit to show: one line, one to 60 characters, no score numbers. Else "". */
+export function cleanHeadline(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const h = raw.trim();
+  if (h === "" || h.length > MAX_HEADLINE || /[\r\n]/.test(h)) return "";
+  if (/\d{2,}|\/\s*100|%/.test(h)) return "";
+  return h;
+}
+
+/** The headline the code makes from how many roles of the night's best are a strong fit. */
+export function madeHeadline(strong: number): string {
+  if (strong <= 0) return "Nothing stood out last night.";
+  if (strong === 1) return "One role stands out.";
+  const words = ["", "", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+  return `${words[strong] ?? strong} roles stand out.`;
+}

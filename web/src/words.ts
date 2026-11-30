@@ -74,35 +74,32 @@ export const countryOf = (home: string): string | null => {
 
 const STEP_FAILED: Record<NightStep["key"], string> = { ingest: "reading the feeds failed", mcp: "searching the job sites failed", pick: "picking failed", scout: "scoring failed", places: "placing the postings failed" };
 
+/** A step's note in a few words: the server's short form; for a note it did not shorten, the note itself. */
+export const stepShort = (s: NightStep): string => s.short ?? s.note;
+
 /** Why a night is red, in a few words: the failed step and what it said, else the night's own error. */
-export function failure(n: Night): string {
+export function failure(n: Night, detail = true): string {
   const step = n.steps.find((s) => s.status === "failed");
-  if (step) return step.note ? `${STEP_FAILED[step.key]}: ${step.note}` : STEP_FAILED[step.key];
+  if (step) return detail && stepShort(step) ? `${STEP_FAILED[step.key]}: ${stepShort(step)}` : STEP_FAILED[step.key];
   return n.error ?? "the night failed";
 }
 
 /** The first step that was skipped with a reason (golem was not there, the profile was not confirmed), else null. */
 export function skipped(n: Night): string | null {
   const step = n.steps.find((s) => s.status === "skipped" && (s.key === "scout" || s.key === "pick") && s.note);
-  return step ? step.note : null;
+  return step ? stepShort(step) : null;
 }
 
 /** What a night did, in one line: "9 feeds read · 131 new · 12 of 12 scored", then why it failed or what it skipped. */
-export function nightFacts(n: Night): string[] {
+export function nightFacts(n: Night, detail = true): string[] {
   if (n.status === "running") return ["under way"];
   const parts = [`${plural(n.feeds, "feed")} read`, `${fmt(n.added)} new`];
   if (n.scored > 0 || (n.picked > 0 && n.status !== "failed")) parts.push(`${fmt(n.scored)} of ${fmt(n.picked)} scored`);
   if (n.cost !== null) parts.push(`cost ${n.cost.toFixed(2)}`);
-  if (n.status === "failed") parts.push(failure(n));
+  if (n.status === "failed") parts.push(failure(n, detail));
   else {
     const s = skipped(n);
     if (s) parts.push(s);
   }
   return parts;
-}
-
-/** Splits golem's brief into the headline (its first paragraph, as one line) and the rest. */
-export function splitBrief(text: string): { headline: string; rest: string } {
-  const [first = "", ...more] = text.trim().split(/\n\s*\n/);
-  return { headline: first.replace(/\s*\n\s*/g, " ").trim(), rest: more.join("\n\n").trim() };
 }

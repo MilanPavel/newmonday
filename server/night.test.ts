@@ -67,6 +67,7 @@ class ScoutRuns implements GolemRuns {
   error = "the model did not answer";
   garbage = false;
   startError: Error | null = null;
+  headline: unknown = "Two roles stand out.";
   brief = "Two roles stand out: the platform one for its SQL work, the analytics one for the team.";
   scores = new Map<string, number>();
   async start(name: WorkflowName, input: Record<string, unknown>, who: { user: string }) {
@@ -105,7 +106,7 @@ class ScoutRuns implements GolemRuns {
       return { id: p.id, score, reasons: ["Uses the tools you list", "  Same\n  field "], gaps: ["No streaming experience"], verdict: score >= 70 ? "strong" : score >= 40 ? "maybe" : "skip" };
     });
     const top = [...scores].sort((a, b) => b.score - a.score).slice(0, 3).map((s) => s.id);
-    return { scores, top, brief: this.brief };
+    return { scores, top, headline: this.headline, brief: this.brief };
   }
   async *events(id: string): AsyncGenerator<RunEvent> {
     const site = this.searched.find((s) => s.id === id)?.input.sites[0] as string | undefined;
@@ -174,6 +175,39 @@ function setup(o: { mcpTimeout?: number; confirm?: boolean; budget?: number; run
 const count = (db: Database, sql: string): number => (db.query(sql).get() as { n: number }).n;
 
 describe("a night", () => {
+  test("keeps golem's headline when it is short and has no score numbers", async () => {
+    const { db, shift } = setup();
+    await shift.runNow();
+    await shift.idle();
+    expect(shift.current()!.headline).toBe("Two roles stand out.");
+    expect(db.query("SELECT headline FROM nights").get()).toEqual({ headline: "Two roles stand out." });
+    expect(shift.recent(1)[0]!.headline).toBe("Two roles stand out.");
+  });
+
+  test("drops a headline that is missing, too long, several lines or has a score", async () => {
+    for (const bad of [undefined, "", "x".repeat(61), "One\ntwo", "Role one scores 85 of 100.", 7]) {
+      const { shift, runs } = setup();
+      runs.headline = bad;
+      await shift.runNow();
+      await shift.idle();
+      expect(shift.current()!.headline, String(bad)).toBe("");
+      expect(shift.current()!.brief).toContain("Two roles stand out");
+    }
+  });
+
+  test("a step's short note is its first sentence, at most 160 characters, for new and old nights", async () => {
+    const { db, shift } = setup();
+    await shift.runNow();
+    await shift.idle();
+    for (const s of shift.current()!.steps) expect(s.short.length).toBeLessThanOrEqual(160);
+    // an older night: steps stored without `short`
+    db.query("UPDATE nights SET steps = ?").run(JSON.stringify([{ key: "ingest", title: "Read the feeds", status: "failed", note: `${"word ".repeat(80)}end. Second sentence.` }]));
+    const old = shift.recent(1)[0]!.steps[0]!;
+    expect(old.short.length).toBeLessThanOrEqual(160);
+    expect(old.short.endsWith("…")).toBe(true);
+    expect(old.note).toContain("Second sentence.");
+  });
+
   test("has five recorded steps: feeds read, job sites searched, candidates picked, golem scores and writes the brief, places", async () => {
     const { db, shift, runs } = setup();
     const started = await shift.runNow();
@@ -571,6 +605,19 @@ describe("the API", () => {
     expect(+new Date(body.nextAt)).toBeGreaterThan(+clock.t);
   });
 
+  test("a night without a headline gets one made from its strong matches, never the paragraph", async () => {
+    const { call, app, db } = make();
+    await call("POST", "/api/night/run");
+    await app.night.idle();
+    // scores are 90, 80, 70 for the three best: all strong
+    db.query("UPDATE nights SET headline = ''").run();
+    expect((await call("GET", "/api/today")).body.brief.headline).toBe("Three roles stand out.");
+    db.query("UPDATE matches SET verdict = 'maybe' WHERE score < 90").run();
+    expect((await call("GET", "/api/today")).body.brief.headline).toBe("One role stands out.");
+    db.query("UPDATE matches SET verdict = 'maybe'").run();
+    expect((await call("GET", "/api/today")).body.brief.headline).toBe("Nothing stood out last night.");
+  });
+
   test("run now starts a night; today then holds its brief, the top matches and what needs you", async () => {
     const { call, app } = make();
     const run = await call("POST", "/api/night/run");
@@ -580,6 +627,7 @@ describe("the API", () => {
     const t = (await call("GET", "/api/today")).body;
     expect(t.night.status).toBe("done");
     expect(t.brief.text).toContain("Two roles stand out");
+    expect(t.brief.headline).toBe("Two roles stand out.");
     expect(t.top).toHaveLength(3);
     expect(t.top[0]).toMatchObject({ score: 90, verdict: "strong" });
     expect(t.needs.strong).toBeUndefined();
@@ -852,6 +900,22 @@ describe("a site that fails, is slow or is off", () => {
     expect(mcpView(db, at(1, 9)).sites[1]!.searchedToday).toBe(2);
   });
 
+  test("a failing site has a short reason in plain words and golem's raw text kept whole", async () => {
+    const { shift, runs } = setup();
+    const raw = `unknown tool "search_offers"; available tools: ${Array.from({ length: 20 }, (_, i) => `tool_${i}`).join(", ")}`;
+    runs.sites.set("startupjobs", SJ);
+    runs.sites.set("hitprace", { postings: [], found: 0, errors: [raw] });
+    await shift.runNow();
+    await shift.idle();
+    const step = shift.current()!.steps[1]!;
+    expect(step.short).toContain("Hitprace.cz: golem does not have this site's tools (check the MCP servers in golem)");
+    expect(step.short).not.toContain("tool_7");
+    expect(step.note).toContain("tool_19");
+    // the brief names the site in the same few words
+    expect(shift.current()!.brief).toContain("Hitprace.cz (golem does not have this site's tools");
+    expect(shift.current()!.brief).not.toContain("tool_7");
+  });
+
   test("a site that does not answer in time is given up on and the night goes on", async () => {
     const { db, shift, runs } = setup({ mcpTimeout: 20 });
     runs.sites.set("startupjobs", SJ);
@@ -861,7 +925,7 @@ describe("a site that fails, is slow or is off", () => {
     const n = shift.current()!;
     expect(n.mcp.map((s) => s.status)).toEqual(["done", "failed"]);
     expect(n.mcp[1]!.reason).toBe("Hitprace.cz did not answer within 1 seconds");
-    expect(n.brief).toContain("Hitprace.cz (Hitprace.cz did not answer");
+    expect(n.brief).toContain("Hitprace.cz (no answer in time)");
     expect(n.scored).toBeGreaterThan(0);
     expect(rows(db)).toHaveLength(1);
   });

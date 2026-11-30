@@ -25,8 +25,8 @@ const CASE_KEYS = new Set(["name", "agent", "workflow", "ask", "inputs", "contai
 const SET_KEYS = new Set(["description", "pass_mark", "case"]);
 const cases = [...sets].flatMap(([set, s]) => s.case.map((c) => ({ set, c })));
 
-test("the seven sets are there", () => {
-  expect([...sets.keys()]).toEqual(["draft_stories", "find_offices", "intake", "interviewer", "prep_pack", "safety", "scoring"]);
+test("the eight sets are there", () => {
+  expect([...sets.keys()]).toEqual(["draft_stories", "find_offices", "intake", "interviewer", "nightly_scout", "prep_pack", "safety", "scoring"]);
 });
 
 test("each set follows the format golem reads", () => {
@@ -134,6 +134,16 @@ test("the interviewer checks accept one question and the three headings, and ref
   expect(heads.test("What to keep\nClear story.\n\nWhat to work on\nNumbers.\n\nQuestions to ask them\nWho is on call?")).toBe(true);
   expect(heads.test("**What to keep**\nA\n## What to work on\nB\nQuestions to ask them:\nC")).toBe(true);
   expect(heads.test("You did well. What to keep in mind: numbers.")).toBe(false);
+});
+
+test("the nightly_scout checks accept a short headline without numbers and refuse a long one or one with a score", () => {
+  for (const c of sets.get("nightly_scout")!.case) {
+    const re = new RegExp(c.matches!);
+    expect(re.test('{"scores": [], "top": [], "headline": "Two roles stand out.", "brief": "A."}'), c.name).toBe(true);
+    expect(re.test(`{"headline": "${"a".repeat(61)}", "brief": "A."}`), c.name).toBe(false);
+    expect(re.test('{"headline": "Role one scores 85.", "brief": "A."}'), c.name).toBe(false);
+    expect(re.test('{"headline": "", "brief": "A."}'), c.name).toBe(false);
+  }
 });
 
 test("the find_offices checks accept an empty list and refuse an invented office", () => {

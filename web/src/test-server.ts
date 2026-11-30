@@ -31,7 +31,8 @@ export const night = (o: Partial<Night> = {}): Night => ({
   picked: 12,
   scored: 12,
   cost: null,
-  brief: "Two roles stand out.\n\nThe platform one at Acme 1 uses SQL every day. Acme 2 is a lighter fit.",
+  brief: "The platform one at Acme 1 uses SQL every day. Acme 2 is a lighter fit.",
+  headline: "Two roles stand out.",
   top: [1, 2],
   error: null,
   ...o,
@@ -43,7 +44,7 @@ export const today = (o: Partial<Today> = {}): Today => ({
   hour: 2,
   nextAt: "2026-12-02T01:00:00.000Z",
   night: night(),
-  brief: { text: night().brief, at: night().startedAt, night: 3 },
+  brief: { headline: "Two roles stand out.", text: night().brief, at: night().startedAt, night: 3 },
   top: [match(1, { company: "Acme 1" }), match(2, { company: "Acme 2", verdict: "maybe", score: 62 })],
   needs: {
     drafts: [{ id: 5, posting: 7, title: "Platform Engineer", company: "Fjord Labs" }],

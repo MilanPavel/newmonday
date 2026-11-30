@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
-import { dateLine, nightFacts, nightWhen, splitBrief } from "./words.ts";
+import { dateLine, nightFacts, nightWhen, stepShort } from "./words.ts";
 import { match, night, serve, today, type Fake } from "./test-server.ts";
 
 let fake: Fake;
@@ -24,8 +24,8 @@ const band = async () => (await screen.findByRole("heading", { level: 1, name: "
 describe("the words of the page", () => {
   test("the date, the brief and the night", () => {
     expect(dateLine(new Date(2026, 10, 30))).toBe("Monday 30 November");
-    expect(splitBrief("Three roles stand out.\n\nThe first is best.\nThe second is near.")).toEqual({ headline: "Three roles stand out.", rest: "The first is best.\nThe second is near." });
-    expect(splitBrief("One line only")).toEqual({ headline: "One line only", rest: "" });
+    expect(stepShort({ key: "mcp", title: "Search", status: "done", note: "full", short: "short" })).toBe("short");
+    expect(stepShort({ key: "mcp", title: "Search", status: "done", note: "full" })).toBe("full");
     const now = new Date(2026, 11, 1, 9, 0);
     expect(nightWhen(new Date(2026, 11, 1, 2, 0).toISOString(), now)).toBe("last night 02:00");
     expect(nightWhen(new Date(2026, 10, 30, 23, 30).toISOString(), now)).toBe("last night 23:30");
@@ -35,12 +35,21 @@ describe("the words of the page", () => {
 });
 
 describe("the headline: golem's brief", () => {
-  test("the first paragraph is the headline, the rest is the short text, under today's date", async () => {
+  test("the headline is golem's short one, the brief is text under it, under today's date", async () => {
     render(<App />);
     const b = await band();
     expect(within(b).getByText(/^[A-Z][a-z]+ \d{1,2} [A-Z][a-z]+$/)).toBeTruthy();
     expect(b.querySelector(".t-brief")!.textContent).toContain("The platform one at Acme 1 uses SQL every day. Acme 2 is a lighter fit.");
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+
+  test("a long brief stays body text: the headline is the server's short one, never the paragraph", async () => {
+    const long = "Harbor Labs is the best fit for its SQL work and a team in your city, and Northwind is close behind but asks for Kafka. ".repeat(6).trim();
+    fake.today = today({ brief: { headline: "Three roles stand out.", text: long, at: new Date().toISOString(), night: 3 } });
+    render(<App />);
+    const h = await screen.findByRole("heading", { level: 1, name: "Three roles stand out." });
+    expect(h.textContent).toBe("Three roles stand out.");
+    expect(h.closest(".t-band")!.querySelector(".t-brief")!.textContent).toBe(long);
   });
 
   test("a company the brief names opens that match in the drawer", async () => {
@@ -53,7 +62,7 @@ describe("the headline: golem's brief", () => {
   });
 
   test("shows what golem wrote as text, never as HTML", async () => {
-    fake.today = today({ brief: { text: 'Look at <b>this</b>.\n\n<img src="x" onerror="alert(1)"> one.', at: new Date().toISOString(), night: 3 }, top: [match(1, { title: "<i>Engineer</i>" })] });
+    fake.today = today({ brief: { headline: "Look at <b>this</b>.", text: '<img src="x" onerror="alert(1)"> one.', at: new Date().toISOString(), night: 3 }, top: [match(1, { title: "<i>Engineer</i>" })] });
     const { container } = render(<App />);
     const h = await screen.findByRole("heading", { level: 1, name: "Look at <b>this</b>." });
     expect(h).toBeTruthy();
@@ -62,7 +71,7 @@ describe("the headline: golem's brief", () => {
   });
 
   test("a brief from an earlier day says which", async () => {
-    fake.today = today({ brief: { text: "Old news.", at: "2026-11-02T01:00:00.000Z", night: 3 } });
+    fake.today = today({ brief: { headline: "Nothing stood out last night.", text: "Old news.", at: "2026-11-02T01:00:00.000Z", night: 3 } });
     render(<App />);
     expect(await screen.findByText(/brief of \d{1,2} Nov/)).toBeTruthy();
   });
@@ -132,8 +141,39 @@ describe("the night line", () => {
     await screen.findByRole("heading", { level: 1 });
     const line = document.querySelector(".t-night") as HTMLElement;
     expect(line.className).toContain("bad");
-    expect(line.textContent).toContain("reading the feeds failed: no feed answered");
+    expect(line.textContent).toContain("reading the feeds failed");
     expect(within(line).getByText("Failed:")).toBeTruthy();
+    // the reason is a step under the line
+    const steps = screen.getByRole("list", { name: "What failed" });
+    expect(steps.textContent).toContain("Read the feeds: no feed answered");
+    expect(within(steps).queryByRole("button", { name: "more" })).toBeNull();
+  });
+
+  test("a failed job-site step says a few words per site, with golem's raw text behind more", async () => {
+    const raw = `unknown tool "search_offers"; available tools: ${Array.from({ length: 20 }, (_, i) => `tool_${i}`).join(", ")}. Available tools: ${Array.from({ length: 20 }, (_, i) => `tool_${i}`).join(", ")}`;
+    const failed = night({
+      id: 8,
+      status: "failed",
+      brief: "",
+      top: [],
+      scored: 0,
+      steps: [{ key: "mcp", title: "Search the job sites", status: "failed", note: `Site A: failed, ${raw}; Site B: failed, timed out`, short: "Site A: golem does not have this site's tools (check the MCP servers in golem); Site B: no answer in time" }],
+    });
+    fake.today = today({ night: failed, log: [failed], brief: null, top: [] });
+    render(<App />);
+    await screen.findByRole("heading", { level: 1 });
+    const steps = screen.getByRole("list", { name: "What failed" });
+    expect(steps.textContent).toContain("Site A: golem does not have this site's tools");
+    const more = within(steps).getByRole("button", { name: "more" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    const full = steps.querySelector(".t-full") as HTMLElement;
+    expect(full.hidden).toBe(true);
+    fireEvent.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(more.textContent).toBe("less");
+    expect(full.hidden).toBe(false);
+    expect(full.textContent).toContain("tool_19");
+    expect(more.getAttribute("aria-controls")).toBe(full.id);
   });
 
   test("a night that skipped scoring says why in the line", async () => {

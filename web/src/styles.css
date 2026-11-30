@@ -1386,6 +1386,12 @@ a.btn {
   font-weight: 780;
   letter-spacing: -0.025em;
   overflow-wrap: anywhere;
+  /* A last guard: a headline that is too long never takes more than two lines. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 .t-brief {
   max-width: 74ch;
@@ -1480,12 +1486,29 @@ a.btn {
   font-size: var(--t-small);
 }
 .t-steps li {
+  max-width: 90ch;
   padding: 2px 0;
 }
 .t-steps i {
   margin-right: 6px;
   font-style: normal;
   font-weight: 700;
+}
+.t-more {
+  font-size: inherit;
+}
+.t-full {
+  display: block;
+  max-width: 74ch;
+  margin: 4px 0 4px 18px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line2);
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.t-full[hidden] {
+  display: none;
 }
 .t-steps li.ok i {
   color: var(--green);
