@@ -102,16 +102,16 @@ function fakeHttp(routes: Record<string, unknown>): Http & { seen: string[] } {
 
 const hubOf = (runs: GolemRuns): GolemHub => ({ get: async () => runs });
 
-type Seed = { feed?: string; feedId?: string; source?: string; title: string; company?: string; cls?: string; prescore?: number; text?: string; closed?: boolean; postedAt?: string | null };
+type Seed = { feed?: string; feedId?: string; source?: string; title: string; company?: string; cls?: string; prescore?: number; text?: string; closed?: boolean; postedAt?: string | null; firstSeen?: string };
 let counter = 0;
 function seed(db: Database, o: Seed): number {
   counter++;
   const r = db
     .query(
       `INSERT INTO postings (feed, feed_id, source, company, title, url, posted_at, place_label, scope_class, prescore, text, first_seen, last_seen, closed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'Brno', ?, ?, ?, '2026-11-20T00:00:00Z', '2026-11-30T00:00:00Z', ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'Brno', ?, ?, ?, ?, '2026-11-30T00:00:00Z', ?)`,
     )
-    .run(o.feed ?? "remotive", o.feedId ?? `f${counter}`, o.source ?? "", o.company ?? `Co ${counter}`, o.title, `https://jobs.example.test/p/${counter}`, o.postedAt === undefined ? "2026-11-28" : o.postedAt, o.cls ?? "near", o.prescore ?? 88, o.text ?? "", o.closed ? "2026-11-30T00:00:00Z" : null);
+    .run(o.feed ?? "remotive", o.feedId ?? `f${counter}`, o.source ?? "", o.company ?? `Co ${counter}`, o.title, `https://jobs.example.test/p/${counter}`, o.postedAt === undefined ? "2026-11-28" : o.postedAt, o.cls ?? "near", o.prescore ?? 88, o.text ?? "", o.firstSeen ?? "2026-11-20T00:00:00Z", o.closed ? "2026-11-30T00:00:00Z" : null);
   return Number(r.lastInsertRowid);
 }
 
@@ -653,5 +653,42 @@ describe("without golem", () => {
   test("a golem that is there is reported so", async () => {
     const { call } = setup();
     expect((await call("GET", "/api/matches")).body.golem).toEqual({ available: true, reason: null });
+  });
+});
+
+describe("how fresh a match is", () => {
+  const score = (db: Database, posting: number, n: number) =>
+    db.query("INSERT INTO matches (person, posting, score, verdict, profile_version, scored_at) VALUES (1, ?, ?, 'strong', (SELECT profile_version FROM people WHERE id = 1), '2026-12-01T00:00:00Z')").run(posting, n);
+
+  test("an ad first seen today is new today, and the list can be sorted by age", async () => {
+    const s = setup();
+    await s.confirm();
+    const old = seed(s.db, { title: "Old", firstSeen: "2026-11-20T10:00:00Z" });
+    const newer = seed(s.db, { title: "Newer", firstSeen: "2026-11-30T10:00:00Z" });
+    const today = seed(s.db, { title: "Today", firstSeen: "2026-12-01T07:00:00Z" });
+    score(s.db, old, 90);
+    score(s.db, newer, 80);
+    score(s.db, today, 70);
+    const byScore = (await s.call("GET", "/api/matches")).body.matches;
+    expect(byScore.map((m: any) => m.title)).toEqual(["Old", "Newer", "Today"]);
+    expect(byScore.map((m: any) => m.newToday)).toEqual([false, false, true]);
+    expect(byScore[2].firstSeen).toBe("2026-12-01T07:00:00Z");
+    const byAge = (await s.call("GET", "/api/matches?sort=new")).body.matches;
+    expect(byAge.map((m: any) => m.title)).toEqual(["Today", "Newer", "Old"]);
+    expect((await s.call("GET", "/api/matches?sort=nonsense")).body.matches.map((m: any) => m.title)).toEqual(["Old", "Newer", "Today"]);
+  });
+
+  test("a closed ad leaves Matches and the night's candidates", async () => {
+    const s = setup();
+    await s.confirm();
+    const open = seed(s.db, { title: "Open" });
+    const gone = seed(s.db, { title: "Gone" });
+    score(s.db, open, 80);
+    score(s.db, gone, 85);
+    expect((await s.call("GET", "/api/matches")).body.matches.map((m: any) => m.title)).toEqual(["Gone", "Open"]);
+    s.db.query("UPDATE postings SET closed_at = '2026-12-01T00:00:00Z' WHERE id = ?").run(gone);
+    const after = (await s.call("GET", "/api/matches")).body;
+    expect(after.matches.map((m: any) => m.title)).toEqual(["Open"]);
+    expect(after.counts.all).toBe(1);
   });
 });

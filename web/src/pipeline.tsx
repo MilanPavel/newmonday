@@ -65,6 +65,7 @@ function Card({ a, today, selected, lifted, dragging, onOpen, onDragStart, onDra
           {due ? <em className="due">{due === "late" ? "overdue" : "due today"}</em> : null}
         </span>
         <span className="days">{inStage(a)}</span>
+        {a.adClosed ? <span className="tag warn">ad closed</span> : null}
         {a.studio && DRAFT_WORDS[a.studio.status] ? <span className={`draftflag ${a.studio.status}`}>{DRAFT_WORDS[a.studio.status]}</span> : null}
       </button>
     </li>
@@ -107,7 +108,7 @@ function Panel({ a, today, onClose, onSave, onMove, onDelete }: {
         {a.place ? ` · ${a.place}` : ""} · {inStage(a)}
         {due ? <em className="due">{due === "late" ? "overdue" : "due today"}</em> : null}
       </p>
-      <p className="muted">{a.url ? <a href={a.url} target="_blank" rel="noreferrer">the posting</a> : <span className="faint">no link to the posting</span>}</p>
+      <p className="muted">{a.url ? <a href={a.url} target="_blank" rel="noreferrer">the posting</a> : <span className="faint">no link to the posting</span>}{a.adClosed ? <> <span className="tag warn">ad closed</span> <span className="faint">the feed no longer lists it</span></> : null}</p>
       <p className="muted">
         <a className="btn" href={`#studio/${a.posting}`}>
           {a.studio && (a.studio.status === "kept" || a.studio.status === "revised") ? "Open the draft" : a.studio && (a.studio.status === "running" || a.studio.status === "waiting") ? "Open the studio" : "Prepare the application"}

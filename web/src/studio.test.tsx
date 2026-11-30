@@ -42,7 +42,7 @@ const view = (status: PrepStatus, o: Partial<PrepView> = {}): PrepView => ({
 const kept = (o: Partial<PrepView> = {}) =>
   view("kept", { finishedAt: "2026-12-01T09:10:00Z", changedCv: { text: "Alex Sample | alex.sample@example.test\n\nData engineer, six years of SQL and pipelines.\n", unplaced: [1] }, ...o });
 
-type Server = { info: StudioInfo; apps: Application[]; events: PrepView[]; open: ReadableStreamDefaultController<Uint8Array> | null; startStatus: number; answerStatus: number };
+type Server = { info: StudioInfo; apps: Application[]; events: PrepView[]; open: ReadableStreamDefaultController<Uint8Array> | null; startStatus: number; answerStatus: number; adCheck?: { state: string; notice: string | null } };
 let server: Server;
 let calls: { method: string; url: string; body: any }[];
 const enc = new TextEncoder();
@@ -73,7 +73,7 @@ beforeEach(() => {
       if (url === "/api/studio/7" && method === "GET") return Response.json(server.info);
       if (url === "/api/studio/7/prepare") {
         if (server.startStatus !== 201) return Response.json({ error: "golem could not start the run: daemon refused", golem: false }, { status: server.startStatus });
-        return Response.json({ preparation: view("running", { steps: [], draft: null, research: "", links: [] }) }, { status: 201 });
+        return Response.json({ preparation: { ...view("running", { steps: [], draft: null, research: "", links: [] }), ...(server.adCheck ? { adCheck: server.adCheck } : {}) } }, { status: 201 });
       }
       if (url === "/api/preparations/5/events") {
         return new Response(
@@ -120,6 +120,23 @@ describe("the studio before a draft", () => {
     expect(calls.find((c) => c.url === "/api/studio/7/prepare")?.body).toEqual({ questions: "Why Acme?\nNotice period?" });
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
     await axeOk();
+  });
+
+  test("a closed ad gives a notice and the draft goes on all the same", async () => {
+    server.adCheck = { state: "closed", notice: "The ad's page says it is gone. It may be closed. You can still prepare an application." };
+    await shown();
+    expect(screen.queryByText(/may be closed/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Prepare the application" }));
+    await screen.findByText("golem is working on it");
+    expect(screen.getByText(/The ad's page says it is gone/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
+  test("an ad the feed dropped is said at once, and the button is not disabled", async () => {
+    server.info = info({ posting: { ...info().posting, closed: true } });
+    await shown();
+    expect(screen.getByText(/The feed no longer lists this ad/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Prepare the application" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   test("without a stored CV it says so and links to the profile", async () => {

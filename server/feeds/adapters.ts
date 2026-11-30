@@ -39,6 +39,7 @@ const greenhouse: Adapter = {
   feed: "greenhouse",
   name: "Greenhouse",
   group: "boards",
+  validators: true,
   async fetch(company, http) {
     const c = need(company);
     const r = await http.getJson(`https://boards-api.greenhouse.io/v1/boards/${enc(c.slug)}/jobs`, { conditional: true });
@@ -70,6 +71,7 @@ const lever: Adapter = {
   feed: "lever",
   name: "Lever",
   group: "boards",
+  validators: true,
   async fetch(company, http) {
     const c = need(company);
     const r = await http.getJson(`https://api.lever.co/v0/postings/${enc(c.slug)}?mode=json`, { conditional: true });
@@ -105,6 +107,7 @@ const ashby: Adapter = {
   feed: "ashby",
   name: "Ashby",
   group: "boards",
+  validators: true,
   async fetch(company, http) {
     const c = need(company);
     const r = await http.getJson(`https://api.ashbyhq.com/posting-api/job-board/${enc(c.slug)}`, { conditional: true });
@@ -186,6 +189,7 @@ const workable: Adapter = {
   feed: "workable",
   name: "Workable",
   group: "boards",
+  validators: true,
   async fetch(company, http) {
     const c = need(company);
     const r = await http.getJson(`https://apply.workable.com/api/v1/widget/accounts/${enc(c.slug)}`, { conditional: true });
@@ -224,6 +228,7 @@ const remotive: Adapter = {
   feed: "remotive",
   name: "Remotive",
   group: "remote",
+  validators: true,
   async fetch(_c, http) {
     const r = await http.getJson("https://remotive.com/api/remote-jobs", { conditional: true });
     if ("notModified" in r) return { postings: [], notModified: true };
@@ -242,6 +247,7 @@ const remoteok: Adapter = {
   feed: "remoteok",
   name: "Remote OK",
   group: "remote",
+  validators: true,
   async fetch(_c, http) {
     const r = await http.getJson("https://remoteok.com/api", { conditional: true });
     if ("notModified" in r) return { postings: [], notModified: true };

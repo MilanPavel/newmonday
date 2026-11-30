@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { Refused, create } from "./applications.ts";
+import { Refused, create, dayOf } from "./applications.ts";
 import { resolveHome, scopeSql, type Scope } from "./feeds/home.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
 import { PERSON } from "./profile.ts";
@@ -34,6 +34,10 @@ export type MatchRow = {
   /** False when no text could be had and the score rests on title, company and place. */
   hadText: boolean;
   scoredAt: string;
+  /** When newmonday first saw the ad. */
+  firstSeen: string;
+  /** First seen today, local time. */
+  newToday: boolean;
 };
 
 export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string };
@@ -56,21 +60,24 @@ const list = (v: string): string[] => {
   }
 };
 
-const COLUMNS = `m.posting, p.title, p.company, p.place_label AS place, p.scope_class AS cls, p.url, p.posted_at AS postedAt, p.prescore,
+const COLUMNS = `m.posting, p.title, p.company, p.place_label AS place, p.scope_class AS cls, p.url, p.posted_at AS postedAt, p.prescore, p.first_seen AS firstSeen,
   m.score, m.verdict, m.state, m.had_text AS hadText, m.scored_at AS scoredAt,
   m.profile_version <> (SELECT profile_version FROM people WHERE id = m.person) AS stale`;
 const FROM = "FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND p.closed_at IS NULL";
 
-type Raw = Omit<MatchRow, "ageDays" | "url" | "stale" | "hadText"> & { url: string; stale: number; hadText: number };
+type Raw = Omit<MatchRow, "ageDays" | "url" | "stale" | "hadText" | "newToday"> & { url: string; stale: number; hadText: number };
 
-const shape = (r: Raw, now: Date): MatchRow => ({ ...r, url: safeUrl(r.url), ageDays: ageOf(r.postedAt, now), stale: r.stale === 1, hadText: r.hadText === 1 });
+const shape = (r: Raw, now: Date): MatchRow => ({ ...r, url: safeUrl(r.url), ageDays: ageOf(r.postedAt, now), stale: r.stale === 1, hadText: r.hadText === 1, newToday: dayOf(new Date(r.firstSeen)) === dayOf(now) });
 
 export type Counts = { all: number; strong: number; maybe: number; skip: number; dismissed: number; stale: number; waiting: number };
 
 export type MatchList = { scope: Scope; matches: MatchRow[]; counts: Counts; candidates: Candidate[] };
 
-/** The matches in a scope, best score first; `dismissed` shows the ones the person sent away instead of the live ones. */
-export function listMatches(db: Database, q: { scope: Scope; verdict: Verdict | null; dismissed: boolean }, now: Date): MatchList {
+export type Sort = "score" | "new";
+export const isSort = (v: unknown): v is Sort => v === "score" || v === "new";
+
+/** The matches in a scope, best score first (or the ads seen most recently first, with `sort: "new"`); `dismissed` shows the ones the person sent away instead of the live ones. */
+export function listMatches(db: Database, q: { scope: Scope; verdict: Verdict | null; dismissed: boolean; sort?: Sort }, now: Date): MatchList {
   const inScope = `AND ${scopeSql(q.scope, "p.scope_class")}`;
   const n = (where: string): number => (db.query(`SELECT COUNT(*) AS n ${FROM} ${inScope} ${where}`).get(PERSON) as { n: number }).n;
   const counts: Counts = {
@@ -88,7 +95,7 @@ export function listMatches(db: Database, q: { scope: Scope; verdict: Verdict | 
     where.push("m.verdict = ?");
     args.push(q.verdict);
   }
-  const rows = db.query(`SELECT ${COLUMNS} ${FROM} ${inScope} AND ${where.join(" AND ")} ORDER BY m.score DESC, p.prescore DESC, m.posting DESC LIMIT 300`).all(PERSON, ...args) as Raw[];
+  const rows = db.query(`SELECT ${COLUMNS} ${FROM} ${inScope} AND ${where.join(" AND ")} ORDER BY ${q.sort === "new" ? "p.first_seen DESC, m.score DESC" : "m.score DESC, p.prescore DESC"}, m.posting DESC LIMIT 300`).all(PERSON, ...args) as Raw[];
   const waiting = candidates(db, { scope: q.scope, limit: MAX_BATCH });
   counts.waiting = waitingCount(db, q.scope);
   return { scope: q.scope, matches: rows.map((r) => shape(r, now)), counts, candidates: waiting.map((c) => ({ posting: c.id, title: c.title, company: c.company, place: c.place, cls: c.cls, url: safeUrl(c.url), postedAt: c.postedAt, ageDays: ageOf(c.postedAt, now), prescore: c.prescore, stale: c.stale })) };

@@ -120,6 +120,13 @@ describe("the Today screen", () => {
     expect(within(log).getByText(/started by you/)).toBeTruthy();
   });
 
+  test("says in one line how fresh the data is", async () => {
+    server.today = today({ fresh: "Data is fresh: 9 sources read, the newest 3 h ago, the oldest 5 h ago." });
+    render(<App />);
+    const brief = await screen.findByRole("region", { name: "The brief" });
+    expect(within(brief).getByText("Data is fresh: 9 sources read, the newest 3 h ago, the oldest 5 h ago.")).toBeTruthy();
+  });
+
   test("shows what golem wrote as text, never as HTML", async () => {
     server.today = today({
       brief: { text: 'Look at <b>this</b> <img src="x" onerror="alert(1)"> one.', at: "2026-12-01T01:00:00.000Z", night: 3 },

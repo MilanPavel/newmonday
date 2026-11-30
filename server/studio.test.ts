@@ -5,6 +5,7 @@ import { createApp } from "./app.ts";
 import { openDb } from "./db.ts";
 import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import { ENDED, type GolemRuns, type Review, type RunEvent, type RunState, type Verdict, type WorkflowName } from "./golem/types.ts";
+import type { Http } from "./feeds/types.ts";
 import { applyChanges, linksIn, readDraft, relayPreparation, type PrepOut, type PrepView } from "./studio.ts";
 
 const NOW = new Date("2026-12-01T09:00:00Z");
@@ -135,11 +136,11 @@ function seed(db: Database, o: { title?: string; company?: string; text?: string
   );
 }
 
-function setup(o: { hub?: GolemHub; db?: Database; cv?: string | null; confirm?: boolean } = {}) {
+function setup(o: { hub?: GolemHub; db?: Database; cv?: string | null; confirm?: boolean; http?: Http } = {}) {
   const db = o.db ?? openDb(":memory:");
   const runs = new PrepRuns();
   const hub = o.hub ?? hubOf(runs);
-  const app = createApp(db, "/nonexistent-web-dir", { now: () => NOW, golem: hub });
+  const app = createApp(db, "/nonexistent-web-dir", { now: () => NOW, golem: hub, ...(o.http ? { http: o.http } : {}) });
   const call = async (method: string, path: string, body?: unknown) => {
     const res = await app(new Request(`http://x${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }));
     const text = await res.text();
@@ -570,6 +571,55 @@ describe("cancel, failure, no golem and reload", () => {
     expect(events.text.startsWith("data: ")).toBe(true);
     expect(events.text).toContain('"status":"kept"');
     expect((await s.call("GET", "/api/preparations/99/events")).status).toBe(404);
+  });
+});
+
+describe("before the draft: is the ad still there", () => {
+  const web = (status: number, seen: string[] = []): Http => ({
+    getJson: async () => ({ notModified: true }),
+    check: async (url) => {
+      seen.push(url);
+      return { status, url };
+    },
+  });
+
+  test("a closed ad gives a notice, and the draft is prepared all the same", async () => {
+    const seen: string[] = [];
+    const s = setup({ http: web(404, seen) });
+    await s.ready();
+    const res = await s.prepare();
+    expect(res.status).toBe(201);
+    expect(res.body.preparation).toMatchObject({ status: "running" });
+    expect(res.body.preparation.adCheck.state).toBe("closed");
+    expect(res.body.preparation.adCheck.notice).toContain("still prepare");
+    expect(s.runs.started).toHaveLength(1);
+    expect(seen).toHaveLength(1);
+  });
+
+  test("an open ad gives no notice; a page that does not answer does not stop anything", async () => {
+    const open = setup({ http: web(200) });
+    await open.ready();
+    expect((await open.prepare()).body.preparation.adCheck).toEqual({ state: "open", notice: null });
+    const failing = setup({ http: { getJson: async () => ({ notModified: true }), check: async () => Promise.reject(new Error("no route")) } });
+    await failing.ready();
+    const res = await failing.prepare();
+    expect(res.status).toBe(201);
+    expect(res.body.preparation.adCheck).toEqual({ state: "unknown", notice: null });
+  });
+
+  test("no request is made when the draft is refused first", async () => {
+    const seen: string[] = [];
+    const s = setup({ http: web(404, seen), cv: null });
+    await s.ready();
+    expect((await s.prepare()).status).toBe(409);
+    expect(seen).toEqual([]);
+  });
+
+  test("the studio screen says when the feed no longer lists the ad", async () => {
+    const s = setup();
+    expect((await s.call("GET", `/api/studio/${s.posting}`)).body.posting.closed).toBe(false);
+    s.db.query("UPDATE postings SET closed_at = 't' WHERE id = ?").run(s.posting);
+    expect((await s.call("GET", `/api/studio/${s.posting}`)).body.posting.closed).toBe(true);
   });
 });
 

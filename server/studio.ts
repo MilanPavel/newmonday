@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { create, Refused } from "./applications.ts";
+import type { Http } from "./feeds/types.ts";
 import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import { personUser } from "./golem/select.ts";
 import { REMOVED, stripContacts } from "./golem/strip.ts";
@@ -44,6 +45,29 @@ export type PrepView = {
 
 /** What the page hears from a preparation: its whole state after each change. */
 export type PrepOut = { kind: "view"; view: PrepView } | { kind: "error"; message: string };
+
+/** What one look at the ad's link found. Only "closed" has a notice: the person is told, and may still go on. */
+export type AdCheck = { state: "open" | "closed" | "unknown"; notice: string | null };
+
+/**
+ * Is the ad still there? One polite request through the HTTP client, once, before a draft is asked for. It never
+ * refuses and never throws: a feed that no longer lists the ad, a 404 or 410, or a redirect to an error page says
+ * "closed"; anything else, or no answer, says "unknown" without a notice.
+ */
+export async function checkAd(db: Database, http: Http | undefined, posting: number): Promise<AdCheck> {
+  const p = db.query("SELECT url, feed, closed_at AS closedAt FROM postings WHERE id = ?").get(posting) as { url: string; feed: string; closedAt: string | null } | null;
+  if (!p || p.feed === "manual") return { state: "unknown", notice: null };
+  if (p.closedAt) return { state: "closed", notice: "The feed no longer lists this ad. It may be closed. You can still prepare an application." };
+  if (!http?.check || !/^https?:\/\/\S+$/.test(p.url)) return { state: "unknown", notice: null };
+  try {
+    const r = await http.check(p.url);
+    if (r.status === 404 || r.status === 410 || /[?&]error=true\b/.test(r.url)) return { state: "closed", notice: "The ad's page says it is gone. It may be closed. You can still prepare an application." };
+    if (r.status >= 200 && r.status < 300) return { state: "open", notice: null };
+  } catch {
+    // the page did not answer: say nothing
+  }
+  return { state: "unknown", notice: null };
+}
 
 export const MAX_QUESTIONS = 20;
 const MAX_QUESTION = 500;
@@ -177,7 +201,7 @@ export function preparation(db: Database, id: number): PrepView {
 }
 
 export type Studio = {
-  posting: { id: number; title: string; company: string; place: string; url: string | null; hasText: boolean };
+  posting: { id: number; title: string; company: string; place: string; url: string | null; hasText: boolean; /** The feed no longer lists the ad. */ closed: boolean };
   /** A confirmed profile and a stored CV are what golem needs. */
   hasCv: boolean;
   confirmed: boolean;
@@ -187,12 +211,12 @@ export type Studio = {
 
 /** What the studio screen of one posting needs, without asking golem. */
 export function studioOf(db: Database, posting: number): Studio {
-  const p = db.query("SELECT id, title, company, place_label AS place, url, text FROM postings WHERE id = ?").get(posting) as { id: number; title: string; company: string; place: string; url: string; text: string } | null;
+  const p = db.query("SELECT id, title, company, place_label AS place, url, text, closed_at IS NOT NULL AND feed <> 'manual' AS closed FROM postings WHERE id = ?").get(posting) as { id: number; title: string; company: string; place: string; url: string; text: string; closed: number } | null;
   if (!p) throw new Refused("no such posting", 404);
   const who = db.query("SELECT cv, confirmed_at AS confirmedAt FROM people WHERE id = ?").get(PERSON) as { cv: string; confirmedAt: string | null } | null;
   const last = db.query(`${SELECT} WHERE q.posting = ? ORDER BY q.id DESC LIMIT 1`).get(posting) as Row | null;
   return {
-    posting: { id: p.id, title: p.title, company: p.company, place: p.place ?? "", url: /^https?:\/\/\S+$/.test(p.url) ? p.url : null, hasText: p.text !== "" },
+    posting: { id: p.id, title: p.title, company: p.company, place: p.place ?? "", url: /^https?:\/\/\S+$/.test(p.url) ? p.url : null, hasText: p.text !== "", closed: p.closed === 1 },
     hasCv: Boolean(who?.cv.trim()),
     confirmed: Boolean(who?.confirmedAt),
     preparation: last ? viewOf(db, last) : null,
@@ -217,7 +241,7 @@ const starting = new Set<number>();
  * preparation per posting. The posting gets a pipeline card at "saved" if it has none. Throws
  * `Refused`, or `GolemUnavailable` (or golem's own error) when the run could not start; nothing is saved then.
  */
-export async function startPreparation(db: Database, hub: GolemHub, posting: number, body: unknown, now: Date): Promise<PrepView> {
+export async function startPreparation(db: Database, hub: GolemHub, posting: number, body: unknown, now: Date, http?: Http): Promise<PrepView & { adCheck: AdCheck }> {
   const b = isObj(body) ? body : {};
   const questions = questionsOf(b["questions"]);
   const p = db.query("SELECT id, title, company, place_label AS place, text FROM postings WHERE id = ?").get(posting) as { id: number; title: string; company: string; place: string; text: string } | null;
@@ -231,6 +255,7 @@ export async function startPreparation(db: Database, hub: GolemHub, posting: num
   if (open() !== undefined || starting.has(posting)) throw busy();
   starting.add(posting);
   try {
+    const adCheck = await checkAd(db, http, posting);
     let profile: Profile;
     try {
       profile = readProfile(JSON.parse(who.profile), false) ?? readProfile({}, false)!;
@@ -265,7 +290,7 @@ export async function startPreparation(db: Database, hub: GolemHub, posting: num
       if (open() !== undefined) throw busy();
       throw e;
     }
-    return preparation(db, id);
+    return { ...preparation(db, id), adCheck };
   } finally {
     starting.delete(posting);
   }

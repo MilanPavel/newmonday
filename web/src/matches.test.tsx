@@ -25,6 +25,8 @@ const row = (posting: number, o: Partial<MatchRow> = {}): MatchRow => ({
   state: "new",
   hadText: true,
   scoredAt: "2026-12-01T09:00:00Z",
+  firstSeen: "2026-11-20T10:00:00Z",
+  newToday: false,
   ...o,
 });
 const detail = (r: MatchRow, o: Partial<MatchDetail> = {}): MatchDetail => ({ ...r, reasons: ["Uses SQL and Python every day", "Pipelines are the whole job"], gaps: ["Asks for Kafka, which your profile does not list"], text: "Build the nightly pipeline.\n\n- SQL\n- Python", ...o });
@@ -157,6 +159,22 @@ describe("the list", () => {
     expect(screen.getByRole("button", { name: "Score the best 30" })).toBeTruthy();
     fireEvent.change(input, { target: { value: "7" } });
     expect(screen.getByRole("button", { name: "Score the best 7" })).toBeTruthy();
+  });
+});
+
+describe("how new a match is", () => {
+  test("an ad first seen today says so, and the order can be changed to newest first", async () => {
+    server.matches = [row(1, { title: "Old one" }), row(2, { title: "Fresh one", score: 60, verdict: "maybe", newToday: true, firstSeen: "2026-12-01T07:00:00Z" })];
+    const list = await shown();
+    const rows = within(list).getAllByRole("button");
+    expect(rows[0]?.textContent).not.toContain("new today");
+    expect(rows[1]?.textContent).toContain("new today");
+    const order = screen.getByRole("group", { name: "Order" });
+    expect(within(order).getByRole("button", { name: "best score" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(order).getByRole("button", { name: "newest" }));
+    await waitFor(() => expect(calls.some((c) => c.startsWith("GET /api/matches?") && c.includes("sort=new"))).toBe(true));
+    await screen.findByRole("list", { name: "Matches, newest first" });
+    expect(within(order).getByRole("button", { name: "newest" }).getAttribute("aria-pressed")).toBe("true");
   });
 });
 
