@@ -1,7 +1,7 @@
 /* A stand-in for maplibre-gl in tests (jsdom has no WebGL). It records what the page hands the map and lets a test fire the map's events. */
 const Dict = globalThis.Map; // this module exports a `Map` of its own
 type Cb = (e?: Record<string, unknown>) => void;
-type Src = { spec: Record<string, unknown>; data: unknown; setData: (d: unknown) => void; getClusterLeaves: (id: number, limit: number, offset: number) => Promise<unknown[]> };
+type Src = { spec: Record<string, unknown>; data: unknown; setData: (d: unknown) => void };
 
 export const state = {
   /** The newest map built. */
@@ -13,7 +13,8 @@ export const state = {
   workerUrl: "",
   /** What the map says is in view; tests set it. */
   zoom: 4,
-  rendered: null as null | (() => unknown[]),
+  /** The box the map says it shows: Gent and its surroundings. */
+  box: { west: 3.6, south: 50.98, east: 3.85, north: 51.12 },
 };
 
 export class FakeMap {
@@ -45,7 +46,7 @@ export class FakeMap {
     for (const h of this.handlers.get(ev) ?? []) h(e);
   }
   addSource(id: string, spec: Record<string, unknown>) {
-    const src: Src = { spec, data: spec["data"], setData: (d) => (src.data = d), getClusterLeaves: async () => [] };
+    const src: Src = { spec, data: spec["data"], setData: (d) => (src.data = d) };
     this.sources.set(id, src);
   }
   getSource(id: string) {
@@ -57,17 +58,12 @@ export class FakeMap {
   getLayer(id: string) {
     return this.layers.find((l) => l["id"] === id);
   }
-  /** The features a test wants "rendered": by default one point per pin of the source. */
-  queryRenderedFeatures() {
-    if (state.rendered) return state.rendered();
-    const d = this.sources.get("jobs")?.data as { features: unknown[] } | undefined;
-    return d?.features ?? [];
-  }
   getZoom() {
     return this.zoom;
   }
   getBounds() {
-    return { getWest: () => 14, getSouth: () => 49.9, getEast: () => 14.9, getNorth: () => 50.3 };
+    const b = state.box;
+    return { getWest: () => b.west, getSouth: () => b.south, getEast: () => b.east, getNorth: () => b.north };
   }
   getContainer() {
     return { clientWidth: 1000 };

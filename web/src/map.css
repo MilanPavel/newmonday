@@ -92,71 +92,42 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 7px;
   padding: 2px 6px;
   font: inherit;
   font-size: 12px;
   font-weight: 700;
   line-height: 18px;
   white-space: nowrap;
-  color: #fff;
-  background: var(--accent);
-  border: 1px solid var(--accent);
+  color: var(--muted);
+  background: var(--paper);
+  border: 1.5px solid var(--muted);
   cursor: pointer;
   pointer-events: auto;
+  box-shadow: 2px 2px 0 #0000001f;
   transform-origin: 50% 100%;
   transition: transform 0.12s;
 }
-.mp::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: -7px;
-  width: 1px;
-  height: 6px;
+.mp.tg.strong {
+  color: #fff;
   background: var(--accent);
+  border-color: var(--accent);
 }
-.mp.maybe {
+.mp.tg.maybe {
   color: var(--amber);
-  background: var(--paper);
   border-color: var(--amber);
 }
-.mp.maybe::after {
-  background: var(--amber);
-}
-.mp.skip {
+.mp.tg.none {
   color: var(--faint);
-  background: var(--sunk);
   border-color: var(--line2);
+  font-weight: 450;
 }
-.mp.skip::after {
-  background: var(--line2);
+.mp.tg.rough {
+  border-style: dashed;
 }
-.mp.cl {
-  color: var(--paper);
-  background: var(--ink);
-  border-color: var(--ink);
-}
-.mp.cl::after {
-  background: var(--ink);
-}
-.mp.city {
-  color: var(--muted);
-  background: var(--paper);
-  border: 1px dashed var(--line2);
-}
-.mp.city::after {
-  background: var(--line2);
-}
-.mp.city b {
-  color: var(--accent);
-  font-weight: 700;
-}
-.mp.city.maybe b {
-  color: var(--amber);
-}
-.mp.city.skip b {
-  color: var(--faint);
+.mp .x {
+  font-size: 10.5px;
+  font-weight: 450;
+  opacity: 0.88;
 }
 .mp .c {
   max-width: 170px;
@@ -166,25 +137,43 @@
   font-weight: 450;
   opacity: 0.88;
 }
-.mp .x {
-  padding-left: 6px;
-  font-size: 10.5px;
+/* a city: one circle with its count and its best score */
+.mp.cc {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  line-height: 1.15;
+  color: var(--ink);
+  background: #e2e7ffe6;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  box-shadow: none;
+  transform-origin: 50% 50%;
+}
+.mp.cc small {
+  font-size: 9px;
   font-weight: 450;
-  border-left: 1px solid currentColor;
-  opacity: 0.88;
+}
+/* the postings of a city that name no address: one dashed bubble */
+.mp.na {
+  font-weight: 450;
+  color: var(--ink);
+  background: #f6f6f3eb;
+  border-style: dashed;
 }
 .mp:hover,
 .mp.hov {
   z-index: 5;
-  transform: scale(1.12);
+  transform: scale(1.1);
 }
 .mp.hov {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: 3px solid var(--ink);
+  outline-offset: 1px;
 }
 .mp.sel {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
+  outline: 3px solid var(--ink);
+  outline-offset: 1px;
 }
 .mp:focus-visible {
   outline: 2px solid var(--ink);
@@ -210,147 +199,6 @@
   letter-spacing: 0.04em;
   color: var(--accent);
   text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
-}
-
-/* what lies over the map */
-.mp-legend {
-  position: absolute;
-  left: 14px;
-  top: 12px;
-  z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  align-items: center;
-  max-width: calc(100% - 140px);
-  padding: 5px 10px;
-  font-size: 11px;
-  color: var(--muted);
-  background: #f6f6f3e6;
-  border: 1px solid var(--line);
-}
-.mp-legend i {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: 5px;
-  vertical-align: -1px;
-  background: var(--paper);
-}
-.mp-legend i.strong {
-  background: var(--accent);
-}
-.mp-legend i.maybe {
-  border: 1px solid var(--amber);
-}
-.mp-legend i.several {
-  background: var(--ink);
-}
-.mp-legend i.nocity {
-  border: 1px dashed var(--line2);
-}
-.mp-zoom {
-  position: absolute;
-  right: 14px;
-  top: 12px;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  background: var(--paper);
-  border: 1px solid var(--line2);
-}
-.mp-zoom button {
-  width: 30px;
-  height: 28px;
-  padding: 0;
-  font: inherit;
-  font-size: 15px;
-  color: var(--ink);
-  background: none;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  cursor: pointer;
-}
-.mp-zoom button:last-child {
-  border: 0;
-  font-size: 12px;
-}
-.mp-zoom button:hover {
-  background: var(--accent-soft);
-}
-.mp-zoom button:focus-visible {
-  outline-offset: -2px;
-}
-.mp-hint {
-  position: absolute;
-  right: 58px;
-  top: 16px;
-  z-index: 2;
-  padding: 2px 6px;
-  font-size: var(--t-label);
-  color: var(--faint);
-  background: #f6f6f3cc;
-  pointer-events: none;
-}
-.mp-trays {
-  position: absolute;
-  left: 14px;
-  bottom: 14px;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: min(440px, calc(100% - 28px));
-  max-height: 45%;
-  overflow: auto;
-}
-.mp-tray {
-  padding: 8px 10px;
-  background: var(--paper);
-  border: 1px solid var(--line2);
-}
-.mp-tray-h {
-  margin: 0 0 6px;
-  font-size: var(--t-label);
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
-.mp-tray-h b {
-  color: var(--ink);
-}
-.mp-tray .rr {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.mp-tray button {
-  padding: 2px 7px;
-  font: inherit;
-  font-size: var(--t-small);
-  color: var(--ink);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  cursor: pointer;
-}
-.mp-tray button:hover,
-.mp-tray button.on {
-  border-color: var(--accent);
-}
-.mp-tray button.on {
-  background: var(--accent-soft);
-}
-.mp-tray b {
-  margin-right: 6px;
-  font-weight: 700;
-  color: var(--accent);
-}
-.mp-tray b.maybe {
-  color: var(--amber);
-}
-.mp-tray b.skip {
-  color: var(--faint);
 }
 
 /* the list side of the link: the row under a pin the pointer is on, and the chip that undoes "this office only" */

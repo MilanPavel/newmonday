@@ -98,12 +98,9 @@ function SearchBlock({ search, onClear }: { search: SearchView; onClear: () => v
 }
 
 type Props = {
-  waiting: number;
   confirmed: boolean;
   golem: { available: boolean; reason: string | null };
   batch: BatchView | null;
-  scoreProblem: string | null;
-  onScore: (n: number) => void;
   onStop: () => void;
   onClearBatch: () => void;
   mcp: McpState["mcp"] | null;
@@ -113,18 +110,12 @@ type Props = {
   onClearSearch: () => void;
 };
 
-/** The default size of "Score the best N". */
-export const BEST = 10;
-
 /**
- * The line under the list: how many postings wait for a score and "Score the best N", then "Search more sources".
- * Neither button is ever disabled. What cannot run says why, in place: no confirmed profile, golem not available, a batch
- * or a search under way, nothing waiting, the day's cap of searches reached.
+ * The line under the list: the batch being scored, "Search more sources" and what cannot run, in place: no confirmed
+ * profile, golem not available, a search under way, the day's cap of searches reached. The button is never disabled.
  */
 export function ListFoot(p: Props) {
-  const scoring = p.batch?.state === "running";
   const searching = p.search?.state === "running";
-  const n = Math.min(BEST, Math.max(1, p.waiting));
   const sites = p.mcp?.sites ?? [];
   const on = sites.filter((s) => s.enabled);
   const capped = on.length > 0 && on.every((s) => s.remainingToday <= 0);
@@ -132,24 +123,13 @@ export function ListFoot(p: Props) {
     <div className="t-foot">
       {p.batch ? <ScoreBlock batch={p.batch} onStop={p.onStop} onClear={p.onClearBatch} /> : null}
       {p.search ? <SearchBlock search={p.search} onClear={p.onClearSearch} /> : null}
-      {p.scoreProblem ? (
-        <p className="t-err t-fpad" role="alert">
-          {p.scoreProblem}
-        </p>
-      ) : null}
       {p.searchProblem ? (
         <p className="t-err t-fpad" role="alert">
           {p.searchProblem}
         </p>
       ) : null}
       <div className="t-waiting">
-        <span className="t-wtxt">{p.waiting > 0 ? <><b>{fmt(p.waiting)}</b> more {p.waiting === 1 ? "waits" : "wait"} for a score</> : "Nothing waits for a score in this scope."}</span>
         <span className="t-wbtns">
-          {p.waiting > 0 ? (
-            <button type="button" className="t-pbtn" aria-busy={scoring} onClick={() => p.onScore(n)}>
-              {scoring ? "Scoring…" : `Score the best ${n}`}
-            </button>
-          ) : null}
           <button type="button" className="t-gbtn" aria-busy={searching} onClick={p.onSearch}>
             {searching ? "Searching…" : "Search more sources"}
           </button>

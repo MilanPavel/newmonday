@@ -98,11 +98,16 @@ type CardProps = {
   night: ReactNode;
   /** Notes in place: a run's error, golem not reachable, old data. */
   notes: ReactNode;
+  /** The card is folded to its headline and the night line until "read the brief" opens it (when the list and the map share the screen). */
+  fold?: boolean;
 };
 
 /** The brief card: headline, date, the whole brief, the night's line and what went wrong. First in the list column; it scrolls away with the list. */
-export function BriefCard({ heading, headline, date, stale, body, night, notes }: CardProps) {
+export function BriefCard({ heading, headline, date, stale, body, night, notes, fold = false }: CardProps) {
   const H = heading;
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const shut = fold && !open;
   return (
     <section className="t-card" aria-label="The brief">
       <H className="t-hl" {...(heading === "h1" ? { id: "view-title" } : {})}>
@@ -112,9 +117,16 @@ export function BriefCard({ heading, headline, date, stale, body, night, notes }
         {date}
         {stale ? <span> · {stale}</span> : null}
       </p>
-      {body ? <p className="t-brief">{body}</p> : null}
+      {fold ? (
+        <button type="button" className="t-tlink t-fold" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+          {open ? "fold the brief" : "read the brief"}
+        </button>
+      ) : null}
+      <div id={id} hidden={shut}>
+        {body ? <p className="t-brief">{body}</p> : null}
+        {notes}
+      </div>
       {night}
-      {notes}
     </section>
   );
 }

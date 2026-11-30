@@ -1768,15 +1768,16 @@ a.btn {
   margin-top: 10px;
 }
 
+.t-li {
+  position: relative;
+}
 .t-row {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
-  grid-template-areas: "sc main a" "sc wy wy";
-  column-gap: 10px;
+  grid-template-columns: 56px minmax(0, 1fr);
+  column-gap: 12px;
   align-items: center;
-  position: relative;
   width: 100%;
-  padding: 10px 16px;
+  padding: 9px 62px 9px 16px;
   font: inherit;
   text-align: left;
   color: inherit;
@@ -1785,7 +1786,8 @@ a.btn {
   border-bottom: 1px solid var(--line);
   cursor: pointer;
 }
-.t-row:hover {
+.t-row:hover,
+.t-row.hov {
   background: var(--paper);
 }
 .t-row.sel {
@@ -1795,23 +1797,53 @@ a.btn {
 .t-row:focus-visible {
   outline-offset: -2px;
 }
+/* the box: the score, or "–" and the quick estimate in words */
 .t-row .sc {
-  grid-area: sc;
-  font-size: 20px;
+  padding: 3px 0;
+  font-size: 17px;
   font-weight: 750;
-  letter-spacing: -0.03em;
-  line-height: 1.2;
-  text-align: right;
+  line-height: 1.15;
+  text-align: center;
+  color: var(--faint);
+  background: var(--paper);
+  border: 1px solid var(--line2);
+}
+.t-row .sc small {
+  display: block;
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.t-row .sc.strong {
   color: var(--accent);
+  border-color: var(--accent);
 }
 .t-row .sc.maybe {
   color: var(--amber);
+  border-color: var(--amber);
 }
-.t-row .sc.skip {
-  color: var(--faint);
+.t-row .sc.none {
+  font-weight: 400;
+  border-style: dashed;
+}
+.t-row .sc.work {
+  color: var(--accent);
+  border-color: var(--accent);
+  animation: t-blink 1s steps(2) infinite;
+}
+@keyframes t-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .t-row .sc.work {
+    animation: none;
+  }
 }
 .t-row .rmain {
-  grid-area: main;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -1828,22 +1860,21 @@ a.btn {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.t-row .new {
+.t-row .old,
+.t-row .tag {
   flex: none;
-  width: 6px;
-  height: 6px;
   margin-left: 6px;
-  background: var(--accent);
-  border-radius: 50%;
+  padding: 0 4px;
+  font-size: 9.5px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px solid var(--line2);
 }
 .t-row .old {
-  flex: none;
-  margin-left: 6px;
-  padding: 0 3px;
-  font-size: 10px;
-  font-weight: 400;
   color: var(--amber);
-  border: 1px solid var(--amber);
+  border-color: var(--amber);
 }
 .t-row .s {
   overflow: hidden;
@@ -1852,94 +1883,94 @@ a.btn {
   color: var(--muted);
   font-size: var(--t-small);
 }
-.t-row .wy {
-  grid-area: wy;
-  display: none;
-  gap: 6px;
-  margin-top: 3px;
-  min-width: 0;
+.t-score {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 2px 4px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.t-score:hover {
+  color: var(--ink);
+}
+.t-split.l-list .t-row {
+  padding-left: 24px;
+}
+.t-split.l-list .t-empty {
+  padding: 28px 24px;
+}
+
+/* the head of the list: how many, how many scored, and "Score the best 10 here"; it stays at the top while the rows scroll */
+.t-lhead {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 10px 16px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line2);
+}
+.t-ln {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.t-lsub {
+  margin: 1px 0 0;
   color: var(--muted);
   font-size: var(--t-small);
 }
-.t-row .wy .tick {
-  flex: none;
-  color: var(--green);
-}
-.t-row .wy .wyt {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  min-width: 0;
-}
-.t-split.l-list .t-row .wy:not(:empty) {
+.t-lact {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  margin-top: 8px;
 }
-.t-row .a {
-  grid-area: a;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  min-width: 0;
+.t-lact .t-err {
+  font-size: var(--t-small);
+}
+.t-split.l-list .t-lhead {
+  padding-left: 24px;
+}
+.t-sect {
+  margin: 0;
+  padding: 5px 16px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.t-near {
+  margin-top: 10px;
+}
+.t-lbl {
   color: var(--faint);
   font-size: 11px;
-  line-height: 1.4;
-}
-.t-row .age {
-  white-space: nowrap;
-}
-.t-row .nt {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 0 4px;
-  font-size: 9.5px;
-  font-style: normal;
-  line-height: 14px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+.t-chk {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+.t-big.none b {
+  color: var(--faint);
+}
+.t-big.strong b {
   color: var(--accent);
-  border: 1px solid var(--accent);
-}
-.t-row .src {
-  max-width: 132px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10.5px;
-}
-.t-row .also {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-/* only the list view shows golem's first reason: beside the title when there is room, under it when not */
-@container (min-width: 760px) {
-  .t-split.l-list .t-row {
-    grid-template-columns: 52px minmax(240px, 380px) minmax(0, 1fr) auto;
-    grid-template-areas: "sc main wy a";
-    column-gap: 14px;
-    padding: 11px 24px;
-  }
-  .t-split.l-list .t-row .wy {
-    margin-top: 0;
-  }
-  .t-split.l-list .t-row .wy .wyt {
-    -webkit-line-clamp: 1;
-  }
-  .t-split.l-list .t-row .src {
-    max-width: none;
-  }
-  .t-split.l-list .t-row .also {
-    position: static;
-    width: auto;
-    height: auto;
-    clip-path: none;
-  }
-  .t-split.l-list .t-empty {
-    padding: 28px 24px;
-  }
 }
 
 /* the line under the list */
@@ -2465,4 +2496,29 @@ a.btn {
 }
 .t-night a:hover {
   color: var(--accent);
+}
+
+/* the brief folded: headline, date, "read the brief", then the night's line */
+.t-fold {
+  display: block;
+  margin: 2px 0 6px;
+}
+@media (max-width: 1500px) and (min-width: 721px) {
+  .t-vt .t-vtx {
+    display: none;
+  }
+}
+.t-grp {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+}
+@media (max-width: 480px) {
+  .t-grp .t-lbl {
+    display: none;
+  }
+  .t-grp {
+    width: 100%;
+  }
 }

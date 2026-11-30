@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
-import { ageWords } from "./words.ts";
-import { detail, mcpState, row, search, serve, site, type Fake } from "./test-server.ts";
+import { setGoto } from "./map-goto.ts";
+import { state } from "./map-fake.ts";
+import { cityOnly, detail, GENT, mcpState, post, row, search, serve, site, type Fake } from "./test-server.ts";
 
 let fake: Fake;
 const width = (w: number) => Object.defineProperty(window, "innerWidth", { value: w, configurable: true, writable: true });
@@ -12,148 +13,418 @@ beforeEach(() => {
   fake = serve();
   window.localStorage.clear();
   window.location.hash = "#today";
-  width(1024);
+  width(1440);
+  Object.assign(state, { map: null, fail: null, protocols: [], markers: [], workerUrl: "", zoom: 4, box: { west: 3.6, south: 50.98, east: 3.85, north: 51.12 } });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
   window.location.hash = "";
+  document.querySelectorAll(".mp-wrap, .mp-home").forEach((e) => e.remove());
 });
 
 const AXE = { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } };
 const violations = async (el: Element) => (await axe.run(el, AXE)).violations.map((v) => `${v.id}: ${v.help} ${v.nodes.map((n) => n.html.slice(0, 160)).join(" | ")}`);
-const isList = (c: string) => /^GET \/api\/matches(\?.*)?$/.test(c);
+/** The calls that read the postings of an area. */
+const isList = (c: string) => /^GET \/api\/postings\/area(\?.*)?$/.test(c);
 const shown = async () => {
   render(<App />);
-  return screen.findByRole("list", { name: /Matches|Dismissed/ });
+  return screen.findByRole("list", { name: "Scored postings, best score first" });
 };
-const rowOf = (list: HTMLElement, title: RegExp) => within(list).getByRole("button", { name: title });
+const rowOf = (_list: HTMLElement, title: RegExp): HTMLElement => {
+  const found = [...document.querySelectorAll<HTMLElement>(".t-rows .t-row")].filter((r) => title.test(r.textContent ?? "") || title.test(r.querySelector(".tt")?.textContent ?? ""));
+  if (found.length !== 1) throw new Error(`${found.length} rows match ${title}`);
+  return found[0]!;
+};
 const titles = (list: HTMLElement) => within(list).getAllByRole("button").map((r) => r.querySelector(".tt")?.textContent);
 const split = () => document.querySelector(".t-split") as HTMLElement;
 const group = (name: string) => within(screen.getByRole("group", { name }));
 /** The view switch's button for a layout. */
 const view = (layout: "list" | "split" | "map") => document.querySelector(`[data-layout=${layout}]`) as HTMLButtonElement;
 const searchBox = () => screen.getByText(/^Searching the job sites…$/).closest(".t-job") as HTMLElement;
+/** The rows of the list, in order, by title. */
+const all = () => [...document.querySelectorAll(".t-rows .t-row .tt")].map((e) => e.textContent);
+/** The area reads so far, as their query. */
+const reads = () => fake.calls.filter(isList).map((c) => new URLSearchParams(c.split("?")[1] ?? ""));
 
-describe("ageWords", () => {
-  test("days, weeks, months", () => {
-    expect([null, 0, 3, 14, 90].map(ageWords)).toEqual(["no date", "today", "3 d", "2 w", "3 mo"]);
-  });
-});
-
-describe("the list", () => {
-  test("one list, best score first: score, title, company, place, how it is placed, age, where it came from", async () => {
-    const list = await shown();
-    // The skip is out of "strong + maybe", the default.
-    expect(titles(list)).toEqual(["Senior Data Engineer", "Analytics Engineer"]);
-    const first = rowOf(list, /Senior Data Engineer/);
-    expect(first.textContent).toContain("91");
-    expect(first.textContent).toContain("Acme · Gent · near you");
-    expect(first.textContent).toContain("3 d");
-    expect(first.textContent).toContain("Greenhouse");
-    const second = rowOf(list, /Analytics Engineer/);
-    expect(second.textContent).toContain("Fjord Labs · Remote, Europe");
-    expect(second.textContent).toContain("3 w");
-    expect(second.textContent).toContain("StartupJobs.cz");
+describe("the list follows the map", () => {
+  test("the postings in the map area: scored first, best first, then the ones without a score by quick estimate", async () => {
+    await shown();
+    expect(all()).toEqual(["Senior Data Engineer", "Analytics Engineer", "Platform Engineer", "Data Analyst", "Junior Developer"]);
+    expect(screen.getByRole("heading", { name: "Scored · best first" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Not scored yet · by quick estimate" })).toBeTruthy();
+    // Antwerp lies outside the box the map shows
+    expect(all()).not.toContain("Software Engineer");
   });
 
-  test("an ad first seen today says so, and one another source also had says where", async () => {
-    const list = await shown();
-    const first = rowOf(list, /Senior Data Engineer/);
-    expect(within(first).getByText("new today")).toBeTruthy();
-    expect(first.textContent).toContain("also on Lever");
-    expect(within(rowOf(list, /Analytics Engineer/)).queryByText("new today")).toBeNull();
+  test("the head says how many, how many are scored and how many wait", async () => {
+    await shown();
+    expect(screen.getByText("5 postings in this map area")).toBeTruthy();
+    expect(screen.getByText("2 scored · 3 not scored yet")).toBeTruthy();
   });
 
-  test("an unopened strong match has a blue dot; a maybe or an opened one does not", async () => {
-    fake.matches[1]!.seen = false; // a maybe that was never opened
+  test("a row with a score shows the box; one without shows a dash and the quick estimate in words", async () => {
     const list = await shown();
-    expect(within(rowOf(list, /Senior Data Engineer/)).getByRole("img", { name: "not opened yet" })).toBeTruthy();
-    expect(within(rowOf(list, /Analytics Engineer/)).queryByRole("img")).toBeNull();
-    expect(list.querySelectorAll(".new")).toHaveLength(1);
-  });
-
-  test("golem's first reason is on every row that has one", async () => {
-    const list = await shown();
-    expect(within(rowOf(list, /Senior Data Engineer/)).getByText(/Uses the whole stack you list/)).toBeTruthy();
-    expect(within(rowOf(list, /Analytics Engineer/)).getByText(/dbt and Looker/)).toBeTruthy();
+    const a = rowOf(list, /Senior Data Engineer/);
+    expect(a.querySelector(".sc")!.textContent).toContain("91");
+    expect(a.querySelector(".sc")!.className).toContain("strong");
+    expect(a.textContent).toContain("Acme · Gent · 2 km");
+    const words = [...document.querySelectorAll(".t-row .sc.none small")].map((e) => e.textContent);
+    expect(words).toEqual(["looks close", "possible", "unlikely"]);
+    expect(rowOf(list, /Data Analyst/).textContent).toContain("city only");
+    expect(rowOf(list, /Platform Engineer/).querySelector(".sc")!.textContent).toMatch(/^–/);
   });
 
   test("an old score says so on its row", async () => {
-    fake.matches[2]!.verdict = "strong";
-    fake.matches[2]!.score = 75;
+    fake.postings = fake.postings.map((p) => (p.id === 3 ? { ...p, city: "Gent", lat: GENT.lat, lng: GENT.lng } : p));
     const list = await shown();
     expect(within(rowOf(list, /Software Engineer/)).getByText("old score")).toBeTruthy();
   });
 
-  test("while it reads it says so; when the server fails it says so and offers to try again", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.startsWith("/api/today") ? Response.json((await import("./test-server.ts")).today()) : new Response("no", { status: 500 }))));
+  test("asks the server for the box the map shows, and again, after a moment, when the map stops moving", async () => {
+    await shown();
+    await waitFor(() => expect(reads().some((r) => r.get("west") === "3.6")).toBe(true));
+    const first = reads().find((r) => r.get("west") === "3.6")!;
+    expect(first.get("north")).toBe("51.12");
+    expect(first.get("show")).toBe("all");
+    await waitFor(() => expect(state.map).not.toBeNull());
+    state.box = { west: 4.3, south: 50.8, east: 4.5, north: 50.9 };
+    await act(async () => state.map!.fire("moveend"));
+    await waitFor(() => expect(reads().at(-1)!.get("west")).toBe("4.3"));
+    expect(await screen.findByText("No postings in this map area.")).toBeTruthy();
+  });
+
+  test("while the next answer is on its way the list stays as it is", async () => {
+    await shown();
+    await waitFor(() => expect(state.map).not.toBeNull());
+    const real = globalThis.fetch;
+    let release: () => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      if (String(input).startsWith("/api/postings/area")) await new Promise<void>((r) => (release = r));
+      return real(input, init);
+    }));
+    state.box = { west: 4.3, south: 50.8, east: 4.5, north: 50.9 };
+    await act(async () => state.map!.fire("moveend"));
+    await waitFor(() => expect(document.querySelector(".t-rows")!.getAttribute("aria-busy")).toBe("true"));
+    expect(all()).toHaveLength(5);
+    release();
+    await screen.findByText("No postings in this map area.");
+  });
+
+  test("an empty area says so and offers the nearest cities with their counts", async () => {
+    fake.postings = [...fake.postings, post(40, { city: "Ghent North", lat: 51.5, lng: 3.7, estimate: 66 })].filter((p) => p.id >= 40);
     render(<App />);
-    expect((await screen.findByText(/The matches could not be read/)).textContent).toContain("500");
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(await screen.findByText("No postings in this map area.")).toBeTruthy();
+    const nearest = await screen.findByRole("button", { name: "Ghent North · 1" });
+    fireEvent.click(nearest);
+    await waitFor(() => expect(state.map!.camera.length).toBeGreaterThan(1));
+  });
+
+  test("with the box unticked the list is the best anywhere, whatever the map shows", async () => {
+    fake.postings = [...fake.postings, post(41, { title: "Far Engineer", company: "Elsewhere", city: "Antwerp", lat: 51.2, lng: 4.4, score: 99, verdict: "strong" })];
+    await shown();
+    expect(all()).not.toContain("Far Engineer");
+    fireEvent.click(screen.getByRole("checkbox", { name: /the list follows the map/ }));
+    await screen.findByText(/^Best \d+ of \d+ anywhere$/);
+    expect(all()[0]).toBe("Far Engineer");
+    expect(window.localStorage.getItem("newmonday-follow")).toBe("0");
+    expect(reads().some((r) => r.get("west") === null)).toBe(true);
+  });
+
+  test("the choice to follow the map is remembered", async () => {
+    window.localStorage.setItem("newmonday-follow", "0");
+    render(<App />);
+    await screen.findByText(/anywhere$/);
+    expect((screen.getByRole("checkbox", { name: /the list follows the map/ }) as HTMLInputElement).checked).toBe(false);
+  });
+
+  test("a long list shows the best 100 and says how many there are", async () => {
+    fake.postings = Array.from({ length: 130 }, (_, i) => post(100 + i, { title: `Engineer ${100 + i}`, estimate: 40 + (i % 50), lat: GENT.lat, lng: GENT.lng + i / 10000 }));
+    render(<App />);
+    await screen.findByText("130 postings in this map area");
+    expect(screen.getByText(/showing the best 100 of 130/)).toBeTruthy();
+    expect(all()).toHaveLength(100);
+  });
+
+  test("show: scored, and strong + maybe, ask the server and narrow the list", async () => {
+    await shown();
+    fireEvent.click(group("Show").getByRole("button", { name: "scored" }));
+    await waitFor(() => expect(reads().at(-1)!.get("show")).toBe("scored"));
+    await waitFor(() => expect(all()).toEqual(["Senior Data Engineer", "Analytics Engineer"]));
+    fireEvent.click(group("Show").getByRole("button", { name: "strong + maybe" }));
+    await waitFor(() => expect(reads().at(-1)!.get("show")).toBe("good"));
+  });
+
+  test("when the filter leaves nothing it says so and offers all", async () => {
+    fake.postings = fake.postings.filter((p) => p.score === null);
+    render(<App />);
+    await screen.findByText("3 postings in this map area");
+    fireEvent.click(group("Show").getByRole("button", { name: "scored" }));
+    expect(await screen.findByText(/Nothing here is “scored”/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "show all 3" }));
+    await screen.findByText("3 postings in this map area");
+  });
+
+  test("remote too adds a section that is not on the map", async () => {
+    await shown();
+    expect(screen.queryByRole("heading", { name: /Remote/ })).toBeNull();
+    expect(screen.getByText("(1)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /remote too/ }));
+    expect(await screen.findByRole("heading", { name: "Remote · not on the map" })).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Remote postings" }).textContent).toContain("Remote Engineer");
+    expect(reads().at(-1)!.get("remote")).toBe("1");
+  });
+
+  test("the Places tab can send the person to one city: the map opens there", async () => {
+    setGoto({ lat: 50.0755, lon: 14.4378, zoom: 11 });
+    render(<App />);
+    await waitFor(() => expect(state.map).not.toBeNull());
+    await waitFor(() => expect(state.map!.calls.some((c) => c.startsWith("cameraForBounds") && JSON.parse(c.slice(16))[0][0] > 14)).toBe(true));
+  });
+
+  test("the jump chips only move the map: they name the home city and country, and nothing is filtered", async () => {
+    await shown();
+    const chips = group("Jump to").getAllByRole("button").map((b) => b.textContent);
+    expect(chips).toEqual(["near me", "Gent", "Belgium", "Europe"]);
+    await waitFor(() => expect(state.map).not.toBeNull());
+    const before = state.map!.calls.filter((c) => c.startsWith("cameraForBounds")).length;
+    fireEvent.click(group("Jump to").getByRole("button", { name: "Europe" }));
+    await waitFor(() => expect(state.map!.calls.filter((c) => c.startsWith("cameraForBounds")).length).toBeGreaterThan(before));
+    expect(state.map!.calls.at(-1)).toContain("[[-10,36],[30,58]]");
+    expect(all()).toHaveLength(5);
+  });
+
+  test("without a home the chips are Europe only", async () => {
+    fake.mapInfo = { tiles: "online", file: null, bytes: null, home: null };
+    render(<App />);
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
+    expect(group("Jump to").getAllByRole("button").map((b) => b.textContent)).toEqual(["Europe"]);
+  });
+
+  test("on a phone's list the chips still change the area the list shows", async () => {
+    width(390);
+    await shown();
+    const before = reads().length;
+    fireEvent.click(group("Jump to").getByRole("button", { name: "Europe" }));
+    await waitFor(() => expect(reads().length).toBeGreaterThan(before));
+    expect(Number(reads().at(-1)!.get("west"))).toBeLessThan(-5);
+    expect(state.map).toBeNull();
+  });
+
+  test("a tag with several postings narrows the list to them; the link brings the others back", async () => {
+    fake.postings = [...fake.postings, post(50, { title: "Second at the address", company: "Acme", lat: GENT.lat + 0.001, lng: GENT.lng + 0.001, estimate: 30 })];
+    render(<App />);
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
+    await waitFor(() => expect(state.map).not.toBeNull());
+    state.map!.zoom = 12;
+    await act(async () => state.map!.fire("moveend"));
+    const tag = await waitFor(() => {
+      const t = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.textContent === "91+1");
+      if (!t) throw new Error("no tag");
+      return t;
+    });
+    fireEvent.click(tag);
+    await screen.findByText("2 postings at this address");
+    expect(all()).toEqual(["Senior Data Engineer", "Second at the address"]);
+    fireEvent.click(screen.getByRole("button", { name: /Show all the postings of this area again/ }));
+    expect(await screen.findByText("6 postings in this map area")).toBeTruthy();
+  });
+
+  test("the dashed bubble of a city's postings without an address filters the list to them", async () => {
+    render(<App />);
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
+    await waitFor(() => expect(state.map).not.toBeNull());
+    state.map!.zoom = 12;
+    await act(async () => state.map!.fire("moveend"));
+    const bubble = await waitFor(() => {
+      const t = [...document.querySelectorAll<HTMLButtonElement>(".mp.na")][0];
+      if (!t) throw new Error("no bubble");
+      return t;
+    });
+    expect(bubble.textContent).toBe("Gent · 2 without address");
+    fireEvent.click(bubble);
+    await screen.findByText("2 postings in Gent without an address");
+    expect(all()).toEqual(["Data Analyst", "Junior Developer"]);
+  });
+
+  test("zoomed out the map draws one circle per city with its count and best score; a click zooms in", async () => {
+    render(<App />);
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
+    await waitFor(() => expect(state.map).not.toBeNull());
+    state.map!.zoom = 5;
+    await act(async () => state.map!.fire("moveend"));
+    const circle = await waitFor(() => {
+      const c = document.querySelector<HTMLButtonElement>(".mp.cc");
+      if (!c) throw new Error("no circle");
+      return c;
+    });
+    expect(circle.textContent).toBe("5best 91");
+    expect(document.querySelector(".mp.tg")).toBeNull();
+    fireEvent.click(circle);
+    expect(state.map!.camera.some((c) => "fly" in c)).toBe(true);
+  });
+
+  test("hovering a row lights its tag, and a tag lights its row", async () => {
+    const list = await shown();
+    await waitFor(() => expect(state.map).not.toBeNull());
+    state.map!.zoom = 12;
+    await act(async () => state.map!.fire("moveend"));
+    const tag = await waitFor(() => {
+      const t = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.textContent?.startsWith("91"));
+      if (!t) throw new Error("no tag");
+      return t;
+    });
+    fireEvent.mouseOver(rowOf(list, /Senior Data Engineer/));
+    await waitFor(() => expect(tag.className).toContain("hov"));
+    fireEvent.mouseLeave(list);
+    await waitFor(() => expect(tag.className).not.toContain("hov"));
+    fireEvent.mouseEnter(tag);
+    await waitFor(() => expect(rowOf(list, /Senior Data Engineer/).className).toContain("hov"));
   });
 });
 
-describe("the filters", () => {
-  test("a scope asks the server for that scope; the second scope is named after the country", async () => {
+describe("scoring from the list", () => {
+  test("Score the best N here asks for the area, and the rows being scored say so, then show their score", async () => {
+    const events = [
+      { kind: "batch", batch: { id: "b1", state: "running", startedAt: "x", total: 3, done: 0, failed: 0, canceled: 0, error: null, items: [{ posting: 20, title: "Platform Engineer", company: "Birch", status: "scoring" }, { posting: 21, title: "Data Analyst", company: "Elm", status: "queued" }, { posting: 22, title: "Junior Developer", company: "Oak", status: "queued" }] } },
+    ];
     await shown();
-    expect(group("Scope").getAllByRole("button").map((b) => b.textContent)).toEqual(["near me", "Belgium", "Europe", "anywhere"]);
-    expect(group("Scope").getByRole("button", { name: "Europe" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(group("Scope").getByRole("button", { name: "Belgium" }));
-    await waitFor(() => expect(fake.calls).toContain("GET /api/matches?scope=country"));
-    expect(group("Scope").getByRole("button", { name: "Belgium" }).getAttribute("aria-pressed")).toBe("true");
+    await screen.findByRole("button", { name: "Score the best 3 here" });
+    await waitFor(() => expect(reads().some((r) => r.get("west") === "3.6")).toBe(true));
+    fake.batchEvents = events;
+    fireEvent.click(screen.getByRole("button", { name: "Score the best 3 here" }));
+    await waitFor(() => expect(fake.calls).toContain("POST /api/postings/area/score"));
+    const sent = fake.body("POST /api/postings/area/score") as { bounds: { west: number }; limit: number };
+    expect(sent.limit).toBe(3);
+    expect(sent.bounds.west).toBe(3.6);
+    await waitFor(() => expect(document.querySelectorAll(".t-row .sc.work")).toHaveLength(3));
+    expect(rowOf(document.body, /Platform Engineer/).textContent).toContain("scoring");
+    expect(await screen.findByText("Scoring 0 of 3")).toBeTruthy();
   });
 
-  test("a verdict filters the list with its count on the button, without asking again", async () => {
-    const list = await shown();
-    const asked = fake.calls.filter(isList).length;
-    const verdict = group("Verdict");
-    expect(verdict.getAllByRole("button").map((b) => b.textContent)).toEqual(["strong + maybe2", "strong1", "all3", "dismissed1"]);
-    fireEvent.click(verdict.getByRole("button", { name: /^strong1/ }));
-    expect(titles(list)).toEqual(["Senior Data Engineer"]);
-    fireEvent.click(verdict.getByRole("button", { name: /^all/ }));
-    expect(titles(list)).toEqual(["Senior Data Engineer", "Analytics Engineer", "Software Engineer"]);
-    expect(fake.calls.filter(isList)).toHaveLength(asked);
+  test("when a posting is scored its box turns into the score as the batch goes on", async () => {
+    const batch = (done: number) => ({ kind: "batch", batch: { id: "b1", state: done === 2 ? "done" : "running", startedAt: "x", total: 2, done, failed: 0, canceled: 0, error: null, items: [{ posting: 20, title: "Platform Engineer", company: "Birch", status: "done", score: 81, verdict: "strong" }, { posting: 21, title: "Data Analyst", company: "Elm", status: done === 2 ? "done" : "scoring", score: 60, verdict: "maybe" }] } });
+    await shown();
+    await screen.findByRole("button", { name: "Score the best 3 here" });
+    fake.batchEvents = [batch(1), batch(2)];
+    fireEvent.click(screen.getByRole("button", { name: "Score the best 3 here" }));
+    fake.postings = fake.postings.map((p) => (p.id === 20 ? { ...p, score: 81, verdict: "strong" as const } : p));
+    await waitFor(() => expect(rowOf(document.body, /Platform Engineer/).querySelector(".sc")!.textContent).toContain("81"));
+    expect(all().indexOf("Platform Engineer")).toBeLessThan(2);
   });
 
-  test("the order can be changed to newest first", async () => {
+  test("score on a row scores that posting", async () => {
     const list = await shown();
-    fireEvent.click(group("Order").getByRole("button", { name: "newest" }));
-    await waitFor(() => expect(fake.calls).toContain("GET /api/matches?sort=new"));
-    await waitFor(() => expect(titles(screen.getByRole("list", { name: "Matches, newest first" }))).toEqual(["Analytics Engineer", "Senior Data Engineer"]));
+    fireEvent.click(screen.getByRole("button", { name: "Score Platform Engineer, Birch" }));
+    await waitFor(() => expect(fake.body("POST /api/postings/area/score")).toEqual({ posting: 20 }));
     expect(list).toBeTruthy();
   });
 
-  test("dismissed shows what was sent away, and it can be brought back", async () => {
-    await shown();
-    fireEvent.click(group("Verdict").getByRole("button", { name: /dismissed/ }));
-    const list = await screen.findByRole("list", { name: "Dismissed matches" });
-    expect(fake.calls).toContain("GET /api/matches?show=dismissed");
-    fireEvent.click(rowOf(list, /Dismissed Engineer/));
-    expect(await screen.findByRole("button", { name: "Bring it back" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Prepare application" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Bring it back" }));
-    await waitFor(() => expect(fake.calls).toContain("POST /api/matches/4/restore"));
-    expect(await screen.findByText("Back in the list.")).toBeTruthy();
-    expect(screen.queryByRole("dialog")).toBeNull();
+  test("when nothing in the area is waiting the button says so and still answers when pressed", async () => {
+    fake.postings = fake.postings.filter((p) => p.score !== null);
+    render(<App />);
+    await screen.findByText("2 postings in this map area");
+    expect(screen.getByRole("button", { name: "All scored here" })).toBeTruthy();
   });
 
-  test("nothing dismissed, and no match with that verdict, each say so", async () => {
+  test("with no posting in the area the button says there is nothing to score", async () => {
+    fake.postings = [];
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Nothing to score here" })).toBeTruthy();
+  });
+
+  test("a batch that is already running when the page opens is followed, and a second click says so", async () => {
+    fake.batchEvents = [{ kind: "batch", batch: { id: "b9", state: "running", startedAt: "x", total: 3, done: 1, failed: 0, canceled: 0, error: null, items: [{ posting: 20, title: "Platform Engineer", company: "Birch", status: "scoring" }] } }];
+    await shown();
+    expect(await screen.findByText("Scoring 1 of 3")).toBeTruthy();
+    const button = await screen.findByRole("button", { name: "Scoring…" });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Postings are being scored already/);
+    expect(fake.calls.filter((c) => c === "POST /api/postings/area/score")).toHaveLength(0);
+  });
+
+  test("Stop is there while the batch runs, and asks the server to cancel what is left", async () => {
+    await shown();
+    await screen.findByRole("button", { name: "Score the best 3 here" });
+    fake.batchEvents = [{ kind: "batch", batch: { id: "b1", state: "running", startedAt: "x", total: 2, done: 0, failed: 0, canceled: 0, error: null, items: [{ posting: 20, title: "Platform Engineer", company: "Birch", status: "scoring" }] } }];
+    fireEvent.click(screen.getByRole("button", { name: "Score the best 3 here" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(fake.calls).toContain("POST /api/matches/score/stop"));
+  });
+
+  test("without golem the button still tries and shows the server's sentence in place", async () => {
+    fake.today = { ...fake.today, golem: { available: false, reason: "golem is not running here" } };
+    fake.scoreStatus = 503;
+    await shown();
+    expect(screen.getByText(/golem is not available: golem is not running here\. Scoring and the job-site search wait for it/)).toBeTruthy();
+    const button = (await screen.findByRole("button", { name: "Score the best 3 here" })) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/golem is not available: golem did not answer/);
+  });
+
+  test("without a confirmed profile it says so with a way to the profile, and the button stays", async () => {
+    fake.today = { ...fake.today, confirmed: false };
+    await shown();
+    const note = await screen.findByText(/Nothing is scored until you confirm a profile/);
+    expect(within(note.closest("p")!).getByRole("link", { name: "Open the profile" }).getAttribute("href")).toBe("#profile");
+    expect((await screen.findByRole("button", { name: "Score the best 3 here" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("when the list does not follow the map the button scores the best anywhere", async () => {
+    window.localStorage.setItem("newmonday-follow", "0");
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Score the best \d+$/ }));
+    await waitFor(() => expect(fake.body("POST /api/postings/area/score")).toEqual({ limit: 3 }));
+  });
+});
+
+describe("the brief card beside the map", () => {
+  test("folds to its headline when the list and the map share the screen, and \"read the brief\" opens it", async () => {
+    render(<App />);
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
+    const body = document.querySelector(".t-brief")!.parentElement as HTMLElement;
+    expect(body.hidden).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "read the brief" }));
+    expect(body.hidden).toBe(false);
+    expect(screen.getByRole("button", { name: "fold the brief" })).toBeTruthy();
+  });
+
+  test("on a list-only screen the whole brief is there, with no fold", async () => {
+    width(1024);
+    render(<App />);
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
+    expect(screen.queryByRole("button", { name: "read the brief" })).toBeNull();
+    expect((document.querySelector(".t-brief")!.parentElement as HTMLElement).hidden).toBe(false);
+  });
+});
+
+describe("the dismissed ones", () => {
+  test("show: dismissed lists what was sent away, and it can be brought back", async () => {
+    await shown();
+    fireEvent.click(group("Show").getByRole("button", { name: "dismissed" }));
+    const list = await screen.findByRole("list", { name: "Dismissed matches" });
+    expect(titles(list)).toEqual(["Dismissed Engineer"]);
+    fireEvent.click(rowOf(list, /Dismissed Engineer/));
+    fireEvent.click(await screen.findByRole("button", { name: "Bring it back" }));
+    await waitFor(() => expect(fake.calls).toContain("POST /api/matches/4/restore"));
+  });
+
+  test("nothing dismissed says so", async () => {
     fake.dismissed = [];
     await shown();
-    fireEvent.click(group("Verdict").getByRole("button", { name: /dismissed/ }));
+    fireEvent.click(group("Show").getByRole("button", { name: "dismissed" }));
     expect(await screen.findByText(/Nothing dismissed/)).toBeTruthy();
-    fake.matches = [fake.matches[2]!];
-    fireEvent.click(group("Scope").getByRole("button", { name: "anywhere" }));
-    fireEvent.click(group("Verdict").getByRole("button", { name: /strong \+ maybe/ }));
-    expect(await screen.findByText(/No match with that verdict in this scope/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "show all 1" }));
-    expect(await screen.findByRole("list", { name: "Matches, best score first" })).toBeTruthy();
   });
+});
 
-  test("with no scored match at all it says what will fill the list", async () => {
-    fake.matches = [];
-    await shown().catch(() => undefined);
-    expect(await screen.findByText(/No scored matches in this scope yet/)).toBeTruthy();
+describe("the page when the server does not answer", () => {
+  test("says so and offers to try again", async () => {
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (String(input).startsWith("/api/postings/area") ? Response.json({ error: "database is locked" }, { status: 500 }) : real(input, init))));
+    render(<App />);
+    expect((await screen.findByText(/The postings could not be read: database is locked/)).textContent).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 });
 
@@ -161,27 +432,27 @@ describe("the view switch: list · list + map · map", () => {
   test("list on a narrow screen, list + map on a wide one", async () => {
     width(1024);
     const a = render(<App />);
-    await screen.findByRole("list", { name: /Matches/ });
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
     expect(split().className).toContain("l-list");
     expect(view("list").getAttribute("aria-pressed")).toBe("true");
     a.unmount();
     width(1440);
     render(<App />);
-    await screen.findByRole("list", { name: /Matches/ });
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
     expect(split().className).toContain("l-split");
     expect(view("split").getAttribute("aria-pressed")).toBe("true");
   });
 
   test("the choice is remembered on this machine", async () => {
     const a = render(<App />);
-    await screen.findByRole("list", { name: /Matches/ });
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
     fireEvent.click(view("map"));
     expect(split().className).toContain("l-map");
     expect(window.localStorage.getItem("newmonday-layout")).toBe("map");
     a.unmount();
     width(1440);
     render(<App />);
-    await screen.findByRole("list", { name: /Matches/ });
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
     expect(split().className).toContain("l-map");
   });
 
@@ -196,6 +467,10 @@ describe("the view switch: list · list + map · map", () => {
     set.mockRestore();
   });
 });
+
+const inGent = (id: number) => {
+  fake.postings = fake.postings.map((p) => (p.id === id ? { ...p, city: "Gent", lat: GENT.lat, lng: GENT.lng } : p));
+};
 
 describe("the drawer", () => {
   test("opens a match with everything it holds, and the actions", async () => {
@@ -220,14 +495,12 @@ describe("the drawer", () => {
     expect(within(drawer).getByText(/from/).textContent).toContain("Greenhouse, also on Lever");
   });
 
-  test("takes focus when it opens; opening it marks the match seen and the blue dot goes", async () => {
+  test("takes focus when it opens, and opening it marks the match seen", async () => {
     const list = await shown();
-    expect(within(rowOf(list, /Senior Data Engineer/)).getByRole("img", { name: "not opened yet" })).toBeTruthy();
     fireEvent.click(rowOf(list, /Senior Data Engineer/));
     const drawer = await screen.findByRole("dialog");
     expect(document.activeElement).toBe(drawer);
     await waitFor(() => expect(fake.calls).toContain("POST /api/matches/1/seen"));
-    await waitFor(() => expect(within(rowOf(list, /Senior Data Engineer/)).queryByRole("img")).toBeNull());
   });
 
   test("Escape closes it and focus returns to the row", async () => {
@@ -259,10 +532,10 @@ describe("the drawer", () => {
     rows.scrollTop = 120;
     fireEvent.click(rowOf(list, /Analytics Engineer/));
     await screen.findByRole("heading", { level: 2, name: "Analytics Engineer" });
-    expect(screen.getByRole("list", { name: /Matches/ })).toBe(list);
+    expect(screen.getByRole("list", { name: "Scored postings, best score first" })).toBe(list);
     expect(rows.scrollTop).toBe(120);
     fireEvent.click(screen.getByRole("button", { name: "Close the match" }));
-    expect(screen.getByRole("list", { name: /Matches/ })).toBe(list);
+    expect(screen.getByRole("list", { name: "Scored postings, best score first" })).toBe(list);
     expect(rows.scrollTop).toBe(120);
   });
 
@@ -286,8 +559,8 @@ describe("the drawer", () => {
   });
 
   test("a posting scored on its title only, with an old score, says both, and can be scored again", async () => {
+    inGent(3);
     const list = await shown();
-    fireEvent.click(group("Verdict").getByRole("button", { name: /^all/ }));
     fireEvent.click(rowOf(list, /Software Engineer/));
     const drawer = await screen.findByRole("dialog");
     await within(drawer).findByText(/golem gave no reasons/);
@@ -296,14 +569,14 @@ describe("the drawer", () => {
     expect(within(drawer).getByText(/newMonday has no text for this posting/)).toBeTruthy();
     expect(within(drawer).queryByRole("link", { name: /Open the original/ })).toBeNull();
     fireEvent.click(within(drawer).getByRole("button", { name: "score again" }));
-    await waitFor(() => expect(fake.calls).toContain("POST /api/matches/score"));
-    expect(fake.body("POST /api/matches/score")).toEqual({ posting: 3 });
+    await waitFor(() => expect(fake.calls).toContain("POST /api/postings/area/score"));
+    expect(fake.body("POST /api/postings/area/score")).toEqual({ posting: 3 });
   });
 
   test("score again says why when golem is not there, in the drawer", async () => {
     fake.scoreStatus = 503;
+    inGent(3);
     const list = await shown();
-    fireEvent.click(group("Verdict").getByRole("button", { name: /^all/ }));
     fireEvent.click(rowOf(list, /Software Engineer/));
     const drawer = await screen.findByRole("dialog");
     fireEvent.click(await within(drawer).findByRole("button", { name: "score again" }));
@@ -334,7 +607,7 @@ describe("the drawer", () => {
     fireEvent.click(await screen.findByRole("button", { name: "To pipeline" }));
     await waitFor(() => expect(fake.calls).toContain("POST /api/matches/1/pipeline"));
     expect(await screen.findByText("On the pipeline at “saved”.")).toBeTruthy();
-    await waitFor(() => expect(within(screen.getByRole("list", { name: /Matches/ })).queryByRole("button", { name: /Senior Data Engineer/ })).toBeNull());
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Scored postings, best score first" })).queryByRole("button", { name: /Senior Data Engineer/ })).toBeNull());
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -344,7 +617,7 @@ describe("the drawer", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Not for me" }));
     await waitFor(() => expect(fake.calls).toContain("POST /api/matches/2/dismiss"));
     expect(await screen.findByText(/Hidden\. The “dismissed” filter brings it back/)).toBeTruthy();
-    fireEvent.click(group("Verdict").getByRole("button", { name: /dismissed/ }));
+    fireEvent.click(group("Show").getByRole("button", { name: "dismissed" }));
     const dismissed = await screen.findByRole("list", { name: "Dismissed matches" });
     expect(titles(dismissed)).toContain("Analytics Engineer");
   });
@@ -361,7 +634,7 @@ describe("the drawer", () => {
 
   test("passes an axe check with the list, and with the drawer open", async () => {
     const a = render(<App />);
-    const list = await screen.findByRole("list", { name: /Matches/ });
+    const list = await screen.findByRole("list", { name: "Scored postings, best score first" });
     expect(await violations(a.container)).toEqual([]);
     fireEvent.click(rowOf(list, /Senior Data Engineer/));
     await screen.findByRole("heading", { level: 2, name: "Senior Data Engineer" });
@@ -369,84 +642,38 @@ describe("the drawer", () => {
     fireEvent.click(view("split"));
     expect(await violations(a.container)).toEqual([]);
   });
+
+  test("a posting without a score opens a drawer with the quick estimate and Score this posting", async () => {
+    const list = await shown();
+    fireEvent.click(rowOf(list, /Platform Engineer/));
+    const drawer = await screen.findByRole("dialog", { name: "Platform Engineer, Birch" });
+    expect(within(drawer).getByRole("group", { name: "Not scored, the quick estimate says looks close" })).toBeTruthy();
+    expect(drawer.textContent).toContain("Not scored yet.");
+    expect(drawer.textContent).toContain("without the model");
+    expect(fake.calls.some((c) => c.startsWith("GET /api/matches/20"))).toBe(false);
+    fireEvent.click(within(drawer).getByRole("button", { name: "Score this posting" }));
+    await waitFor(() => expect(fake.body("POST /api/postings/area/score")).toEqual({ posting: 20 }));
+  });
+
+  test("the drawer of an unscored posting says where the address came from, when the server says so", async () => {
+    fake.postings = fake.postings.map((p) => (p.id === 20 ? { ...p, placeSource: "osm" } : p));
+    const list = await shown();
+    fireEvent.click(rowOf(list, /Platform Engineer/));
+    expect((await screen.findByRole("dialog")).textContent).toContain("address from OpenStreetMap");
+  });
+
+  test("a place kind the page does not know reads as city only, and a district is still on the map", async () => {
+    fake.postings = [...fake.postings, post(60, { title: "District Engineer", placeHow: "district", hasAddress: false, estimate: 50 }), cityOnly(61, { title: "Odd Engineer", placeHow: "parcel" })];
+    const list = await shown();
+    expect(rowOf(list, /Odd Engineer/).textContent).toContain("city only");
+    await waitFor(() => expect(state.map).not.toBeNull());
+    state.map!.zoom = 12;
+    await act(async () => state.map!.fire("moveend"));
+    await waitFor(() => expect(document.querySelector(".mp.tg.rough")).toBeTruthy());
+  });
 });
 
-describe("the line under the list: score and search", () => {
-  test("says how many wait and offers the best of them; never more than ten at a time", async () => {
-    await shown();
-    expect(screen.getByText(/more wait for a score/).textContent).toBe("5 more wait for a score");
-    expect(screen.getByRole("button", { name: "Score the best 5" })).toBeTruthy();
-    fake.waiting = 25;
-    fireEvent.click(group("Scope").getByRole("button", { name: "anywhere" }));
-    expect(await screen.findByRole("button", { name: "Score the best 10" })).toBeTruthy();
-  });
-
-  test("Score the best N starts a batch, shows its progress live and reads the list again at the end", async () => {
-    fake.batchEvents = [
-      { kind: "batch", batch: { id: "b1", state: "running", startedAt: "x", total: 2, done: 1, failed: 0, canceled: 0, error: null, items: [{ posting: 10, title: "Platform Engineer 10", company: "Fjord Labs", status: "done", score: 82, verdict: "strong", hadText: true }, { posting: 11, title: "Platform Engineer 11", company: "Fjord Labs", status: "scoring" }] } },
-      { kind: "batch", batch: { id: "b1", state: "done", startedAt: "x", total: 2, done: 1, failed: 1, canceled: 0, error: null, items: [{ posting: 10, title: "Platform Engineer 10", company: "Fjord Labs", status: "done", score: 82, verdict: "strong", hadText: true }, { posting: 11, title: "Platform Engineer 11", company: "Fjord Labs", status: "failed", error: "the model did not answer" }] } },
-    ];
-    await shown();
-    const asked = fake.calls.filter(isList).length;
-    fireEvent.click(screen.getByRole("button", { name: "Score the best 5" }));
-    await waitFor(() => expect(fake.calls).toContain("POST /api/matches/score"));
-    expect(fake.body("POST /api/matches/score")).toEqual({ limit: 5 });
-    const done = await screen.findByText("Done: 1 scored, 1 failed");
-    const box = done.closest(".t-job") as HTMLElement;
-    expect(within(box).getByText(/Platform Engineer 10/).closest("li")!.textContent).toContain("82 strong");
-    expect(within(box).getByText(/the model did not answer/).closest("li")!.className).toBe("bad");
-    await waitFor(() => expect(fake.calls.filter(isList).length).toBeGreaterThan(asked));
-    fireEvent.click(within(box).getByRole("button", { name: "dismiss" }));
-    expect(screen.queryByText("Done: 1 scored, 1 failed")).toBeNull();
-  });
-
-  test("Stop is there while the batch runs, and asks the server to cancel what is left", async () => {
-    fake.batchEvents = [{ kind: "batch", batch: { id: "b1", state: "running", startedAt: "x", total: 2, done: 0, failed: 0, canceled: 0, error: null, items: [{ posting: 10, title: "Platform Engineer 10", company: "Fjord Labs", status: "scoring" }] } }];
-    await shown();
-    fireEvent.click(screen.getByRole("button", { name: "Score the best 5" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(fake.calls).toContain("POST /api/matches/score/stop"));
-  });
-
-  test("a batch that is already running when the page opens is followed, and a second click says so", async () => {
-    fake.batch = { id: "b9", state: "running", startedAt: "x", total: 3, done: 1, failed: 0, canceled: 0, error: null, items: [{ posting: 10, title: "Platform Engineer 10", company: "Fjord Labs", status: "scoring" }] };
-    fake.batchEvents = [{ kind: "batch", batch: fake.batch }];
-    await shown();
-    expect(await screen.findByText("Scoring 1 of 3")).toBeTruthy();
-    const button = screen.getByRole("button", { name: "Scoring…" }) as HTMLButtonElement;
-    expect(button.disabled).toBe(false);
-    fireEvent.click(button);
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Postings are being scored already/);
-    expect(fake.calls.filter((c) => c === "POST /api/matches/score")).toHaveLength(0);
-  });
-
-  test("without golem it says so in place, and the button still tries and says why it could not", async () => {
-    fake.golem = { available: false, reason: "golem is not running here" };
-    fake.scoreStatus = 503;
-    await shown();
-    expect(screen.getByText(/golem is not available: golem is not running here\. Scoring and the job-site search wait for it/)).toBeTruthy();
-    const button = screen.getByRole("button", { name: "Score the best 5" }) as HTMLButtonElement;
-    expect(button.disabled).toBe(false);
-    fireEvent.click(button);
-    expect((await screen.findByRole("alert")).textContent).toMatch(/golem is not available: golem did not answer/);
-  });
-
-  test("without a confirmed profile it says so with a way to the profile, and the button stays", async () => {
-    fake.confirmed = false;
-    await shown();
-    const note = await screen.findByText(/Nothing is scored until you confirm a profile/);
-    expect(within(note.closest("p")!).getByRole("link", { name: "Open the profile" }).getAttribute("href")).toBe("#profile");
-    expect((screen.getByRole("button", { name: "Score the best 5" }) as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  test("with nothing waiting it says so; the search stays", async () => {
-    fake.waiting = 0;
-    await shown();
-    expect(screen.getByText("Nothing waits for a score in this scope.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Score the best/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Search more sources" })).toBeTruthy();
-  });
-
+describe("the line under the list: search", () => {
   test("Search more sources: running, then finished with the new finds, and the list is read again", async () => {
     const run = search("running", [site("startupjobs", { status: "running" }), site("hitprace", { status: "waiting" })]);
     fake.searchEvents = [run, search("done", [site("startupjobs"), site("hitprace", { added: 0, duplicates: 0 })])];
@@ -506,7 +733,7 @@ describe("the line under the list: score and search", () => {
   });
 
   test("without golem the search says so, site by site", async () => {
-    fake.golem = { available: false, reason: "golem is not running here" };
+    fake.today = { ...fake.today, golem: { available: false, reason: "golem is not running here" } };
     const why = "golem is not reachable (golem is not running here)";
     fake.searchEvents = [search("done", [site("startupjobs", { status: "skipped", added: 0, reason: why }), site("hitprace", { status: "skipped", added: 0, reason: why })])];
     await shown();
@@ -531,7 +758,7 @@ describe("the line under the list: score and search", () => {
   });
 });
 
-describe("detail used by the tests", () => {
+describe("fixtures", () => {
   test("detail() carries a match's reasons and gaps", () => {
     expect(detail(row(1)).reasons).toHaveLength(2);
   });

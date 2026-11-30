@@ -264,33 +264,62 @@ export type MatchRow = {
   cityLon: number | null;
 };
 export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string; adClosed: boolean };
-export type Candidate = { posting: number; title: string; company: string; place: string; cls: string; url: string | null; postedAt: string | null; ageDays: number | null; prescore: number; stale: boolean };
 
 export type BatchItem = { posting: number; title: string; company: string; status: "queued" | "text" | "scoring" | "done" | "failed" | "canceled"; score?: number; verdict?: Verdict; error?: string; hadText?: boolean };
 export type BatchView = { id: string; state: "running" | "done" | "stopped" | "aborted"; startedAt: string; total: number; done: number; failed: number; canceled: number; items: BatchItem[]; error: string | null };
 
-export type MatchList = {
-  scope: Scope;
-  matches: MatchRow[];
-  counts: { all: number; strong: number; maybe: number; skip: number; dismissed: number; stale: number; waiting: number };
-  candidates: Candidate[];
-  confirmed: boolean;
-  golem: { available: boolean; reason: string | null };
-  batch: BatchView | null;
+/** The matches the person sent away: the one list the map does not show, since the area read leaves them out. */
+export async function fetchDismissed(): Promise<MatchRow[]> {
+  const v = await call<unknown>("GET", "/api/matches?show=dismissed");
+  if (!isObj(v) || !Array.isArray(v["matches"])) throw new ApiError("/api/matches: not the answer expected");
+  return v["matches"] as MatchRow[];
+}
+
+// ---- the postings in a map area ----------------------------------------------------------------------------------------
+
+export type Bounds = { west: number; south: number; east: number; north: number };
+export type Show = "all" | "scored" | "good";
+
+export type AreaPosting = {
+  id: number;
+  title: string;
+  company: string;
+  city: string;
+  lat: number | null;
+  lng: number | null;
+  /** "address", "office", "city", "none", and since the places step "district"; a value not known here reads as city only. */
+  placeHow: string;
+  /** Where the address came from: "text", "osm", "page" or "hand". Absent on a server that does not say. */
+  placeSource?: string | null;
+  hasAddress: boolean;
+  remote: boolean;
+  score: number | null;
+  verdict: Verdict | null;
+  stale: boolean;
+  estimate: number;
+  distanceKm: number | null;
 };
+export type CityBubble = { city: string; lat: number; lng: number; count: number; scored: number; good: number; bestScore: number | null; bestEstimate: number };
+export type AreaCounts = { total: number; scored: number; notScored: number; withoutAddress: number; remote: number; shown: number };
+export type Area = { mode: "area" | "anywhere"; bounds: Bounds | null; show: Show; counts: AreaCounts; postings: AreaPosting[]; cities: CityBubble[]; remote: AreaPosting[] };
 
-const isMatchList = (v: unknown): v is MatchList => isObj(v) && Array.isArray(v["matches"]) && Array.isArray(v["candidates"]) && isObj(v["counts"]) && isObj(v["golem"]);
+const isArea = (v: unknown): v is Area => isObj(v) && Array.isArray(v["postings"]) && Array.isArray(v["cities"]) && Array.isArray(v["remote"]) && isObj(v["counts"]);
 
-export type MatchSort = "score" | "new";
-
-export async function fetchMatches(q: { scope: Scope | null; verdict: Verdict | null; dismissed: boolean; sort?: MatchSort }): Promise<MatchList> {
-  const params = new URLSearchParams();
-  if (q.scope) params.set("scope", q.scope);
-  if (q.verdict) params.set("verdict", q.verdict);
-  if (q.dismissed) params.set("show", "dismissed");
-  if (q.sort && q.sort !== "score") params.set("sort", q.sort);
-  const v = await call<unknown>("GET", `/api/matches?${params}`);
-  if (!isMatchList(v)) throw new ApiError("/api/matches: not the answer expected");
+/** The postings in a map area (or the best anywhere when `bounds` is null), with the cities' counts and the remote postings. */
+export async function fetchArea(q: { bounds: Bounds | null; show: Show; remote: boolean; limit: number }, signal?: AbortSignal): Promise<Area> {
+  const p = new URLSearchParams({ show: q.show, limit: String(q.limit) });
+  if (q.remote) p.set("remote", "1");
+  if (q.bounds) for (const k of ["west", "south", "east", "north"] as const) p.set(k, String(q.bounds[k]));
+  let res: Response;
+  try {
+    res = await fetch(`/api/postings/area?${p}`, signal ? { signal } : undefined);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new ApiError("the newMonday server did not answer");
+  }
+  const v: unknown = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(isObj(v) && typeof v["error"] === "string" ? v["error"] : `/api/postings/area: ${res.status}`);
+  if (!isArea(v)) throw new ApiError("/api/postings/area: not the answer expected");
   return v;
 }
 
@@ -300,8 +329,8 @@ export async function fetchMatch(id: number): Promise<MatchDetail> {
   return v.match;
 }
 
-/** Start a batch: the best `limit` candidates, or one posting. Fails with `golem === false` when golem is not there. */
-export const scoreMatches = async (body: { limit?: number; posting?: number }) => (await call<{ batch: BatchView }>("POST", "/api/matches/score", body)).batch;
+/** Start a batch: the best unscored postings in `bounds` (or anywhere), or one posting. Fails with `golem === false` when golem is not there. */
+export const scoreMatches = async (body: { bounds?: Bounds; limit?: number; posting?: number }) => (await call<{ batch: BatchView }>("POST", "/api/postings/area/score", body)).batch;
 export const stopScoring = () => call<{ batch: BatchView | null }>("POST", "/api/matches/score/stop");
 export const moveToPipeline = (id: number) => call<{ ok: boolean }>("POST", `/api/matches/${id}/pipeline`);
 export const dismissMatch = (id: number) => call<{ ok: boolean }>("POST", `/api/matches/${id}/dismiss`);

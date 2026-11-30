@@ -136,7 +136,7 @@ export type AreaPosting = {
   distanceKm: number | null;
 };
 
-export type CityBubble = { city: string; lat: number; lng: number; count: number; scored: number; bestScore: number | null; bestEstimate: number };
+export type CityBubble = { city: string; lat: number; lng: number; count: number; scored: number; /** Strong or maybe. */ good: number; bestScore: number | null; bestEstimate: number };
 export type AreaCounts = { total: number; scored: number; notScored: number; withoutAddress: number; remote: number; /** Postings the `show` filter lets through, before the limit. */ shown: number };
 export type AreaResult = { mode: "area" | "anywhere"; bounds: Bounds | null; show: Show; counts: AreaCounts; postings: AreaPosting[]; cities: CityBubble[]; remote: AreaPosting[] };
 
@@ -240,12 +240,13 @@ export function postingsInArea(db: Database, q: AreaQuery): AreaResult {
     inArea.push(post);
     if (city) {
       const key = `${city.name.toLowerCase()}|${city.lat.toFixed(2)}|${city.lng.toFixed(2)}`;
-      const b = bubbles.get(key) ?? { city: city.name, lat: city.lat, lng: city.lng, count: 0, scored: 0, bestScore: null, bestEstimate: 0 };
+      const b = bubbles.get(key) ?? { city: city.name, lat: city.lat, lng: city.lng, count: 0, scored: 0, good: 0, bestScore: null, bestEstimate: 0 };
       b.count++;
       if (post.score !== null) {
         b.scored++;
         b.bestScore = Math.max(b.bestScore ?? 0, post.score);
       }
+      if (good(post)) b.good++;
       b.bestEstimate = Math.max(b.bestEstimate, post.estimate);
       bubbles.set(key, b);
     }

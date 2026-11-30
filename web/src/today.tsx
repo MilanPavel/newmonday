@@ -187,7 +187,7 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
     body = last && last.status === "failed" ? "The last night failed before golem could write one. What went wrong is below." : last ? "The last night scored nothing, so golem had nothing to write about." : "No night has scored anything yet.";
   }
 
-  const card = (heading: "h1" | "p"): ReactNode => (
+  const card = (heading: "h1" | "p", fold = false): ReactNode => (
     <>
       <BriefCard
         heading={heading}
@@ -195,6 +195,7 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
         date={dateLine(now)}
         stale={staleBrief && today.brief ? `brief of ${dayWords(today.brief.at)}` : null}
         body={body}
+        fold={fold && !first && !!brief}
         night={
           <>
             <NightLine live={live} last={last} hour={today.hour} first={first} now={now} problems={troubles.length} missed={running ? null : missed} />
@@ -231,6 +232,8 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
     <div className="t-page">
       <MatchesPane
         home={stats.home}
+        confirmed={today.confirmed}
+        golem={today.golem}
         opened={opened}
         onOpen={setOpened}
         onClose={closeMatch}

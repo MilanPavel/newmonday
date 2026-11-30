@@ -167,7 +167,7 @@ describe("GET /api/postings/area", () => {
     expect(r.postings[2]).toMatchObject({ hasAddress: true, placeHow: "address", score: null, verdict: null, lat: 50.08, estimate: 88 });
     expect(r.postings[1].estimate).toBeGreaterThanOrEqual(r.postings[2].estimate);
     expect(r.postings[2].distanceKm).toBeGreaterThan(150);
-    expect(r.cities).toEqual([{ city: "Prague", lat: PRAGUE.lat, lng: PRAGUE.lon, count: 3, scored: 1, bestScore: 55, bestEstimate: 88 }]);
+    expect(r.cities).toEqual([{ city: "Prague", lat: PRAGUE.lat, lng: PRAGUE.lon, count: 3, scored: 1, good: 1, bestScore: 55, bestEstimate: 88 }]);
     expect(r.remote).toEqual([]);
   });
 
