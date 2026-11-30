@@ -32,7 +32,7 @@ describe("migration 3", () => {
     db.run("INSERT INTO people (id, name) VALUES (1, 'me')");
     for (const n of [1, 2, 3]) db.run(`INSERT INTO postings (id, feed, company, title, url, first_seen, last_seen) VALUES (${n}, 'f', 'c', 't${n}', 'u${n}', 'x', 'x')`);
     db.run("INSERT INTO applications (person, posting, stage, updated_at) VALUES (1, 1, 'draft', '2026-11-01T00:00:00Z'), (1, 2, 'draft', '2026-11-02T00:00:00Z'), (1, 3, 'applied', '2026-11-03T00:00:00Z')");
-    expect(migrate(db)).toEqual([3, 4, 5, 6, 7, 8]);
+    expect(migrate(db)).toEqual([3, 4, 5, 6, 7, 8, 9]);
     const rows = db.query("SELECT posting, stage, position, stage_since FROM applications ORDER BY posting").all();
     expect(rows).toEqual([
       { posting: 1, stage: "drafting", position: 0, stage_since: "2026-11-01T00:00:00Z" },
@@ -170,5 +170,22 @@ describe("the applications api", () => {
     expect((await call("GET", "/api/stats")).body.needsYou).toBe(2);
     tick(at(7));
     expect((await call("GET", "/api/stats")).body.needsYou).toBe(3);
+  });
+});
+
+describe("an ad that closed", () => {
+  test("the card stays and says so; a card added by hand never does", async () => {
+    const { db, call, add } = setup();
+    await add("By hand");
+    db.query("INSERT INTO postings (feed, feed_id, company, title, url, first_seen, last_seen) VALUES ('remotive', 'a', 'Acme', 'From a feed', 'https://jobs.example.test/a', 't', 't')").run();
+    const posting = (db.query("SELECT id FROM postings WHERE feed = 'remotive'").get() as { id: number }).id;
+    await call("POST", "/api/applications", { posting });
+    const flags = async () => ((await call("GET", "/api/applications")).body.applications as any[]).map((a) => [a.title, a.adClosed]);
+    expect(await flags()).toEqual([["By hand", false], ["From a feed", false]]);
+    db.query("UPDATE postings SET closed_at = 't2' WHERE id = ?").run(posting);
+    expect(await flags()).toEqual([["By hand", false], ["From a feed", true]]);
+    // It opens again when the feed lists it.
+    db.query("UPDATE postings SET closed_at = NULL WHERE id = ?").run(posting);
+    expect(await flags()).toEqual([["By hand", false], ["From a feed", false]]);
   });
 });

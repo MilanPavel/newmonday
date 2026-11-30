@@ -3,10 +3,11 @@ import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
 
+const GOOD = (ageHours: number | null, added: number, closed: number, warning: string | null) => ({ lastGoodAt: ageHours === null ? null : "2026-11-29T05:00:00Z", ageHours, added, closed, warning });
 const feeds = [
-  { feed: "greenhouse", name: "Greenhouse", group: "boards", companies: 2, followed: 3, read: 100, near: 7, rok: 5, cz: 3, run: 1, lastRun: { asked: 3, answered: 2, postings: 100, error: "nobody: 404" } },
-  { feed: "ashby", name: "Ashby", group: "boards", companies: 0, followed: 0, read: 0, near: 0, rok: 0, cz: 0, run: 0, lastRun: null },
-  { feed: "remotive", name: "Remotive", group: "remote", companies: 0, followed: 0, read: 40, near: 0, rok: 9, cz: 0, run: 4, lastRun: { asked: 1, answered: 1, postings: 40, error: null } },
+  { feed: "greenhouse", name: "Greenhouse", group: "boards", companies: 2, followed: 3, read: 100, near: 7, rok: 5, cz: 3, run: 1, lastRun: { asked: 3, answered: 2, postings: 100, error: "nobody: 404" }, ...GOOD(5, 12, 4, null) },
+  { feed: "ashby", name: "Ashby", group: "boards", companies: 0, followed: 0, read: 0, near: 0, rok: 0, cz: 0, run: 0, lastRun: null, ...GOOD(null, 0, 0, null) },
+  { feed: "remotive", name: "Remotive", group: "remote", companies: 0, followed: 0, read: 40, near: 0, rok: 9, cz: 0, run: 4, lastRun: { asked: 1, answered: 1, postings: 40, error: null }, ...GOOD(60, 0, 0, "failed 3 nights in a row: 403 from the feed") },
 ];
 const SOURCES = (scope = "near") => ({
   home: { place: "Prague, Czechia", cc: "CZ", scope: "near", radiusKm: 30, isDefault: true },
@@ -16,6 +17,7 @@ const SOURCES = (scope = "near") => ({
   unread: { distinct: 2, postings: 5, examples: [{ text: "Maslak", n: 3 }, { text: "Bosnia", n: 2 }] },
   unclear: { postings: 5, examples: [{ text: "Remote", n: 5 }] },
   lastRun: { id: 1, startedAt: "2026-11-29T10:00:00Z", finishedAt: "2026-11-29T10:02:00Z" },
+  fresh: "Data is fresh: 2 sources read, the newest 5 h ago, the oldest 2 days ago.",
   companies: 3,
 });
 const ROW = { id: 1, title: "Senior Data Engineer", company: "Wolt", feed: "greenhouse", url: "https://example.test/1", postedAt: "2026-11-28", place: "Prague · 2 km", cls: "near", prescore: 93 };
@@ -53,6 +55,22 @@ describe("the Sources screen", () => {
     expect(screen.getByText("Maslak")).toBeTruthy();
     expect(document.body.textContent).toContain("2 distinct strings in 5 postings, and 5 remote postings");
     expect(screen.getAllByText("21").length).toBeGreaterThan(0);
+  });
+
+  test("shows for every source the last good read, its age, what was added and closed, and a warning", async () => {
+    render(<App />);
+    await screen.findByText("postings open in all feeds");
+    const table = screen.getAllByRole("table")[0] as HTMLElement;
+    const gh = within(table).getByText("Greenhouse").closest("tr") as HTMLElement;
+    expect(within(gh).getByText("5 h ago")).toBeTruthy();
+    expect(within(gh).getByText("+12 / −4")).toBeTruthy();
+    expect(within(gh).queryByRole("status")).toBeNull();
+    const ashby = within(table).getByText("Ashby").closest("tr") as HTMLElement;
+    expect(within(ashby).getByText("never")).toBeTruthy();
+    const rem = within(table).getByText("Remotive").closest("tr") as HTMLElement;
+    expect(within(rem).getByText("2 days ago")).toBeTruthy();
+    expect(within(rem).getByRole("status").textContent).toBe("failed 3 nights in a row: 403 from the feed");
+    expect(screen.getByText(/Data is fresh: 2 sources read/)).toBeTruthy();
   });
 
   test("lists raw postings with a link, and searches", async () => {

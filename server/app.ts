@@ -2,7 +2,8 @@ import type { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { board, create, dueCount, edit, move, Refused, remove } from "./applications.ts";
-import { dismiss, isVerdict, listMatches, matchDetail, strongWaiting, toPipeline } from "./matches.ts";
+import { dismiss, isSort, isVerdict, listMatches, matchDetail, strongWaiting, toPipeline } from "./matches.ts";
+import { HourlyRead } from "./hourly.ts";
 import { NightShift, nextRunAt, type Timer } from "./night.ts";
 import { Scorer } from "./scoring.ts";
 import { today } from "./today.ts";
@@ -76,8 +77,8 @@ export type AppDeps = {
   adapters?: Adapter[];
 };
 
-/** The handler, and the night shift behind it: the caller starts its timer (`night.start()`) and stops it. */
-export type App = ((req: Request) => Response | Promise<Response>) & { night: NightShift };
+/** The handler, and the night shift and the hourly read behind it: the caller starts their timers and stops them. */
+export type App = ((req: Request) => Response | Promise<Response>) & { night: NightShift; hourly: HourlyRead };
 
 const NO_GOLEM: GolemHub = {
   get: () => Promise.reject(new GolemUnavailable("this server was started without golem")),
@@ -209,7 +210,9 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     }
   };
   const scorer = new Scorer(db, hub, deps.http, now);
-  const night = new NightShift({ db, hub, http: deps.http, now, batchRunning: () => scorer.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) });
+  const night = new NightShift({ db, hub, http: deps.http, now, batchRunning: () => scorer.running(), readRunning: (): boolean => hourly.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) });
+  // The hourly read shares the night's HTTP client, so the one request limiter holds for both. It calls no model.
+  const hourly = new HourlyRead({ db, http: deps.http, now, nightRunning: (): boolean => night.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) });
   scorer.guard = () => (night.running() ? "the night shift is running; wait until it ends" : null);
   /** Today and the night shift: the screen's data, the button, and the night's events. */
   const nights = async (req: Request, path: string): Promise<Response | null> => {
@@ -241,7 +244,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     try {
       if (sub === "" && req.method === "GET") {
         const verdict = q.get("verdict");
-        const view = listMatches(db, { scope: scopeOf(db, q.get("scope")), verdict: isVerdict(verdict) ? verdict : null, dismissed: q.get("show") === "dismissed" }, now());
+        const view = listMatches(db, { scope: scopeOf(db, q.get("scope")), verdict: isVerdict(verdict) ? verdict : null, dismissed: q.get("show") === "dismissed", sort: isSort(q.get("sort")) ? (q.get("sort") as "score" | "new") : "score" }, now());
         const person = db.query("SELECT confirmed_at AS confirmedAt FROM people ORDER BY id LIMIT 1").get() as { confirmedAt: string | null } | null;
         const golem = await hub.get().then(
           () => ({ available: true, reason: null }),
@@ -297,7 +300,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
         }
         if (sub === "prepare" && req.method === "POST") {
           try {
-            return json({ preparation: await startPreparation(db, hub, id, await body(req), now()) }, 201);
+            return json({ preparation: await startPreparation(db, hub, id, await body(req), now(), deps.http) }, 201);
           } catch (err) {
             if (err instanceof Refused) throw err;
             return json({ error: err instanceof GolemUnavailable ? err.message : `golem could not start the run: ${err instanceof Error ? err.message : String(err)}`, golem: false }, 503);
@@ -405,7 +408,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       return json({ me: me ?? null });
     }
     if (path === "/api/stats") return json(stats(db, now()));
-    if (path === "/api/sources") return json(sources(db, q.get("scope")));
+    if (path === "/api/sources") return json(sources(db, q.get("scope"), now()));
     if (path === "/api/companies") return json({ companies: companies(db) });
     if (path === "/api/postings") {
       const limit = Math.min(200, Math.max(1, Number(q.get("limit")) || 80));
@@ -424,5 +427,5 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (/\.[a-z0-9]+$/i.test(path)) return json({ error: "not found" }, 404);
     return serveFile("index.html") ?? json({ error: "the page is not built: run `just run`" }, 503);
   };
-  return Object.assign(handler, { night });
+  return Object.assign(handler, { night, hourly });
 }

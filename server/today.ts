@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { dayOf } from "./applications.ts";
+import { freshLine } from "./feeds/fresh.ts";
 import type { NightShift, NightView } from "./night.ts";
 import { PERSON } from "./profile.ts";
 
@@ -17,6 +18,8 @@ export type Today = {
   /** The night under way or the last one; null before the first. */
   night: NightView | null;
   /** The newest brief: its night's start and its text (plain text). */
+  /** One line on how old the feed data is. */
+  fresh: string;
   brief: { text: string; at: string; night: number } | null;
   top: TodayMatch[];
   needs: { strong: TodayMatch[]; drafts: DraftWaiting[]; due: CardDue[] };
@@ -49,6 +52,7 @@ export function today(db: Database, night: NightShift, now: Date): Today {
     hour: night.hour(),
     nextAt: night.nextAt().toISOString(),
     night: night.current(),
+    fresh: freshLine(db, now),
     brief: withBrief ? { text: withBrief.brief, at: withBrief.startedAt, night: withBrief.id } : null,
     top,
     needs: { strong, drafts, due },

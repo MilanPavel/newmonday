@@ -267,6 +267,8 @@ function ReviewBar({ view, busy, onAnswer, onCancel }: { view: PrepView; busy: b
   );
 }
 
+const CLOSED_NOTE = "The feed no longer lists this ad. It may be closed. You can still prepare an application.";
+
 function StartForm({ info, initial, busy, onStart }: { info: StudioInfo; initial: string; busy: boolean; onStart: (questions: string) => void }) {
   const [questions, setQuestions] = useState(initial);
   const blocked = !info.hasCv ? "no CV" : !info.confirmed ? "no profile" : null;
@@ -319,6 +321,7 @@ function useStudio(posting: number, onChange: () => void) {
   const [failed, setFailed] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const changed = useRef(onChange);
   useEffect(() => {
     changed.current = onChange;
@@ -386,7 +389,14 @@ function useStudio(posting: number, onChange: () => void) {
     failed,
     problem,
     busy,
-    start: (questions: string) => act(() => startPreparation(posting, questions)),
+    notice,
+    start: (questions: string) =>
+      act(() =>
+        startPreparation(posting, questions).then((p) => {
+          setNotice(p.adCheck?.notice ?? null);
+          return p;
+        }),
+      ),
     answer: (verdict: "approve" | "edit" | "reject", text?: string) => prep && act(() => answerPreparation(prep.id, verdict, text)),
     cancel: () => prep && act(() => cancelPreparation(prep.id)),
     again: () => setPrep(null),
@@ -426,6 +436,11 @@ export function StudioScreen({ posting, onChange }: { posting: number; onChange:
           )}
           {!p.hasText ? <span className="faint"> · newmonday has no text for this posting, so golem works from the title and company</span> : null}
         </p>
+        {s.notice ?? (p.closed ? CLOSED_NOTE : null) ? (
+          <p className="hidnote" role="status">
+            {s.notice ?? CLOSED_NOTE}
+          </p>
+        ) : null}
       </div>
 
       {prep ? (

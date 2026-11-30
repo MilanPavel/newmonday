@@ -24,6 +24,8 @@ export type Application = {
   history: { from: Stage | null; to: Stage; at: string }[];
   /** The latest application draft golem prepared for this posting: null when none was asked for. */
   studio: { id: number; status: string } | null;
+  /** The feed no longer lists the ad. The card stays. */
+  adClosed: boolean;
 };
 
 export type Board = { today: string; stages: readonly Stage[]; applications: Application[] };
@@ -62,9 +64,11 @@ type Row = {
   next_step: string;
   next_date: string | null;
   stage_since: string;
+  ad_closed: number;
 };
 
-const SELECT = `SELECT a.id, a.posting, p.title, p.company, p.place_label AS place, p.url, a.stage, a.position, a.note, a.next_step, a.next_date, a.stage_since
+const SELECT = `SELECT a.id, a.posting, p.title, p.company, p.place_label AS place, p.url, a.stage, a.position, a.note, a.next_step, a.next_date, a.stage_since,
+  p.closed_at IS NOT NULL AND p.feed <> 'manual' AS ad_closed
   FROM applications a JOIN postings p ON p.id = a.posting`;
 
 export function board(db: Database, now: Date = new Date()): Board {
@@ -96,6 +100,7 @@ export function board(db: Database, now: Date = new Date()): Board {
       days: Math.max(0, Math.floor((+now - Date.parse(r.stage_since)) / 86_400_000)),
       history: history.get(r.id) ?? [],
       studio: studio.get(r.posting) ?? null,
+      adClosed: r.ad_closed === 1,
     });
   }
   // Positions are dense, 0..n-1 in each stage, whatever the file holds.

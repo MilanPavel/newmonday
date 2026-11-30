@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { ADAPTERS } from "./adapters.ts";
+import { freshLine, health } from "./fresh.ts";
 import { isScope, resolveHome, scopeSql, type Scope } from "./home.ts";
 import { NEAR_KM } from "./places.ts";
 import { KIND_MIN, STRONG_MIN } from "./prescore.ts";
@@ -25,7 +26,7 @@ export function funnel(db: Database, scope: Scope): Funnel {
 
 type Count = { text: string; n: number };
 
-export function sources(db: Database, asked: string | null) {
+export function sources(db: Database, asked: string | null, now: Date = new Date()) {
   const scope = scopeOf(db, asked);
   const person = resolveHome(db);
   const byClass = db
@@ -39,6 +40,7 @@ export function sources(db: Database, asked: string | null) {
         feed: string; asked: number; answered: number; postings: number; added: number; duplicates: number; error: string | null;
       }[])
     : [];
+  const fresh = health(db, now);
   const feeds = ADAPTERS.map((a) => {
     const row = { feed: a.feed as FeedId, name: a.name, group: a.group, companies: 0, followed: 0, read: 0, near: 0, rok: 0, cz: 0, eu: 0, run: 0, rno: 0, world: 0, unk: 0 };
     for (const c of byClass.filter((x) => x.feed === a.feed)) {
@@ -47,7 +49,8 @@ export function sources(db: Database, asked: string | null) {
     }
     row.companies = sourcesOf.find((x) => x.feed === a.feed)?.cos ?? 0;
     row.followed = followed.find((x) => x.feed === a.feed)?.n ?? 0;
-    return { ...row, lastRun: runs.find((r) => r.feed === a.feed) ?? null };
+    const { lastGoodAt, ageHours, added, closed, warning } = fresh.find((x) => x.feed === a.feed) as ReturnType<typeof health>[number];
+    return { ...row, lastGoodAt, ageHours, added, closed, warning, lastRun: runs.find((r) => r.feed === a.feed) ?? null };
   });
   const unreadRows = db
     .query(`SELECT j.value AS text, COUNT(*) AS n FROM postings p, json_each(p.unread) j WHERE p.${OPEN} GROUP BY j.value ORDER BY n DESC, text LIMIT 14`)
@@ -71,6 +74,7 @@ export function sources(db: Database, asked: string | null) {
     unread,
     unclear,
     lastRun,
+    fresh: freshLine(db, now),
     companies: n(db, "SELECT COUNT(*) AS n FROM companies"),
   };
 }

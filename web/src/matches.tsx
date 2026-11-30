@@ -16,6 +16,7 @@ import {
   type MatchDetail,
   type MatchList,
   type MatchRow,
+  type MatchSort,
   type Scope,
   type Verdict,
 } from "./api.ts";
@@ -38,6 +39,10 @@ export const CLASS_WORDS: Record<string, string> = {
 export const ageWords = (days: number | null): string => (days === null ? "no date" : days === 0 ? "today" : days < 7 ? `${days} d` : days < 60 ? `${Math.floor(days / 7)} w` : `${Math.floor(days / 30)} mo`);
 
 type Filter = "all" | Verdict | "dismissed";
+const SORTS: [MatchSort, string][] = [
+  ["score", "best score"],
+  ["new", "newest"],
+];
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -58,6 +63,8 @@ function Row({ m, open, onOpen }: { m: MatchRow; open: boolean; onOpen: () => vo
           <span className="faint">
             {CLASS_WORDS[m.cls] ?? m.cls} · {ageWords(m.ageDays)}
             {m.stale ? " · old score" : ""}
+            {m.newToday ? " · " : null}
+            {m.newToday ? <span className="tag">new today</span> : null}
           </span>
         </span>
         <span className={`tag verdict ${m.verdict}`}>{m.verdict}</span>
@@ -267,6 +274,7 @@ function Waiting({ list }: { list: MatchList }) {
 export function MatchesScreen({ onChange }: { onChange: () => void }) {
   const [scope, setScope] = useState<Scope | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
+  const [sort, setSort] = useState<MatchSort>("score");
   const [list, setList] = useState<MatchList | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -299,7 +307,7 @@ export function MatchesScreen({ onChange }: { onChange: () => void }) {
 
   useEffect(() => {
     let alive = true;
-    fetchMatches({ scope, verdict: filter === "all" || filter === "dismissed" ? null : filter, dismissed: filter === "dismissed" }).then(
+    fetchMatches({ scope, verdict: filter === "all" || filter === "dismissed" ? null : filter, dismissed: filter === "dismissed", sort }).then(
       (l) => {
         if (!alive) return;
         setFailed(null);
@@ -314,7 +322,7 @@ export function MatchesScreen({ onChange }: { onChange: () => void }) {
     return () => {
       alive = false;
     };
-  }, [scope, filter, reload, follow]);
+  }, [scope, filter, sort, reload, follow]);
 
   const running = batch?.state === "running";
   const start = (body: { limit?: number; posting?: number }) => {
@@ -367,6 +375,13 @@ export function MatchesScreen({ onChange }: { onChange: () => void }) {
             </button>
           ))}
         </div>
+        <div className="scope" role="group" aria-label="Order">
+          {SORTS.map(([key, label]) => (
+            <button key={key} type="button" className={key === sort ? "on" : undefined} aria-pressed={key === sort} onClick={() => setSort(key)}>
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="card scorebar">
@@ -408,7 +423,7 @@ export function MatchesScreen({ onChange }: { onChange: () => void }) {
       <div className="msplit">
         <div>
           {list.matches.length ? (
-            <ul className="mlist" aria-label={filter === "dismissed" ? "Dismissed matches" : "Matches, best score first"}>
+            <ul className="mlist" aria-label={filter === "dismissed" ? "Dismissed matches" : sort === "new" ? "Matches, newest first" : "Matches, best score first"}>
               {list.matches.map((m) => (
                 <Row key={m.posting} m={m} open={open === m.posting} onOpen={() => setOpen(m.posting)} />
               ))}

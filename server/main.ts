@@ -17,13 +17,15 @@ const golem = lazyHub(() => openRuns(process.env, personUser(PERSON)));
 // idleTimeout: a run's events stay open while a model thinks.
 const app = createApp(db, webDir, { http: createHttp({ validators: validatorStore(db) }), golem });
 const server = Bun.serve({ hostname: "127.0.0.1", port, idleTimeout: 120, fetch: app });
-// The night shift: the timer starts here, never in createApp, so a test never has one running.
+// The night shift and the hourly read: the timers start here, never in createApp, so a test never has one running.
 app.night.start();
+app.hourly.start();
 let closing = false;
 const close = (): void => {
   if (closing) return;
   closing = true;
   app.night.stop();
+  app.hourly.stop();
   void server.stop().then(() => {
     db.close();
     process.exit(0);
