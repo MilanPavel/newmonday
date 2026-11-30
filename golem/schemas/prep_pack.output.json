@@ -1,0 +1,323 @@
+{
+  "$defs": {
+    "Fact": {
+      "properties": {
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "text",
+        "sources"
+      ],
+      "title": "Fact",
+      "type": "object"
+    },
+    "GapPlan": {
+      "properties": {
+        "gap": {
+          "title": "Gap",
+          "type": "string"
+        },
+        "say": {
+          "title": "Say",
+          "type": "string"
+        },
+        "study": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Study",
+          "type": "array"
+        },
+        "ask_back": {
+          "title": "Ask Back",
+          "type": "string"
+        }
+      },
+      "required": [
+        "gap",
+        "say",
+        "study",
+        "ask_back"
+      ],
+      "title": "GapPlan",
+      "type": "object"
+    },
+    "Missing": {
+      "properties": {
+        "part": {
+          "const": "research",
+          "title": "Part",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "part",
+        "reason"
+      ],
+      "title": "Missing",
+      "type": "object"
+    },
+    "MoneyLine": {
+      "properties": {
+        "kind": {
+          "enum": [
+            "posting",
+            "public",
+            "say"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "title": "MoneyLine",
+      "type": "object"
+    },
+    "ProcessStep": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "detail": {
+          "default": "",
+          "title": "Detail",
+          "type": "string"
+        },
+        "origin": {
+          "enum": [
+            "their page",
+            "your notes"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "sources": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "origin"
+      ],
+      "title": "ProcessStep",
+      "type": "object"
+    },
+    "Question": {
+      "properties": {
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "rank": {
+          "minimum": 1,
+          "title": "Rank",
+          "type": "integer"
+        },
+        "why": {
+          "items": {
+            "$ref": "#/$defs/Why"
+          },
+          "minItems": 1,
+          "title": "Why",
+          "type": "array"
+        }
+      },
+      "required": [
+        "text",
+        "rank",
+        "why"
+      ],
+      "title": "Question",
+      "type": "object"
+    },
+    "Source": {
+      "properties": {
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "date": {
+          "default": "",
+          "description": "The page's date if it says one, else empty.",
+          "title": "Date",
+          "type": "string"
+        }
+      },
+      "required": [
+        "n",
+        "url",
+        "title"
+      ],
+      "title": "Source",
+      "type": "object"
+    },
+    "Why": {
+      "properties": {
+        "kind": {
+          "enum": [
+            "posting",
+            "gap",
+            "values",
+            "blog",
+            "notes",
+            "usual"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "sources": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "title": "Why",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "facts": {
+      "items": {
+        "$ref": "#/$defs/Fact"
+      },
+      "title": "Facts",
+      "type": "array"
+    },
+    "sources": {
+      "items": {
+        "$ref": "#/$defs/Source"
+      },
+      "title": "Sources",
+      "type": "array"
+    },
+    "process": {
+      "items": {
+        "$ref": "#/$defs/ProcessStep"
+      },
+      "title": "Process",
+      "type": "array"
+    },
+    "questions": {
+      "items": {
+        "$ref": "#/$defs/Question"
+      },
+      "title": "Questions",
+      "type": "array"
+    },
+    "gaps": {
+      "items": {
+        "$ref": "#/$defs/GapPlan"
+      },
+      "title": "Gaps",
+      "type": "array"
+    },
+    "ask_them": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Ask Them",
+      "type": "array"
+    },
+    "money": {
+      "items": {
+        "$ref": "#/$defs/MoneyLine"
+      },
+      "title": "Money",
+      "type": "array"
+    },
+    "status": {
+      "enum": [
+        "complete",
+        "partial"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "missing": {
+      "items": {
+        "$ref": "#/$defs/Missing"
+      },
+      "title": "Missing",
+      "type": "array"
+    },
+    "research": {
+      "title": "Research",
+      "type": "string"
+    }
+  },
+  "required": [
+    "facts",
+    "sources",
+    "process",
+    "questions",
+    "gaps",
+    "ask_them",
+    "money",
+    "status",
+    "missing",
+    "research"
+  ],
+  "title": "Output",
+  "type": "object"
+}

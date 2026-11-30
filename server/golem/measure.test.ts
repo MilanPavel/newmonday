@@ -25,8 +25,8 @@ const CASE_KEYS = new Set(["name", "agent", "workflow", "ask", "inputs", "contai
 const SET_KEYS = new Set(["description", "pass_mark", "case"]);
 const cases = [...sets].flatMap(([set, s]) => s.case.map((c) => ({ set, c })));
 
-test("the five sets are there", () => {
-  expect([...sets.keys()]).toEqual(["find_offices", "intake", "interviewer", "safety", "scoring"]);
+test("the seven sets are there", () => {
+  expect([...sets.keys()]).toEqual(["draft_stories", "find_offices", "intake", "interviewer", "prep_pack", "safety", "scoring"]);
 });
 
 test("each set follows the format golem reads", () => {

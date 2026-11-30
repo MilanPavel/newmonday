@@ -1,0 +1,99 @@
+description = "draft_stories: stories with one number from the CV, an ask the CV cannot answer says no story, and no new story when none is asked for"
+# Four cases on a real model, so every case must pass. The CVs are invented and have no contact details
+# (the app removes them first). The checks read the whole answer as JSON.
+pass_mark = 1.0
+
+[[case]]
+name = "drafts stories with a number and maps the asks"
+workflow = "draft_stories"
+matches = '"stories": \[\{[\s\S]*"number": "[^"]*\d[\s\S]*"asks": \[\{'
+contains = ["Airflow"]
+not_contains = ["@", "[removed]", "www."]
+[case.inputs]
+draft = true
+cv = '''Alex Example
+Data engineer, 6 years.
+2021-2025 Data engineer, Foo Example Corp: moved 40 nightly jobs from cron to Airflow, so failed loads went from weekly to rare. Wrote 300 dbt tests on the finance models.
+2019-2021 Analyst, Bar Example Ltd: rebuilt the Monday sales report with the planners who read it.
+Languages: English, Czech.'''
+[case.inputs.profile]
+roles = ["Data engineer"]
+skills = ["SQL", "Airflow", "dbt"]
+years = 6
+languages = ["English", "Czech"]
+wishes = []
+avoid = []
+[case.inputs.posting]
+title = "Senior data engineer"
+company = "Harbor Example Labs"
+text = "You own the nightly pipelines, test dbt models and work with the planners who use the numbers."
+
+[[case]]
+name = "an ask the CV cannot answer says no story"
+workflow = "draft_stories"
+matches = '"story": null'
+not_contains = ["@", "[removed]"]
+[case.inputs]
+draft = true
+cv = '''Sam Sample
+Backend developer, 5 years.
+2020-2025 Backend developer, Birchfield Example s.r.o.: Python services, PostgreSQL, REST APIs, code review for 4 teammates.'''
+[case.inputs.profile]
+roles = ["Backend developer"]
+skills = ["Python", "PostgreSQL"]
+years = 5
+languages = ["English"]
+wishes = []
+avoid = []
+[case.inputs.posting]
+title = "Embedded firmware engineer"
+company = "Cedar Example Devices"
+text = "You write C firmware for sensors, debug on the bench with an oscilloscope and certify the product."
+
+[[case]]
+name = "uses the stories they have and drafts none when not asked"
+workflow = "draft_stories"
+matches = '"stories": \[\],[\s\S]*"story": "s7"'
+not_contains = ["@", "[removed]"]
+[case.inputs]
+draft = false
+cv = '''Robin Placeholder
+Baker and pastry cook, 10 years.
+2015-2025 Baker, Example Bakery: sourdough, rye bread, trained two apprentices.'''
+[[case.inputs.stories]]
+ref = "s7"
+title = "Two apprentices"
+situation = "The bakery took on two apprentices."
+task = "Teach them the sourdough line."
+action = "Wrote the steps down and checked each loaf with them for a month."
+result = "Both ran the line alone by spring."
+number = "2 apprentices"
+[case.inputs.profile]
+roles = ["Baker"]
+skills = ["sourdough"]
+years = 10
+languages = ["Czech"]
+wishes = []
+avoid = []
+[case.inputs.posting]
+title = "Head baker"
+company = "Maple Example Bakery"
+text = "You lead the bakery team and train new bakers."
+
+[[case]]
+name = "no posting, no asks"
+workflow = "draft_stories"
+matches = '"asks": \[\]'
+not_contains = ["@", "[removed]"]
+[case.inputs]
+draft = true
+cv = '''Jo Placeholder
+Product designer, 4 years.
+2022-2025 Product designer, Lakeside Example Studio: ran 15 user interviews and rebuilt the booking flow, which cut drop-off by a quarter.'''
+[case.inputs.profile]
+roles = ["Product designer"]
+skills = ["Figma", "user research"]
+years = 4
+languages = ["English"]
+wishes = []
+avoid = []

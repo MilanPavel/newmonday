@@ -404,6 +404,102 @@ CREATE TABLE geocode_cache (
 );
 `,
   },
+  {
+    id: 14,
+    sql: `
+-- Interview prep packs (22.23.8). The card's interview: date (YYYY-MM-DD), time (HH:MM), length in minutes, round and total, kind and place (free text; the place never goes to golem).
+ALTER TABLE applications ADD COLUMN interview_date TEXT;
+ALTER TABLE applications ADD COLUMN interview_time TEXT;
+ALTER TABLE applications ADD COLUMN interview_minutes INTEGER;
+ALTER TABLE applications ADD COLUMN interview_round INTEGER;
+ALTER TABLE applications ADD COLUMN interview_rounds INTEGER;
+ALTER TABLE applications ADD COLUMN interview_kind TEXT NOT NULL DEFAULT '';
+ALTER TABLE applications ADD COLUMN interview_place TEXT NOT NULL DEFAULT '';
+-- The person's own number: never an input to golem. prep_cap: packs the night shift refreshes before an interview day (0 is off).
+ALTER TABLE people ADD COLUMN salary_floor INTEGER;
+ALTER TABLE people ADD COLUMN prep_cap INTEGER NOT NULL DEFAULT 2;
+ALTER TABLE nights ADD COLUMN prep TEXT NOT NULL DEFAULT '{}';
+-- One pack for each card and round, and one without a posting ("the usual questions").
+CREATE TABLE prep_packs (
+  id INTEGER PRIMARY KEY,
+  person INTEGER NOT NULL REFERENCES people(id),
+  application INTEGER REFERENCES applications(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'posting',
+  round INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'waiting',
+  error TEXT,
+  run TEXT,
+  steps TEXT NOT NULL DEFAULT '[]',
+  content TEXT,
+  research TEXT NOT NULL DEFAULT '',
+  missing TEXT NOT NULL DEFAULT '[]',
+  story_map TEXT NOT NULL DEFAULT '[]',
+  gaps_done TEXT NOT NULL DEFAULT '[]',
+  notes TEXT NOT NULL DEFAULT '',
+  day_refreshed TEXT,
+  built_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX prep_packs_round ON prep_packs(application, round) WHERE application IS NOT NULL;
+CREATE UNIQUE INDEX prep_packs_usual ON prep_packs(person) WHERE kind = 'usual';
+-- The likely questions of a pack, with how far each is practised. golem's questions are rewritten by a refresh, the person's are kept, and practice carries over to a question with the same text.
+CREATE TABLE prep_questions (
+  id INTEGER PRIMARY KEY,
+  pack INTEGER NOT NULL REFERENCES prep_packs(id) ON DELETE CASCADE,
+  rank INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  why TEXT NOT NULL DEFAULT '[]',
+  added_by TEXT NOT NULL DEFAULT 'golem',
+  practised INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT 'new',
+  last_practised TEXT
+);
+CREATE INDEX prep_questions_pack ON prep_questions(pack, rank);
+-- The story bank: per person, used by every pack.
+CREATE TABLE stories (
+  id INTEGER PRIMARY KEY,
+  person INTEGER NOT NULL REFERENCES people(id),
+  title TEXT NOT NULL,
+  situation TEXT NOT NULL DEFAULT '',
+  task TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL DEFAULT '',
+  result TEXT NOT NULL DEFAULT '',
+  number TEXT NOT NULL DEFAULT '',
+  drafted_by TEXT NOT NULL DEFAULT 'you',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+-- What the person wrote after an interview, the questions they were asked (the company's question bank) and the thank-you draft golem wrote. company_key outlives the card.
+CREATE TABLE debriefs (
+  id INTEGER PRIMARY KEY,
+  person INTEGER NOT NULL REFERENCES people(id),
+  application INTEGER REFERENCES applications(id) ON DELETE SET NULL,
+  company_key TEXT NOT NULL,
+  company TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  round INTEGER NOT NULL DEFAULT 1,
+  kind TEXT NOT NULL DEFAULT '',
+  held_on TEXT,
+  body TEXT NOT NULL DEFAULT '',
+  thank_you_status TEXT NOT NULL DEFAULT 'none',
+  thank_you_subject TEXT NOT NULL DEFAULT '',
+  thank_you TEXT NOT NULL DEFAULT '',
+  thank_you_error TEXT,
+  thank_you_run TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX debriefs_company ON debriefs(person, company_key, id);
+CREATE TABLE debrief_questions (
+  id INTEGER PRIMARY KEY,
+  debrief INTEGER NOT NULL REFERENCES debriefs(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  text TEXT NOT NULL
+);
+CREATE INDEX debrief_questions_debrief ON debrief_questions(debrief, position);
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */
