@@ -22,6 +22,24 @@ run:
 try workflow input:
     bun server/golem/try.ts {{workflow}} {{input}}
 
+# Neutral input; change it with: just try-mcp "data engineer" Brno. No model; a few polite requests per site.
+# On a served golem when GOLEM_URL and GOLEM_KEY (or GOLEM_KEY_FILE) are set, after the socket.
+# Run mcp_scout once against the two real job sites: on the local golem daemon's socket, then on a served golem.
+try-mcp role="data engineer" place="Brno":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    input="$(mktemp /tmp/nm-mcp.XXXXXX)"
+    trap 'rm -f "$input"' EXIT
+    printf '{"roles":["%s"],"place":"%s","remote":false,"searches":1,"reads":1}\n' "{{role}}" "{{place}}" > "$input"
+    echo "--- socket (golem daemon on this Mac; the folder must be trusted, see golem/README.md)"
+    env -u GOLEM_URL -u GOLEM_KEY -u GOLEM_KEY_FILE bun server/golem/try.ts mcp_scout "$input" || echo "socket run failed (see above)"
+    if [ -n "${GOLEM_URL:-}" ]; then
+        echo "--- golem serve at $GOLEM_URL"
+        bun server/golem/try.ts mcp_scout "$input"
+    else
+        echo "--- golem serve skipped: GOLEM_URL is not set (see golem/README.md)"
+    fi
+
 # Read the feeds once into the database: just ingest, or just ingest --companies 40 --feeds greenhouse,remotive
 ingest *args:
     bun server/ingest.ts {{args}}

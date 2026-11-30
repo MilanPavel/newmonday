@@ -12,3 +12,21 @@ api_key_env = "ANTHROPIC_API_KEY"
 # A review waits as an interrupt on the run; newmonday's person answers it through POST /v1/runs/{id}/resume.
 # The default, "deny", would answer every review "reject" at once.
 ask = "app"
+
+# Job sites that publish an MCP server. Public search only, no login. mcp_scout calls them with run.tool;
+# docs/sources.md says what each site's terms allow. The same two tables are in .golem/config.toml
+# (for a golem on a Mac); a test fails when the two lists differ.
+[mcp.startupjobs]
+url = "https://back.startupjobs.cz/api/mcp"
+approval = "read-only"
+# Only the two public tools are callable, so the tools that need a login can never run.
+[mcp.startupjobs.tools]
+include = ["search_offers", "get_offer"]
+
+[mcp.hitprace]
+url = "https://www.hitprace.cz/api/v1/mcp"
+# The site marks no tool read-only, so "read-only" would deny every call. Only its two public read tools are
+# exposed (golem keeps the other tools out of run.tool, not just out of a model's list), and those run without a question.
+approval = "allow"
+[mcp.hitprace.tools]
+include = ["search_jobs", "get_job_public_content"]
