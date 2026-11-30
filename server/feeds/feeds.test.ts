@@ -6,10 +6,28 @@ import { ADAPTERS, adapterOf, day } from "./adapters.ts";
 import { DEFAULT_HOME, resolveHome, SCOPE_CLASSES, scopeSql } from "./home.ts";
 import { createHttp, USER_AGENT } from "./http.ts";
 import { follow, ingest } from "./ingest.ts";
+import { kids, parseXml, textOf, XmlError } from "./xml.ts";
 import { classify, readPlaces, remoteScope, type PlaceClass } from "./places.ts";
 import { prescore } from "./prescore.ts";
 import { dedupKey, markMissing, reclassifyAll, seedCompanies, syncHome, upsertPosting, validatorStore } from "./store.ts";
 import { HttpError, type FeedId, type FeedPosting, type Http } from "./types.ts";
+
+const xmlFixture = (name: string): string => readFileSync(new URL(`./fixtures/${name}.xml`, import.meta.url), "utf8");
+
+/** An Http that answers text requests from XML by URL part, and 404s the rest. */
+function fakeText(routes: Record<string, string>, seen: string[] = []): Http {
+  return {
+    async getJson(url) {
+      throw new HttpError(404, url);
+    },
+    async getText(url) {
+      seen.push(url);
+      const hit = Object.keys(routes).find((k) => url.includes(k));
+      if (hit === undefined) throw new HttpError(404, url);
+      return { text: routes[hit] as string };
+    },
+  };
+}
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"));
 
@@ -85,6 +103,68 @@ describe("adapters, on fixtures", () => {
     expect(r.postings[0]).toMatchObject({ company: "Hugging Face", place: { remote: true, structured: [{ city: "Paris", cc: "FR" }], hintText: expect.stringContaining("EMEA") } });
   });
 
+  test("personio: office, text from the description sections, no second fetch", async () => {
+    const seen: string[] = [];
+    const r = await adapterOf("personio").fetch(co, fakeText({ "acme.jobs.personio.com/xml": xmlFixture("personio-personio") }, seen));
+    expect(seen).toEqual(["https://acme.jobs.personio.com/xml"]);
+    expect(r.postings.map((p) => p.feedId)).toEqual(["2908467", "2885178", "2884392"]);
+    const [dev, bdr] = r.postings;
+    expect(dev).toMatchObject({ feed: "personio", company: "Acme", title: "Software Developer", url: "https://acme.jobs.personio.com/job/2908467", postedAt: "2026-11-26", place: { text: "Munich; Berlin", remote: null } });
+    expect(bdr?.place.text).toBe("Berlin");
+    expect(bdr?.text).toContain("Department: Go to Market");
+    expect(bdr?.text).toContain("Schedule: full-time");
+    expect(bdr?.text).toContain("The Role: How you'll make an impact at Personio");
+    expect(bdr?.text).toContain("- Experience in Salesforce is a plus");
+    expect(bdr?.text).toContain("fluency in German & English");
+    expect(bdr?.text).not.toMatch(/<|&amp;|CDATA/);
+  });
+
+  test("personio: an older account is on .de; a company on neither is the 404", async () => {
+    const seen: string[] = [];
+    const r = await adapterOf("personio").fetch(co, fakeText({ "acme.jobs.personio.de/xml": xmlFixture("personio-personio") }, seen));
+    expect(seen).toEqual(["https://acme.jobs.personio.com/xml", "https://acme.jobs.personio.de/xml"]);
+    expect(r.postings[0]?.url).toBe("https://acme.jobs.personio.de/job/2908467");
+    await expect(adapterOf("personio").fetch(co, fakeText({}))).rejects.toMatchObject({ status: 404 });
+  });
+
+  test("personio: an empty feed, malformed XML and a feed that is not Personio's", async () => {
+    const p = (xml: string) => adapterOf("personio").fetch(co, fakeText({ "personio.com": xml }));
+    expect((await p('<?xml version="1.0"?>\n<workzag-jobs></workzag-jobs>')).postings).toEqual([]);
+    expect((await p("<workzag-jobs/>")).postings).toEqual([]);
+    await expect(p("<workzag-jobs><position><id>1</id>")).rejects.toBeInstanceOf(XmlError);
+    await expect(p("<html><body>Sorry</body></html>")).rejects.toThrow("not a Personio feed");
+    await expect(p("")).rejects.toBeInstanceOf(XmlError);
+  });
+
+  test("personio: a position with no id or no name is left out, a missing office and repeated ones are fine", async () => {
+    const xml = `<workzag-jobs>
+      <position><name>No id</name></position>
+      <position><id>5</id></position>
+      <position><id>6</id><name>Analyst</name><office>Brno</office><additionalOffices><office>Brno</office><office>Prague</office></additionalOffices>
+        <jobDescriptions><jobDescription><name>A &amp; B</name><value>one &lt;b&gt;</value></jobDescription><jobDescription><name>Two</name><value><![CDATA[<p>two</p>]]></value></jobDescription></jobDescriptions></position>
+      <position><id>7</id><name>Clerk</name></position>
+    </workzag-jobs>`;
+    const r = await adapterOf("personio").fetch(co, fakeText({ "personio.com": xml }));
+    expect(r.postings.map((x) => x.feedId)).toEqual(["6", "7"]);
+    expect(r.postings[0]?.place.text).toBe("Brno; Prague");
+    expect(r.postings[0]?.text).toContain("A & B");
+    expect(r.postings[1]?.place.text).toBe("");
+    expect(r.postings[1]?.text).toBeUndefined();
+  });
+
+  test("personio: a 304 keeps what we hold", async () => {
+    const http: Http = { getJson: async () => ({ notModified: true }), getText: async () => ({ notModified: true }) };
+    expect(await adapterOf("personio").fetch(co, http)).toEqual({ postings: [], notModified: true });
+  });
+
+  test("personio: follow a company finds it, as XML", async () => {
+    const db = openDb(":memory:");
+    const r = await follow(db, fakeText({ "pure-storage.jobs.personio.com/xml": xmlFixture("personio-personio") }), "Pure Storage");
+    expect(r.company).toMatchObject({ feed: "personio", slug: "pure-storage" });
+    expect(r.steps[0]?.text).toContain("public XML feed");
+    expect(count(db, "feed = 'personio'")).toBe(3);
+  });
+
   test("remotive, remoteok (skips the legal notice)", async () => {
     const a = await run("remotive", { "remotive.com": fixture("remotive") }, undefined);
     expect(a.postings).toHaveLength(3);
@@ -133,7 +213,24 @@ describe("adapters, on fixtures", () => {
   });
 
   test("there is one adapter per feed", () => {
-    expect(ADAPTERS.map((a) => a.feed).sort()).toEqual(["arbeitnow", "ashby", "greenhouse", "himalayas", "lever", "remoteok", "remotive", "smartrecruiters", "workable"]);
+    expect(ADAPTERS.map((a) => a.feed).sort()).toEqual(["arbeitnow", "ashby", "greenhouse", "himalayas", "lever", "personio", "remoteok", "remotive", "smartrecruiters", "workable"]);
+  });
+});
+
+describe("the small XML reader", () => {
+  test("elements, text, CDATA, references, comments, prolog and attributes", () => {
+    const root = parseXml('\ufeff<?xml version="1.0"?><!DOCTYPE a><!-- c --><a x="1 > 0"><b>x &amp; y &#233; &#x41; &lt;</b><c><![CDATA[<p>&amp;</p>]]></c><d/><b>second</b></a>');
+    expect(root.name).toBe("a");
+    expect(kids(root, "b").map((n) => n.text)).toEqual(["x & y é A <", "second"]);
+    expect(textOf(root, "c")).toBe("<p>&amp;</p>");
+    expect(textOf(root, "d")).toBe("");
+    expect(textOf(root, "missing")).toBe("");
+  });
+
+  test("not well formed is an error", () => {
+    for (const bad of ["", "text", "<a>", "<a></b>", "<a><b></a></b>", "<a/><b/>", "<a><!-- x </a>", "<a><![CDATA[x</a>", "<a", "</a>", "<a>< b></a>"]) {
+      expect(() => parseXml(bad), bad).toThrow(XmlError);
+    }
   });
 });
 
@@ -193,6 +290,31 @@ describe("polite fetching", () => {
     expect(await http.getJson("https://x.test/a", { conditional: true })).toEqual({ json: { a: 1 } });
     expect(await http.getJson("https://x.test/a", { conditional: true })).toEqual({ notModified: true });
     expect(sent).toEqual([null, 'W/"abc"']);
+  });
+
+  test("a text request is as polite: User-Agent, validators, 304, back-off", async () => {
+    const db = openDb(":memory:");
+    const sent: (string | null)[] = [];
+    const sleeps: number[] = [];
+    let calls = 0;
+    let ua: string | null = null;
+    const http = createHttp({
+      validators: validatorStore(db),
+      sleep: async (ms) => void sleeps.push(ms),
+      fetch: (async (_u, init) => {
+        const h = new Headers(init?.headers);
+        ua = h.get("user-agent");
+        sent.push(h.get("if-none-match"));
+        if (++calls === 1) return new Response("slow down", { status: 429, headers: { "retry-after": "3" } });
+        return calls === 2 ? new Response("<a/>", { headers: { etag: '"x1"' } }) : new Response(null, { status: 304 });
+      }),
+    });
+    expect(await http.getText?.("https://x.test/xml", { conditional: true })).toEqual({ text: "<a/>" });
+    expect(await http.getText?.("https://x.test/xml", { conditional: true })).toEqual({ notModified: true });
+    expect(sent).toEqual([null, null, '"x1"']);
+    expect(sleeps).toEqual([3000]);
+    expect(ua as string | null).toBe(USER_AGENT);
+    expect(http.known?.("https://x.test/xml")).toBe(true);
   });
 
   test("a request that does not conditional never sends validators", async () => {
@@ -521,7 +643,7 @@ describe("the API", () => {
     const { get } = await setup();
     const s = await get("/api/sources");
     expect(s.home).toEqual({ place: "Prague, Czechia", cc: "CZ", scope: "near", radiusKm: 30, isDefault: true });
-    expect(s.feeds).toHaveLength(9);
+    expect(s.feeds).toHaveLength(10);
     const gh = s.feeds.find((f: { feed: string }) => f.feed === "greenhouse");
     expect(gh).toMatchObject({ read: 3, near: 1, companies: 1, followed: 1, lastRun: { asked: 1, answered: 1, postings: 3 } });
     expect(s.feeds.find((f: { feed: string }) => f.feed === "ashby").read).toBe(0);

@@ -53,6 +53,35 @@ export function createHttp(o: HttpOptions = {}): Http {
     }
   };
 
+  /** One polite GET: validators sent and kept when asked, 429 and 503 tried again, other errors thrown. */
+  const get = async (url: string, accept: string, opts?: { conditional?: boolean }): Promise<{ res: Response } | { notModified: true }> => {
+    const headers: Record<string, string> = { "User-Agent": o.userAgent ?? USER_AGENT, Accept: accept };
+    const known = opts?.conditional ? o.validators?.get(url) : undefined;
+    if (known?.etag) headers["If-None-Match"] = known.etag;
+    if (known?.lastModified) headers["If-Modified-Since"] = known.lastModified;
+    for (let attempt = 0; ; attempt++) {
+      const res = await once(url, headers);
+      if (res.status === 304) return { notModified: true };
+      if ((res.status === 429 || res.status === 503) && attempt < retries) {
+        // Honour Retry-After, else back off 2s, 4s, 8s; never wait more than a minute.
+        const after = Number(res.headers.get("retry-after"));
+        await res.body?.cancel();
+        await sleep(Math.min(60_000, Number.isFinite(after) && after > 0 ? after * 1000 : 2000 * 2 ** attempt));
+        continue;
+      }
+      if (!res.ok) {
+        await res.body?.cancel();
+        throw new HttpError(res.status, url);
+      }
+      if (opts?.conditional && o.validators) {
+        const etag = res.headers.get("etag");
+        const lastModified = res.headers.get("last-modified");
+        if (etag || lastModified) o.validators.set(url, { etag, lastModified });
+      }
+      return { res };
+    }
+  };
+
   return {
     known: (url) => Boolean(o.validators?.get(url)?.etag || o.validators?.get(url)?.lastModified),
     async check(url) {
@@ -60,32 +89,13 @@ export function createHttp(o: HttpOptions = {}): Http {
       await res.body?.cancel();
       return { status: res.status, url: res.url || url };
     },
-    async getJson(url, opts) {
-      const headers: Record<string, string> = { "User-Agent": o.userAgent ?? USER_AGENT, Accept: "application/json" };
-      const known = opts?.conditional ? o.validators?.get(url) : undefined;
-      if (known?.etag) headers["If-None-Match"] = known.etag;
-      if (known?.lastModified) headers["If-Modified-Since"] = known.lastModified;
-      for (let attempt = 0; ; attempt++) {
-        const res = await once(url, headers);
-        if (res.status === 304) return { notModified: true };
-        if ((res.status === 429 || res.status === 503) && attempt < retries) {
-          // Honour Retry-After, else back off 2s, 4s, 8s; never wait more than a minute.
-          const after = Number(res.headers.get("retry-after"));
-          await res.body?.cancel();
-          await sleep(Math.min(60_000, Number.isFinite(after) && after > 0 ? after * 1000 : 2000 * 2 ** attempt));
-          continue;
-        }
-        if (!res.ok) {
-          await res.body?.cancel();
-          throw new HttpError(res.status, url);
-        }
-        if (opts?.conditional && o.validators) {
-          const etag = res.headers.get("etag");
-          const lastModified = res.headers.get("last-modified");
-          if (etag || lastModified) o.validators.set(url, { etag, lastModified });
-        }
-        return { json: await res.json() };
-      }
+    getJson: async (url, opts) => {
+      const r = await get(url, "application/json", opts);
+      return "notModified" in r ? r : { json: await r.res.json() };
+    },
+    getText: async (url, opts) => {
+      const r = await get(url, "application/xml, text/xml;q=0.9, */*;q=0.5", opts);
+      return "notModified" in r ? r : { text: await r.res.text() };
     },
   };
 }

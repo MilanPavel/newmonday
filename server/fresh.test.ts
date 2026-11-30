@@ -303,7 +303,7 @@ describe("the hourly read", () => {
   });
 
   test("by the real list: every feed that sends a validator is in, and the paged boards are out", () => {
-    expect(ADAPTERS.filter((a) => a.validators).map((a) => a.feed)).toEqual(["greenhouse", "lever", "ashby", "workable", "remotive", "remoteok"]);
+    expect(ADAPTERS.filter((a) => a.validators).map((a) => a.feed)).toEqual(["greenhouse", "lever", "ashby", "workable", "personio", "remotive", "remoteok"]);
   });
 
   test("not at night, not while the night shift runs, not without a network, not twice at once", async () => {

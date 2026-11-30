@@ -5,6 +5,7 @@ export type FeedId =
   | "ashby"
   | "smartrecruiters"
   | "workable"
+  | "personio"
   | "remotive"
   | "remoteok"
   | "arbeitnow"
@@ -56,6 +57,8 @@ export type Followed = { name: string; slug: string };
 /** What an adapter may do with the network. */
 export type Http = {
   getJson(url: string, opts?: { conditional?: boolean }): Promise<{ json: unknown } | { notModified: true }>;
+  /** The same for a text answer (the XML of Personio), with the same limiter, validators and back-off. */
+  getText?(url: string, opts?: { conditional?: boolean }): Promise<{ text: string } | { notModified: true }>;
   /** One request to a page, redirects followed, the body not read: its status and where it ended. Throws when nothing answers. */
   /** True when a validator (ETag or Last-Modified) is stored for the url, so a conditional request can end in a 304. */
   known?(url: string): boolean;
@@ -81,7 +84,7 @@ export type Adapter = {
   detail?(ref: PostingRef, http: Http): Promise<string>;
 };
 
-export const COMPANY_FEEDS: FeedId[] = ["greenhouse", "lever", "ashby", "smartrecruiters", "workable"];
+export const COMPANY_FEEDS: FeedId[] = ["greenhouse", "lever", "ashby", "smartrecruiters", "workable", "personio"];
 export const BOARD_FEEDS: FeedId[] = ["remotive", "remoteok", "arbeitnow", "himalayas"];
 
 export class HttpError extends Error {

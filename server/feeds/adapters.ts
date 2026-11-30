@@ -1,6 +1,7 @@
 import { countryCode, remoteScope } from "./places.ts";
 import { toPlainText } from "./text.ts";
-import { COMPANY_FEEDS, type Adapter, type FeedId, type FeedPosting, type Followed, type Http, type PlaceInput } from "./types.ts";
+import { kids, parseXml, textOf } from "./xml.ts";
+import { COMPANY_FEEDS, HttpError, type Adapter, type FeedId, type FeedPosting, type Followed, type Http, type PlaceInput } from "./types.ts";
 
 // The raw answers are untrusted JSON: read them through these small helpers, never trust a shape.
 type Obj = Record<string, unknown>;
@@ -224,6 +225,58 @@ const workable: Adapter = {
   },
 };
 
+/** Personio's public feed is XML, on `.com` for most accounts and on `.de` for older ones. It has no salary field we use. */
+const PERSONIO_DOMAINS = ["com", "de"];
+
+const escapeHtml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const personio: Adapter = {
+  feed: "personio",
+  name: "Personio",
+  group: "boards",
+  validators: true,
+  async fetch(company, http) {
+    const c = need(company);
+    if (!http.getText) throw new Error("this feed needs a text request");
+    let first: unknown;
+    let last: unknown;
+    for (const tld of PERSONIO_DOMAINS) {
+      const base = `https://${enc(c.slug)}.jobs.personio.${tld}`;
+      let r: Awaited<ReturnType<NonNullable<Http["getText"]>>>;
+      try {
+        r = await http.getText(`${base}/xml`, { conditional: true });
+      } catch (e) {
+        // Not on this domain: try the next. Any other failure is kept, and told if no domain answers.
+        if (!(e instanceof HttpError && e.status === 404)) first ??= e;
+        last = e;
+        continue;
+      }
+      if ("notModified" in r) return { postings: [], notModified: true };
+      const root = parseXml(r.text);
+      if (root.name !== "workzag-jobs") throw new Error("not a Personio feed");
+      return {
+        postings: keep(
+          kids(root, "position").map((o) => {
+            const id = textOf(o, "id");
+            const offices = [textOf(o, "office"), ...kids(o.children.find((x) => x.name === "additionalOffices"), "office").map((x) => x.text.trim())].filter(Boolean);
+            const facts = [
+              ["Department", textOf(o, "department")],
+              ["Schedule", textOf(o, "schedule")],
+              ["Employment", textOf(o, "employmentType")],
+              ["Seniority", textOf(o, "seniority")],
+            ]
+              .filter(([, v]) => v)
+              .map(([k, v]) => `<p>${k}: ${escapeHtml(v as string)}</p>`);
+            const sections = kids(o.children.find((x) => x.name === "jobDescriptions"), "jobDescription").map((d) => `<h2>${escapeHtml(textOf(d, "name"))}</h2>${textOf(d, "value")}`);
+            return post("personio", id, c.name, textOf(o, "name"), `${base}/job/${enc(id)}`, textOf(o, "createdAt"), { text: [...new Set(offices)].join("; "), remote: null }, [...facts, ...sections].join(""));
+          }),
+        ),
+      };
+    }
+    throw first ?? last;
+  },
+};
+
 const remotive: Adapter = {
   feed: "remotive",
   name: "Remotive",
@@ -339,7 +392,7 @@ const himalayas: Adapter = {
   },
 };
 
-export const ADAPTERS: Adapter[] = [greenhouse, lever, ashby, smartrecruiters, workable, remotive, remoteok, arbeitnow, himalayas];
+export const ADAPTERS: Adapter[] = [greenhouse, lever, ashby, smartrecruiters, workable, personio, remotive, remoteok, arbeitnow, himalayas];
 
 export const adapterOf = (feed: FeedId): Adapter => {
   const a = ADAPTERS.find((x) => x.feed === feed);
