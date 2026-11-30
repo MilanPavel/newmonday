@@ -467,6 +467,7 @@ describe("the night's places step", () => {
     w.db.run("INSERT INTO companies (name, feed, slug) VALUES ('Acme', 'greenhouse', 'acme')");
     const a = job(w.db, {});
     const b = job(w.db, { place: "Brno, Czechia" });
+    saveMatch(w.db, a, { score: 90, verdict: "strong", reasons: [], gaps: [] }, 1, true, "run_1", NOW);
     w.runs.offices.set("Acme", [raw(), raw({ label: "Brno", address: "Sample Road 3", city: "Brno" })]);
     w.geo.answers.set("example street", at(50.1, 14.45));
     w.geo.answers.set("sample road", at(49.2, 16.6));
@@ -500,7 +501,7 @@ describe("the night's places step", () => {
 
   test("reads at most the cap of companies a night, and a posting outside the person's scope is not looked up", async () => {
     const w = world();
-    for (let i = 0; i < 8; i++) w.db.run(`INSERT INTO companies (name, feed, slug) VALUES ('Co ${i}', 'greenhouse', 'co${i}')`);
+    for (let i = 0; i < 8; i++) saveMatch(w.db, job(w.db, { company: `Co ${i}` }), { score: 90 - i, verdict: "strong", reasons: [], gaps: [] }, 1, true, "run_1", NOW);
     const res = await w.step({ companies: 5, geocodes: 30 });
     expect(w.runs.started).toHaveLength(5);
     expect(res.note).toStartWith("5 companies read for offices");
@@ -514,6 +515,7 @@ describe("the night's places step", () => {
     const down = world({ runs: null });
     down.db.run("INSERT INTO companies (name, feed, slug) VALUES ('Acme', 'greenhouse', 'acme')");
     const a = job(down.db, { address: "Example Street 1" });
+    saveMatch(down.db, job(down.db, {}), { score: 90, verdict: "strong", reasons: [], gaps: [] }, 1, true, "run_1", NOW);
     down.geo.answers.set("example street", at(50.1, 14.4));
     const r1 = await down.step();
     expect(r1.status).toBe("done");
@@ -523,6 +525,7 @@ describe("the night's places step", () => {
     const broken = world();
     broken.db.run("INSERT INTO companies (name, feed, slug) VALUES ('Acme', 'greenhouse', 'acme')");
     job(broken.db, { address: "Example Street 1" });
+    saveMatch(broken.db, job(broken.db, {}), { score: 90, verdict: "strong", reasons: [], gaps: [] }, 1, true, "run_1", NOW);
     broken.runs.fail = "the model did not answer";
     broken.geo.failWith = new GeoError("Nominatim did not answer: 503");
     const r2 = await broken.step();

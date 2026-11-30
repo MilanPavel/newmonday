@@ -2,12 +2,13 @@ import type { Database } from "bun:sqlite";
 import { Refused } from "./applications.ts";
 import type { NightShift, NightView } from "./night.ts";
 import { MAX_SEARCHES, capOf, MCP_SITES, searchesToday } from "./mcp.ts";
-import { DEFAULT_CAPS } from "./placesStep.ts";
+import { DEFAULT_CAPS, DEFAULT_OSM_CAP } from "./placesStep.ts";
 import { MAX_BUDGET, DEFAULT_BUDGET, DEFAULT_HOUR, ensurePerson, PERSON } from "./profile.ts";
 import { STAGES, type Stage } from "./stages.ts";
 
 /** The most companies a run may read for offices (each one is a golem run with web reads). */
 export const MAX_OFFICES = 10;
+export const MAX_PLACES = 200;
 
 export type RunSettings = {
   /** The hour the night starts, local time. */
@@ -21,11 +22,14 @@ export type RunSettings = {
   /** Companies read for offices in a run. */
   offices: number;
   maxOffices: number;
+  /** Companies looked up in OpenStreetMap in a run (after the ones the person asked for). */
+  places: number;
+  maxPlaces: number;
 };
 
 export function settingsOf(db: Database): RunSettings {
-  const r = db.query("SELECT night_hour AS hour, night_budget AS budget, mcp_searches AS searches, offices_cap AS offices FROM people WHERE id = ?").get(PERSON) as { hour: number; budget: number; searches: number; offices: number } | null;
-  return { hour: r?.hour ?? DEFAULT_HOUR, budget: r?.budget ?? DEFAULT_BUDGET, maxBudget: MAX_BUDGET, searches: r?.searches ?? capOf(db), maxSearches: MAX_SEARCHES, offices: r?.offices ?? DEFAULT_CAPS.companies, maxOffices: MAX_OFFICES };
+  const r = db.query("SELECT night_hour AS hour, night_budget AS budget, mcp_searches AS searches, offices_cap AS offices, places_cap AS places FROM people WHERE id = ?").get(PERSON) as { hour: number; budget: number; searches: number; offices: number; places: number } | null;
+  return { hour: r?.hour ?? DEFAULT_HOUR, budget: r?.budget ?? DEFAULT_BUDGET, maxBudget: MAX_BUDGET, searches: r?.searches ?? capOf(db), maxSearches: MAX_SEARCHES, offices: r?.offices ?? DEFAULT_CAPS.companies, maxOffices: MAX_OFFICES, places: r?.places ?? DEFAULT_OSM_CAP, maxPlaces: MAX_PLACES };
 }
 
 /** Change the hour and the limits of a run; a value left out stays. Plain words for a value that is not allowed. */
@@ -45,6 +49,7 @@ export function saveSettings(db: Database, raw: unknown): RunSettings {
   whole("budget", "night_budget", 0, MAX_BUDGET, "the postings scored in a run");
   whole("searches", "mcp_searches", 0, MAX_SEARCHES, "the searches a day on each job site");
   whole("offices", "offices_cap", 0, MAX_OFFICES, "the companies read for offices");
+  whole("places", "places_cap", 0, MAX_PLACES, "the companies looked up in OpenStreetMap");
   ensurePerson(db);
   if (sets.length) db.query(`UPDATE people SET ${sets.join(", ")} WHERE id = ?`).run(...args, PERSON);
   return settingsOf(db);

@@ -29,7 +29,8 @@ import { companyRows, feedDetail, feedRows, overview, placesNotRead, postingReas
 import { seedCompanies, syncHome } from "./feeds/store.ts";
 import { mcpView, setSiteEnabled } from "./mcp.ts";
 import type { Adapter, Http } from "./feeds/types.ts";
-import { GEOCODERS, geocoderSetting, setGeocoder, type Geocoder } from "./geocode.ts";
+import { activeGeocoder, GEOCODERS, geocoderSetting, setGeocoder, type Box, type Geocoder } from "./geocode.ts";
+import { clearByHand, companiesIn, PlacesQueue, placeStats, setByHand } from "./placesQueue.ts";
 import { listOffices, officesState, requestOffices } from "./offices.ts";
 import { mapInfo, serveTiles } from "./map.ts";
 import type { PlacesCaps } from "./placesStep.ts";
@@ -245,7 +246,9 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     }
   };
   const scorer = new Scorer(db, hub, deps.http, now);
-  const night = new NightShift({ db, hub, http: deps.http, now, prep, batchRunning: () => scorer.running(), readRunning: (): boolean => hourly.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}), ...(deps.geocoder ? { geocoder: deps.geocoder } : {}), ...(deps.placesCaps ? { placesCaps: deps.placesCaps } : {}) });
+  // The one queue of OpenStreetMap lookups: the person's requests and the night's places stage share it, so nothing is asked twice.
+  const placesQueue = new PlacesQueue({ db, hub, geocoder: () => activeGeocoder(db, deps.geocoder), now });
+  const night = new NightShift({ db, hub, http: deps.http, now, prep, places: placesQueue, batchRunning: () => scorer.running(), readRunning: (): boolean => hourly.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}), ...(deps.geocoder ? { geocoder: deps.geocoder } : {}), ...(deps.placesCaps ? { placesCaps: deps.placesCaps } : {}) });
   // The hourly read shares the night's HTTP client, so the one request limiter holds for both. It calls no model.
   const hourly = new HourlyRead({ db, http: deps.http, now, nightRunning: (): boolean => night.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) });
   scorer.guard = () => (night.running() ? "the night shift is running; wait until it ends" : null);
@@ -446,6 +449,12 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (rest === "places") return json(placesNotRead(db, { q: q.get("q") ?? "", limit: limitOf(500, 50) }));
     return json({ error: "not found" }, 404);
   };
+  /** Four numbers west,south,east,north as a list or a comma string, or null. */
+  const boxOf = (v: unknown): Box | null => {
+    const a = typeof v === "string" ? v.split(",").map(Number) : Array.isArray(v) ? (v as unknown[]).map(Number) : [];
+    const [w, s, e, n] = a;
+    return a.length === 4 && a.every((x) => Number.isFinite(x)) && w! <= e! && s! <= n! && Math.abs(s!) <= 90 && Math.abs(n!) <= 90 ? [w!, s!, e!, n!] : null;
+  };
   /** Places: a company's offices, the person's request to read them again, and the geocoder setting. */
   const placesApi = async (req: Request, path: string, q: URLSearchParams): Promise<Response | null> => {
     try {
@@ -457,6 +466,35 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
         const b = (await body(req)) as { company?: unknown } | null;
         requestOffices(db, typeof b?.company === "string" ? b.company : "", now());
         return json({ ok: true, note: "the next night reads this company's offices again" }, 202);
+      }
+      // Places by code: what is known, the queue, a typed address.
+      if (path === "/api/places/stats" && req.method === "GET") return json(placeStats(db));
+      if (path === "/api/places/companies" && req.method === "GET") {
+        const bounds = boxOf(q.get("bounds"));
+        if (!bounds) return json({ error: "bounds are four numbers: west,south,east,north" }, 400);
+        return json({ companies: companiesIn(db, bounds) });
+      }
+      if (path === "/api/places/queue" && req.method === "GET") return json(placesQueue.progress());
+      if (path === "/api/places/queue" && req.method === "POST") {
+        const b = ((await body(req)) ?? {}) as { bounds?: unknown; company?: unknown; city?: unknown; posting?: unknown };
+        const bounds = boxOf(b.bounds);
+        if (bounds) return json({ ...placesQueue.enqueue({ kind: "area", bounds }), progress: placesQueue.progress() }, 202);
+        if (typeof b.posting === "number" && Number.isInteger(b.posting)) return json({ ...placesQueue.enqueue({ kind: "posting", posting: b.posting }), progress: placesQueue.progress() }, 202);
+        if (typeof b.company === "string") return json({ ...placesQueue.enqueue({ kind: "company", company: b.company, city: typeof b.city === "string" ? b.city : undefined }), progress: placesQueue.progress() }, 202);
+        return json({ error: "give bounds (west,south,east,north), a posting id, or a company" }, 400);
+      }
+      if (path === "/api/places/model" && req.method === "POST") {
+        const b = (await body(req)) as { company?: unknown } | null;
+        return json({ ...placesQueue.enqueue({ kind: "model", company: typeof b?.company === "string" ? b.company : "" }), progress: placesQueue.progress() }, 202);
+      }
+      if (path === "/api/places/hand" && req.method === "POST") {
+        const b = ((await body(req)) ?? {}) as Record<string, unknown>;
+        const got = await setByHand(db, activeGeocoder(db, deps.geocoder), { company: String(b["company"] ?? ""), city: String(b["city"] ?? ""), address: String(b["address"] ?? ""), cc: typeof b["cc"] === "string" ? b["cc"] : null, lat: typeof b["lat"] === "number" ? b["lat"] : null, lon: typeof b["lon"] === "number" ? b["lon"] : null }, now());
+        return json({ ok: true, ...got, source: "hand" });
+      }
+      if (path === "/api/places/hand" && req.method === "DELETE") {
+        const b = ((await body(req)) ?? {}) as Record<string, unknown>;
+        return json({ ok: true, removed: clearByHand(db, String(b["company"] ?? ""), String(b["city"] ?? ""), now()) });
       }
       if (path === "/api/geocoder" && req.method === "GET") return json({ geocoder: geocoderSetting(db), options: GEOCODERS });
       if (path === "/api/geocoder" && (req.method === "POST" || req.method === "PATCH")) {

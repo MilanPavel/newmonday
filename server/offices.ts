@@ -18,7 +18,7 @@ export const OFFICES_TIMEOUT_MS = 240_000;
 const MAX_OFFICES = 10;
 
 export type Office = { label: string; address: string; city: string; country: string; sourceUrl: string };
-export type OfficeRow = Office & { id: number; company: string; lat: number | null; lon: number | null; foundAt: string };
+export type OfficeRow = Office & { id: number; company: string; lat: number | null; lon: number | null; foundAt: string; /** page, osm or hand. */ source: string };
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const text = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -96,13 +96,14 @@ export function storeOffices(db: Database, company: string, offices: Office[], n
       const row = db
         .query(
           `INSERT INTO company_offices (company_key, company, label, address, city, city_key, country, source_url, found_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT (company_key, address, city_key) DO UPDATE SET label = excluded.label, country = excluded.country, source_url = excluded.source_url, found_at = excluded.found_at RETURNING id`,
+           ON CONFLICT (company_key, address, city_key) DO UPDATE SET label = excluded.label, country = excluded.country, source_url = excluded.source_url, found_at = excluded.found_at WHERE company_offices.source = 'page' RETURNING id`,
         )
-        .get(key, company, o.label, o.address, o.city, cityKey(o.city, o.country), o.country, o.sourceUrl, at) as { id: number };
-      keep.push(row.id);
+        .get(key, company, o.label, o.address, o.city, cityKey(o.city, o.country), o.country, o.sourceUrl, at) as { id: number } | null;
+      // The same address typed by the person or found in OpenStreetMap stays what it was.
+      if (row) keep.push(row.id);
     }
-    // A read that found nothing never wipes what an earlier one found.
-    if (keep.length) db.query(`DELETE FROM company_offices WHERE company_key = ? AND id NOT IN (${keep.map(() => "?").join(",")})`).run(key, ...keep);
+    // A read that found nothing never wipes what an earlier one found. Only the page's own offices go: the person's and OpenStreetMap's stay.
+    if (keep.length) db.query(`DELETE FROM company_offices WHERE company_key = ? AND source = 'page' AND id NOT IN (${keep.map(() => "?").join(",")})`).run(key, ...keep);
     db.query("UPDATE postings SET office_id = NULL, place_how = '' WHERE office_id IS NOT NULL AND office_id NOT IN (SELECT id FROM company_offices)").run();
   })();
   return offices.length;
@@ -128,8 +129,9 @@ export function requestOffices(db: Database, company: string, now: Date): void {
 /**
  * The companies whose offices are due, most wanted first: the ones the person asked for, then the ones with matches near the person
  * (strong, then maybe), then matches farther away, then the followed ones. Due is: never read, read more than 90 days ago, failed more than 7 days ago, or asked for. At most `cap`.
+ * `modelOnly`: the night's list once code has placed what it can: the asked-for ones, then only companies with a strong match that has no address yet.
  */
-export function dueCompanies(db: Database, now: Date, cap: number): string[] {
+export function dueCompanies(db: Database, now: Date, cap: number, modelOnly = false): string[] {
   const runs = new Map((db.query("SELECT company_key AS k, ran_at AS at, error, requested_at AS req FROM company_office_runs").all() as { k: string; at: string | null; error: string | null; req: string | null }[]).map((r) => [r.k, r]));
   const due = (name: string): boolean => {
     const r = runs.get(companyKey(name));
@@ -140,16 +142,17 @@ export function dueCompanies(db: Database, now: Date, cap: number): string[] {
   const asked = (db.query("SELECT company FROM company_office_runs WHERE requested_at IS NOT NULL ORDER BY requested_at").all() as { company: string }[]).map((r) => r.company);
   // Companies with open, non-remote postings and a match, in the order of the person's scope: near me first (strong, then maybe), then the rest.
   const near = scopeSql("near", "p.scope_class");
+  const unplaced = modelOnly ? "AND p.place_how IN ('', 'city', 'district')" : "";
   const matched = (verdict: string, inNear: boolean | null): string[] =>
     (db
       .query(
         `SELECT p.company AS company FROM matches m JOIN postings p ON p.id = m.posting
-         WHERE m.verdict = ? AND m.state <> 'dismissed' AND p.closed_at IS NULL AND p.remote IS NOT 1 ${inNear === null ? "" : inNear ? `AND ${near}` : `AND NOT (${near})`}
+         WHERE m.verdict = ? AND m.state <> 'dismissed' AND p.closed_at IS NULL AND p.remote IS NOT 1 ${unplaced} ${inNear === null ? "" : inNear ? `AND ${near}` : `AND NOT (${near})`}
          GROUP BY p.company ORDER BY MAX(m.score) DESC, p.company`,
       )
       .all(verdict) as { company: string }[]).map((r) => r.company);
-  const ranked = [...matched("strong", true), ...matched("maybe", true), ...matched("strong", false), ...matched("maybe", false)];
-  const followed = (db.query("SELECT name FROM companies ORDER BY name COLLATE NOCASE").all() as { name: string }[]).map((r) => r.name);
+  const ranked = modelOnly ? [...matched("strong", true), ...matched("strong", false)] : [...matched("strong", true), ...matched("maybe", true), ...matched("strong", false), ...matched("maybe", false)];
+  const followed = modelOnly ? [] : (db.query("SELECT name FROM companies ORDER BY name COLLATE NOCASE").all() as { name: string }[]).map((r) => r.name);
   const seen = new Set<string>();
   const out: string[] = [];
   for (const name of [...asked, ...ranked, ...followed]) {
@@ -230,7 +233,7 @@ export async function findOffices(db: Database, runs: GolemRuns, company: string
 export function listOffices(db: Database, company?: string): OfficeRow[] {
   const where = company ? "WHERE company_key = ?" : "";
   return db
-    .query(`SELECT id, company, label, address, city, country, source_url AS sourceUrl, lat, lon, found_at AS foundAt FROM company_offices ${where} ORDER BY company COLLATE NOCASE, id`)
+    .query(`SELECT id, company, label, address, city, country, source_url AS sourceUrl, source, lat, lon, found_at AS foundAt FROM company_offices ${where} ORDER BY company COLLATE NOCASE, id`)
     .all(...(company ? [companyKey(company)] : [])) as OfficeRow[];
 }
 

@@ -16,7 +16,8 @@ import type { SearchRow } from "./scout.ts";
 import { emptyStage, funnel, isOnly, newStages, ONLY, readStages, STAGES, type Problem, type Stage, type StageKey, type StageStatus } from "./stages.ts";
 import { feedName, searchesToday, capOf, MCP_SITES } from "./mcp.ts";
 import { activeGeocoder, type Geocoder } from "./geocode.ts";
-import { DEFAULT_CAPS, placesStep, type OfficesTally, type PlacesCaps } from "./placesStep.ts";
+import { DEFAULT_CAPS, DEFAULT_OSM_CAP, placesStep, type OfficesTally, type PlacesCaps } from "./placesStep.ts";
+import { PlacesQueue, type QueueProgress } from "./placesQueue.ts";
 import { DEFAULT_BUDGET, DEFAULT_HOUR, MAX_BUDGET, ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
 import { scoringProfile } from "./judging.ts";
 import { finishRun, memo, postingText, readScore, saveMatch, type Score } from "./scoring.ts";
@@ -123,6 +124,8 @@ export type NightDeps = {
   geocoder?: Geocoder;
   /** What the places step may spend in a night: companies read for offices and geocoder requests. */
   placesCaps?: PlacesCaps;
+  /** The queue of OpenStreetMap lookups, shared with the places API so the person's requests and the night never ask twice; one is made when absent. */
+  places?: PlacesQueue;
   /** Prep packs: refreshed before the interview day. Without it the night leaves them alone. */
   prep?: PrepBuilder;
 };
@@ -705,8 +708,8 @@ export class NightShift {
   /** The caps of the offices step: the person's number of companies (the setting), unless the app was given its own. */
   private caps(): PlacesCaps {
     if (this.d.placesCaps) return this.d.placesCaps;
-    const n = (this.d.db.query("SELECT offices_cap AS n FROM people WHERE id = ?").get(PERSON) as { n: number } | null)?.n;
-    return { ...DEFAULT_CAPS, companies: n ?? DEFAULT_CAPS.companies };
+    const r = this.d.db.query("SELECT offices_cap AS n, places_cap AS osm FROM people WHERE id = ?").get(PERSON) as { n: number; osm: number } | null;
+    return { ...DEFAULT_CAPS, companies: r?.n ?? DEFAULT_CAPS.companies, osm: r?.osm ?? DEFAULT_OSM_CAP };
   }
 
   /** After scoring: offices of a few companies, a few addresses looked up, every posting placed. It never fails the night: a problem is a line in the note. */
@@ -715,7 +718,24 @@ export class NightShift {
     this.step(l, "places", "running");
     try {
       const caps = this.caps();
-      const res = await placesStep({ db: this.d.db, hub: this.d.hub, geocoder: activeGeocoder(this.d.db, this.d.geocoder), now: this.d.now, caps, onCompanies: (rows) => this.stage(l, "places", { counts: { companies: caps.companies, read: rows.filter((r) => r.status === "read").length, offices: rows.reduce((n, r) => n + r.offices, 0) }, detail: { companies: companyRows(rows) } }) });
+      const queue = this.d.places ?? new PlacesQueue({ db: this.d.db, hub: this.d.hub, geocoder: () => activeGeocoder(this.d.db, this.d.geocoder), now: this.d.now });
+      const queueStage = (p: QueueProgress): void => {
+        const cur = this.stageOf(l, "places");
+        this.stage(l, "places", { counts: { ...cur?.counts, osmTotal: p.total, osmDone: p.done, osmFound: p.found, osmNotFound: p.notFound }, detail: { ...cur?.detail, queue: { phase: p.phase, total: p.total, done: p.done, found: p.found, notFound: p.notFound, waiting: p.waiting, pending: p.pending, current: p.current, error: p.error } } });
+      };
+      const res = await placesStep({
+        db: this.d.db,
+        hub: this.d.hub,
+        geocoder: activeGeocoder(this.d.db, this.d.geocoder),
+        now: this.d.now,
+        caps,
+        queue,
+        onQueue: queueStage,
+        onCompanies: (rows) => {
+          const cur = this.stageOf(l, "places");
+          this.stage(l, "places", { counts: { ...cur?.counts, companies: caps.companies, read: rows.filter((r) => r.status === "read").length, offices: rows.reduce((n, r) => n + r.offices, 0) }, detail: { ...cur?.detail, companies: companyRows(rows) } });
+        },
+      });
       this.step(l, "places", res.status, res.note, res.offices);
       const problems: Problem[] = res.problems.map((raw) => {
         const at = raw.indexOf(": ");
@@ -726,10 +746,10 @@ export class NightShift {
       if (res.offices.refused) problems.unshift({ text: "golem's researcher may not use the web, so no offices were read.", action: "allow web use for the researcher in golem, then run this step again", details: res.note });
       const usage = await this.usage(res.runs);
       this.close(l, "places", res.status, {
-        counts: { companies: caps.companies, read: res.counts.read, offices: res.counts.found, looked: res.counts.asked, waiting: res.counts.waiting, placed: res.counts.pointed },
+        counts: { companies: caps.companies, read: res.counts.read, offices: res.counts.found, looked: res.counts.asked, waiting: res.counts.waiting, placed: res.counts.pointed, osmDone: res.counts.osm.done, osmFound: res.counts.osm.found, osmNotFound: res.counts.osm.notFound, osmWaiting: res.counts.osm.waiting },
         golemRuns: res.runs,
-        detail: { companies: this.stageOf(l, "places")?.detail["companies"] ?? [] },
-        note: `${res.counts.read} companies read for offices, ${res.counts.found} offices found, ${res.counts.pointed} postings with a point`,
+        detail: { companies: this.stageOf(l, "places")?.detail["companies"] ?? [], queue: { ...(this.stageOf(l, "places")?.detail["queue"] as object | undefined), current: null } },
+        note: `${res.counts.osm.done ? `${res.counts.osm.found} of ${res.counts.osm.done} companies found in OpenStreetMap, ` : ""}${res.counts.read} companies read for offices, ${res.counts.found} offices found, ${res.counts.pointed} postings with a point`,
         problems,
         calls: usage.calls,
         cost: usage.cost,

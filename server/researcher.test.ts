@@ -6,7 +6,7 @@ import type { GolemRuns, RunEvent, WorkflowName } from "./golem/types.ts";
 import { correctRefusedRuns, golemRefused, mcpView, recordRun, searchesMade, searchesToday, emptyRun, MCP_SITES } from "./mcp.ts";
 import { NightShift } from "./night.ts";
 import { officesLine } from "./notes.ts";
-import { dueCompanies, findOffices, listOffices, officesState } from "./offices.ts";
+import { dueCompanies, findOffices, listOffices, officesState, requestOffices } from "./offices.ts";
 import { placesStep } from "./placesStep.ts";
 import { ensurePerson, saveProfile } from "./profile.ts";
 import { OFF } from "./geocode.ts";
@@ -239,6 +239,8 @@ describe("offices when golem's researcher may not use the web", () => {
   test("the places step stops after the first refusal, is skipped with the plain reason, and still places what it can", async () => {
     const { db, runs, now } = setup();
     follow(db, "Acme", "Birch", "Cedar");
+    // The person asked for these, so the night reads them (a followed company alone is not read any more).
+    for (const c of ["Acme", "Birch", "Cedar"]) requestOffices(db, c, now());
     for (const c of ["Acme", "Birch", "Cedar"]) runs.offices.set(c, REFUSED);
     const res = await placesStep({ db, hub: hubOf(runs), geocoder: OFF, now });
     expect(runs.started.filter((s) => s.name === "find_offices")).toHaveLength(1);
@@ -262,6 +264,7 @@ describe("offices when golem's researcher may not use the web", () => {
     ] as const) {
       const { db, runs, now } = setup();
       follow(db, "Acme");
+      requestOffices(db, "Acme", now());
       runs.offices.set("Acme", script);
       const shift = new NightShift({ db, hub: hubOf(runs), http: { getJson: async () => ({ notModified: true }) }, now, batchRunning: () => false, adapters: [], timer: { set: () => 0, clear: () => undefined } });
       await shift.runNow();
