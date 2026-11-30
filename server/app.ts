@@ -18,6 +18,7 @@ import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import { golemInfo } from "./golem/state.ts";
 import { researcherState } from "./researcher.ts";
 import { cancelRun, relayRun, runRow, startIntake, type RunOut } from "./intake.ts";
+import { postingsInArea, readAreaQuery, refreshEstimates } from "./area.ts";
 import { DEFAULT_HOUR, profileView, saveProfile } from "./profile.ts";
 import { answerPreparation, cancelPreparation, preparation, relayPreparation, startPreparation, studioOf, waitingCount } from "./studio.ts";
 import { searchPlaces } from "./feeds/places.ts";
@@ -196,6 +197,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
           // "Save my profile and start the first search": the first run starts once, when this save is the first one that confirms a profile.
           const first = typeof sent === "object" && sent !== null && (sent as Record<string, unknown>)["startFirstRun"] === true;
           const saved = saveProfile(db, sent, now());
+          refreshEstimates(db);
           night.rearm();
           if (!first) return json(saved);
           const why = !saved.onboarded ? "the profile is not confirmed yet, so no search was started" : !night.neverRan() ? "a search was started before, so the first one is not started again" : night.blocked();
@@ -506,7 +508,21 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       const done = unfollow(db, Number(gone[1]), now());
       return done ? json(done) : json({ error: "no such company" }, 404);
     }
+    if (path === "/api/postings/area/score" && req.method === "POST") {
+      // "Score the best 10 here" (or one posting): the same batch as POST /api/matches/score, with the postings picked from the area.
+      const sent = await body(req);
+      const b = typeof sent === "object" && sent !== null ? (sent as Record<string, unknown>) : {};
+      return (await matches(new Request(req.url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }), "/api/matches/score", q)) ?? json({ error: "not found" }, 404);
+    }
     if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
+    if (path === "/api/postings/area") {
+      try {
+        return json(postingsInArea(db, readAreaQuery(q)));
+      } catch (err) {
+        if (err instanceof Refused) return json({ error: err.message }, err.status);
+        throw err;
+      }
+    }
     if (path === "/api/health") return json({ ok: true, researcher: researcherState(db) });
     if (path === "/api/me") {
       const me = db.query("SELECT id, name, home_place AS homePlace, scope FROM people ORDER BY id LIMIT 1").get();

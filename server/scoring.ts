@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { Refused } from "./applications.ts";
+import { bestUnscoredIn, readBounds } from "./area.ts";
 import { ADAPTERS } from "./feeds/adapters.ts";
 import { toPlainText } from "./feeds/text.ts";
 import type { Http } from "./feeds/types.ts";
@@ -111,6 +112,8 @@ export class Scorer {
     if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > MAX_BATCH) throw new Refused(`a batch is from 1 to ${MAX_BATCH} postings`);
     const only = b["posting"] === undefined ? undefined : Number(b["posting"]);
     if (only !== undefined && !Number.isInteger(only)) throw new Refused("posting must be a posting id");
+    if (b["bounds"] !== undefined && b["bounds"] !== null && typeof b["bounds"] !== "object") throw new Refused("bounds must be {west, south, east, north}");
+    const bounds = b["bounds"] ? readBounds(b["bounds"] as Record<string, unknown>) : null;
     if (this.running()) throw new Refused("a batch is already running", 409);
     const blocked = this.guard?.();
     if (blocked) throw new Refused(blocked, 409);
@@ -118,7 +121,8 @@ export class Scorer {
     const row = this.db.query("SELECT profile, confirmed_at AS confirmedAt, profile_version AS version FROM people WHERE id = ?").get(PERSON) as { profile: string; confirmedAt: string | null; version: number };
     if (!row.confirmedAt) throw new Refused("confirm your profile first: golem scores postings against it", 409);
     const runs = await this.hub.get();
-    const rows = candidates(this.db, { scope: personScope(this.db), limit: only === undefined ? limit : 1, ...(only === undefined ? {} : { only }) });
+    // In an area: the best postings there that have no score, by the quick estimate; the scoring path is the same.
+    const rows = bounds && only === undefined ? candidates(this.db, { scope: personScope(this.db), limit, ids: bestUnscoredIn(this.db, bounds, limit) }) : candidates(this.db, { scope: personScope(this.db), limit: only === undefined ? limit : 1, ...(only === undefined ? {} : { only }) });
     const items: BatchItem[] = rows.map((r) => ({ posting: r.id, title: r.title, company: r.company, status: "queued" }));
     const batch: Batch = {
       view: { id: crypto.randomUUID(), state: rows.length ? "running" : "done", startedAt: this.now().toISOString(), total: rows.length, done: 0, failed: 0, canceled: 0, items, error: null },

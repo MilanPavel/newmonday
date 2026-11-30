@@ -161,10 +161,11 @@ const NOT_YET = notYet(false);
 /**
  * Open postings in the scope whose title says "your kind", best pre-score first, that have no score against
  * the current profile, were not sent away and are not on the board. A stale score makes a posting a
- * candidate again; an old-kind score does not, except when `only` names the posting ("score again"). `only` names one posting: it is taken whatever its scope or pre-score.
+ * candidate again; an old-kind score does not, except when `only` names the posting ("score again"). `only` names one posting: it is taken whatever its scope or pre-score. `ids` names the postings to take (an area's best, in that order), whatever their scope or pre-score.
  */
-export function candidates(db: Database, o: { scope: Scope; limit: number; only?: number }): Pick[] {
-  const where = o.only === undefined ? [scopeSql(o.scope, "p.scope_class"), `p.prescore >= ${KIND_MIN}`] : ["p.id = ?"];
+export function candidates(db: Database, o: { scope: Scope; limit: number; only?: number; ids?: number[] }): Pick[] {
+  const ids = o.ids?.filter((n) => Number.isInteger(n));
+  const where = ids ? [`p.id IN (${ids.join(",") || "NULL"})`] : o.only === undefined ? [scopeSql(o.scope, "p.scope_class"), `p.prescore >= ${KIND_MIN}`] : ["p.id = ?"];
   const rows = db
     .query(
       `SELECT p.id, p.title, p.company, p.place_label AS place, p.scope_class AS cls, p.url, p.posted_at AS postedAt, p.prescore, p.feed, p.feed_id AS feedId, p.source, p.text,
@@ -173,8 +174,9 @@ export function candidates(db: Database, o: { scope: Scope; limit: number; only?
        WHERE p.closed_at IS NULL AND ${VISIBLE} AND ${where.join(" AND ")} AND ${notYet(o.only !== undefined)}
        ORDER BY p.prescore DESC, p.id DESC LIMIT ?`,
     )
-    .all(...(o.only === undefined ? [] : [o.only]), o.limit) as (Omit<Pick, "stale" | "feedId"> & { feedId: string | null; stale: number })[];
-  return rows.map((r) => ({ ...r, feedId: r.feedId ?? "", stale: r.stale === 1 }));
+    .all(...(o.only === undefined || ids ? [] : [o.only]), o.limit) as (Omit<Pick, "stale" | "feedId"> & { feedId: string | null; stale: number })[];
+  const out = rows.map((r) => ({ ...r, feedId: r.feedId ?? "", stale: r.stale === 1 }));
+  return ids ? out.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) : out;
 }
 
 function waitingCount(db: Database, scope: Scope): number {
