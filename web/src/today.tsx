@@ -5,7 +5,7 @@ import { fetchRunBrief } from "./first-api.ts";
 import { MatchesPane, type Opened } from "./matches-pane.tsx";
 import { NightLine } from "./night-line.tsx";
 import { matchOf } from "./routes.ts";
-import { dateLine, dayWords, hourText, message, nightWhen, plural, problems } from "./words.ts";
+import { dateLine, dayWords, hourText, message, nightWhen, plural, problems, stageProblems } from "./words.ts";
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -158,7 +158,7 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
   const first = today.log.length === 0 && !running;
   const brief = today.brief;
   const staleBrief = today.brief && new Date(today.brief.at).toDateString() !== now.toDateString();
-  const troubles = last ? problems(last).filter((p) => !(p.golem && !today.golem.available)) : [];
+  const troubles = last ? (stageProblems(last) ?? problems(last)).filter((p) => !(p.golem && !today.golem.available)) : [];
   const openMatch = (m: TodayMatch, from: HTMLElement | null) => setOpened({ id: m.posting, hint: `${m.title}, ${m.company}`, from });
   // The server says how old the data is in one line; only a warning belongs on the page (older than, or sources that need a look).
   const fresh = today.fresh ?? "";

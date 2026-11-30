@@ -57,7 +57,7 @@ function ReadyStep({ budget, hour, saving, problem, onStart, onOnly, onBack }: {
  * returns is reviewed here; nothing is saved as the profile until the person says it looks right.
  * With no golem the same screen takes the profile by hand.
  */
-export function StartScreen({ view, onSaved }: { view: ProfileView | null; onSaved: () => void }) {
+export function StartScreen({ view, onSaved, onLast }: { view: ProfileView | null; onSaved: () => void; onLast?: (last: boolean) => void }) {
   const intake = useIntake();
   const [place, setPlace] = useState(view?.home.place ?? "");
   const [scope, setScope] = useState<Scope>(view?.home.scope ?? "near");
@@ -66,6 +66,10 @@ export function StartScreen({ view, onSaved }: { view: ProfileView | null; onSav
   const [cvName, setCvName] = useState("");
   const [review, setReview] = useState<Profile | null>(null);
   const [ready, setReady] = useState(false);
+  useEffect(() => {
+    onLast?.(ready);
+    return () => onLast?.(false);
+  }, [ready, onLast]);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { state } = intake;

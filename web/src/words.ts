@@ -174,3 +174,20 @@ export function problems(n: Night): Problem[] {
 }
 
 const firstShort = (t: string): string => sentence(t.replace(/\s+/g, " ").trim().slice(0, 140));
+
+/** The server's own problems of a run's stages (`stages[].problems`), as the page's problems, so Today and Sources, Run say the same; null when the run carries none. */
+export function stageProblems(n: Night): Problem[] | null {
+  const stages = (n as Night & { stages?: { key: string; problems?: { text: string; action: string; details: string }[] }[] }).stages;
+  if (!Array.isArray(stages)) return null;
+  const out: Problem[] = [];
+  for (const st of stages) {
+    for (const q of st.problems ?? []) {
+      const what = sentence(q.text);
+      const action = q.action ? sentence(q.action) : "";
+      const refused = /may not use the web/i.test(`${q.text} ${q.details}`);
+      const golem = /golem is not reachable/i.test(`${q.text} ${q.details}`);
+      out.push({ key: st.key, kind: "failed", what, todo: action, raw: q.details && q.details.trim() !== q.text.trim() ? q.details.trim() : "", golem, refused });
+    }
+  }
+  return out.length > 0 ? out : null;
+}

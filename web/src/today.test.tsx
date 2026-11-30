@@ -164,6 +164,23 @@ describe("the night line", () => {
     expect(within(b).getByRole("list", { name: "What went wrong" })).toBeTruthy();
   });
 
+  test("the server's stage problems are the problem boxes; one with nothing to do links to Sources, Run", async () => {
+    const stages = [
+      { key: "feeds", status: "done", problems: [] },
+      { key: "places", status: "failed", problems: [{ text: "Placing the postings failed: offices failed", action: "", details: "offices failed" }, { text: "1 of 3 feeds did not answer", action: "read the feeds again", details: "" }] },
+    ];
+    const failed = { ...night({ id: 6, status: "done" }), stages };
+    fake.today = today({ night: failed, log: [failed] });
+    render(<App />);
+    const b = await band();
+    expect((b.querySelector(".t-night") as HTMLElement).textContent).toMatch(/2 problems/);
+    const items = within(within(b).getByRole("list", { name: "What went wrong" })).getAllByRole("listitem");
+    expect(items[0]!.textContent).toContain("Placing the postings failed: offices failed.");
+    expect(within(items[0]!).getByRole("link", { name: "See what happened in Sources → Run" }).getAttribute("href")).toBe("#sources");
+    expect(items[1]!.textContent).toContain("Read the feeds again.");
+    expect(within(items[1]!).queryByRole("link")).toBeNull();
+  });
+
   test("a run going: says so with its step of 6 and links to Sources, Run", async () => {
     const stage = (key: string, status: string) => ({ key, title: key, status });
     const running = { ...night({ id: 5, status: "running", brief: "", top: [] }), stages: [stage("feeds", "done"), stage("sites", "done"), stage("pick", "done"), stage("score", "running"), stage("places", "waiting"), stage("brief", "waiting")] };
