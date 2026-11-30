@@ -83,6 +83,7 @@ export function scoringProfile(db: Database): Record<string, unknown> {
   if (levels.length) out["levels"] = levels;
   out["below_level"] = stored["belowLevel"] !== false;
   const cv = cvFor(db, secrets);
-  if (cv.experience.length || cv.skills.length) out["cv"] = cv;
+  // Skills that only repeat the plain list (depth basics, no year) say nothing more: without dated work or such a row, `cv` is left out.
+  if (cv.experience.length || cv.skills.some((r) => r.depth !== "basics" || r.last !== null)) out["cv"] = cv;
   return out;
 }

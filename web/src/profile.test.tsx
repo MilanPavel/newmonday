@@ -88,6 +88,32 @@ describe("the first run", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Start with your CV");
   });
 
+  test("the review shows the skills as rows, asks what you want next and the level, and a removed skill stays removed", async () => {
+    window.location.hash = "#start";
+    const experience = { entries: [], skills: [{ name: "SQL", depth: "daily", last: 2026, edited: false }, { name: "Python", depth: "worked", last: 2024, edited: false }] };
+    events = [JSON.stringify({ kind: "result", profile: READ, homePlace: "Brno, Czechia", experience })];
+    render(<App />);
+    await fillStart();
+    fireEvent.click(screen.getByRole("button", { name: "Read my CV" }));
+    await screen.findByText("3 · Does this look like you?");
+    // no separate chips for the skills: the rows are the one list
+    expect(screen.queryByRole("button", { name: "remove SQL" })).toBeNull();
+    expect((screen.getByLabelText("Depth of SQL") as HTMLSelectElement).value).toBe("daily");
+    expect((screen.getByLabelText("Last year Python was used") as HTMLInputElement).value).toBe("2024");
+    expect(screen.getByText(/not sent to golem/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/What I want next/), { target: { value: "AI products." } });
+    fireEvent.click(screen.getByRole("button", { name: "staff or principal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove SQL" }));
+    fireEvent.click(screen.getByRole("button", { name: "Looks right, go on" }));
+    await screen.findByRole("heading", { name: "Ready to look for your first jobs" });
+    fireEvent.click(screen.getByRole("button", { name: "Save only, I will start it later" }));
+    await waitFor(() => expect(window.location.hash).toBe("#today"));
+    const put = calls.filter((c) => c.method === "PUT").at(-1)?.body as { profile: { skills: string[]; next: string; levels: string[] }; experience: { skills: { name: string }[]; hidden: { skills: { name: string }[] } } };
+    expect(put.profile).toMatchObject({ skills: ["Python"], next: "AI products.", levels: ["hands-on senior", "staff or principal"] });
+    expect(put.experience.skills.map((r) => r.name)).toEqual(["Python"]);
+    expect(put.experience.hidden.skills.map((r) => r.name)).toEqual(["SQL"]);
+  });
+
   test("a person with a profile is left on today", async () => {
     view = { ...BLANK, onboarded: true };
     render(<App />);

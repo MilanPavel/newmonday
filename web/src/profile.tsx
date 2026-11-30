@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, LEVELS, SCOPES, type CvEvidence, type Level, type Profile, type Scope, type Stats } from "./api.ts";
-import { CvExperience, SkillRows } from "./cv-experience.tsx";
+import { CvExperience, SkillRows, unified } from "./cv-experience.tsx";
 import { CvInput } from "./fields.tsx";
 import { RunSteps, useIntake } from "./intake.tsx";
 import { fetchMapInfo, mapTilesText, type MapInfo } from "./map-api.ts";
@@ -17,22 +17,11 @@ type Draft = { profile: Profile; home: string; scope: Scope; radius: number; hou
 const draftOf = (v: ProfileFull): Draft => ({ profile: v.profile, home: v.home.place, scope: v.home.scope, radius: v.home.radiusKm, hour: v.night.hour, budget: v.night.budget, searches: v.night.mcpSearches, experience: v.experience, sendEmployers: v.sendEmployers });
 
 type Key = "roles" | "skills" | "years" | "next" | "levels" | "belowLevel" | "languages" | "wishes" | "avoid" | "home" | "scope" | "radius" | "hour" | "budget" | "searches" | "experience" | "employers";
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const PROFILE_KEYS = ["roles", "skills", "years", "next", "levels", "belowLevel", "languages", "wishes", "avoid"] as const;
 /** The skill rows and the lines the person removed from them; the other half of the CV evidence is the experience. */
 const skillPart = (e: CvEvidence) => [e.skills, e.hidden?.skills ?? []];
 const entryPart = (e: CvEvidence) => [e.entries, e.hidden?.entries ?? []];
-
-/** Skills are one list: the rows are the truth and the profile's plain list is their names. A listed name without a row gets a "basics" row. */
-export function unified(profile: Profile, experience: CvEvidence): { profile: Profile; experience: CvEvidence } {
-  const rows = [...experience.skills];
-  const hidden = experience.hidden?.skills ?? [];
-  for (const name of profile.skills) {
-    const k = name.toLowerCase();
-    if (!rows.some((r) => r.name.toLowerCase() === k) && !hidden.some((r) => r.name.toLowerCase() === k)) rows.push({ name, depth: "basics", last: null, edited: true });
-  }
-  return { profile: { ...profile, skills: rows.map((r) => r.name) }, experience: { ...experience, skills: rows } };
-}
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The fields that differ from what is saved: one change each, as the bar counts them. */
 export function changesOf(d: Draft, s: Draft): Key[] {

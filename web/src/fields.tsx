@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
-import { searchPlaces, SCOPES, type PlaceHit, type Profile, type Scope } from "./api.ts";
+import { LEVELS, searchPlaces, SCOPES, type CvEvidence, type Level, type PlaceHit, type Profile, type Scope } from "./api.ts";
+import { SkillRows, unified } from "./cv-experience.tsx";
 
 /** A list of short phrases: type one and press Enter (or Add), remove one with its x. */
 export function ChipsField({ label, items, onChange, hint }: { label: string; items: string[]; onChange: (items: string[]) => void; hint?: string }) {
@@ -34,17 +35,58 @@ export function ChipsField({ label, items, onChange, hint }: { label: string; it
   );
 }
 
-/** The fields of a profile: what golem read, or what the person types. */
-export function ProfileFields({ profile, onChange }: { profile: Profile; onChange: (p: Profile) => void }) {
-  const set = (patch: Partial<Profile>) => onChange({ ...profile, ...patch });
+/** What the person wants next: a few lines of free text, optional. */
+export function NextField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>What I want next (optional)</label>
+      <textarea id={id} className="inp" rows={3} maxLength={600} value={value} placeholder="Hands-on work on AI products in a small team. No pure management. Not interested in data labelling jobs." onChange={(e) => onChange(e.target.value)} />
+      <p className="cmt">// what you want to do next and what you are done with. golem reads it with every posting.</p>
+    </div>
+  );
+}
+
+/** The levels a person looks for: more than one allowed. */
+export function LevelPick({ value, onChange }: { value: Level[]; onChange: (v: Level[]) => void }) {
+  return (
+    <div className="field">
+      <span className="lab" id="level-label">
+        Level
+      </span>
+      <div className="scope" role="group" aria-labelledby="level-label">
+        {LEVELS.map((l) => (
+          <button key={l} type="button" className={value.includes(l) ? "on" : undefined} aria-pressed={value.includes(l)} onClick={() => onChange(LEVELS.filter((x) => (x === l ? !value.includes(l) : value.includes(x))))}>
+            {l}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The fields of a profile: what golem read, or what the person types. The skills are the rows (depth, last year used), the one list
+ * the profile's plain skills follow; a removal sticks. The years of work stay here and are not sent to golem.
+ */
+export function ProfileFields({ profile, experience, onChange }: { profile: Profile; experience: CvEvidence; onChange: (p: Profile, e: CvEvidence) => void }) {
+  const one = unified(profile, experience);
+  const set = (patch: Partial<Profile>) => onChange({ ...one.profile, ...patch }, one.experience);
+  const rows = (e: CvEvidence) => onChange({ ...one.profile, skills: e.skills.map((r) => r.name).filter((n) => n.trim() !== "") }, e);
   const years = useId();
   return (
     <>
       <ChipsField label="Roles you want" items={profile.roles} onChange={(roles) => set({ roles })} hint="data engineer" />
-      <ChipsField label="Skills" items={profile.skills} onChange={(skills) => set({ skills })} hint="SQL" />
+      <LevelPick value={profile.levels} onChange={(levels) => set({ levels })} />
+      <NextField value={profile.next} onChange={(next) => set({ next })} />
+      <div className="field">
+        <span className="lab">Skills</span>
+        <SkillRows value={one.experience} onChange={rows} />
+      </div>
       <div className="field">
         <label htmlFor={years}>Years of work</label>
         <input id={years} className="inp short" type="number" min={0} max={70} value={profile.years} onChange={(e) => set({ years: Math.min(70, Math.max(0, Math.round(Number(e.target.value) || 0))) })} />
+        <p className="cmt">// for you only; not sent to golem.</p>
       </div>
       <ChipsField label="Languages" items={profile.languages} onChange={(languages) => set({ languages })} hint="English" />
       <ChipsField label="Wishes" items={profile.wishes} onChange={(wishes) => set({ wishes })} hint="remote, a small team" />
