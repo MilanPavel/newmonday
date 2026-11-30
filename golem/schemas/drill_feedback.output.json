@@ -1,0 +1,62 @@
+{
+  "$defs": {
+    "Line": {
+      "properties": {
+        "verdict": {
+          "enum": [
+            "strong",
+            "ok",
+            "thin"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "note": {
+          "description": "A few words: what you saw, not advice.",
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "verdict",
+        "note"
+      ],
+      "title": "Line",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "structure": {
+      "$ref": "#/$defs/Line"
+    },
+    "specifics": {
+      "$ref": "#/$defs/Line"
+    },
+    "fit": {
+      "$ref": "#/$defs/Line"
+    },
+    "strong": {
+      "maxLength": 400,
+      "minLength": 1,
+      "title": "Strong",
+      "type": "string"
+    },
+    "thin": {
+      "maxLength": 400,
+      "minLength": 1,
+      "title": "Thin",
+      "type": "string"
+    }
+  },
+  "required": [
+    "structure",
+    "specifics",
+    "fit",
+    "strong",
+    "thin"
+  ],
+  "title": "Output",
+  "type": "object"
+}

@@ -27,7 +27,7 @@ export const DEFAULT_ROUTE: RouteKey = "today";
 export function routeOf(hash: string): RouteKey {
   const key = hash.replace(/^#\/?/, "");
   if (key === START.key) return START.key;
-  if (prepOf(hash) !== null || prepRouteOf(hash).kind !== "list") return "prep";
+  if (prepRouteOf(hash).kind !== "list") return "prep";
   if (studioOf(hash) !== null) return STUDIO.key;
   if (/^sources[/?]/.test(key)) return "sources";
   return ROUTES.find((r) => r.key === key)?.key ?? DEFAULT_ROUTE;
@@ -39,28 +39,54 @@ export function studioOf(hash: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-/** The card a `#prep/12` hash names (by posting), or null for `#prep` and any other hash. */
-export function prepOf(hash: string): number | null {
-  const m = /^#\/?prep\/(\d{1,9})$/.exec(hash);
-  return m ? Number(m[1]) : null;
-}
+/**
+ * What a drill hash asks for. `resume` is the bare `/drill`: the drill the pack has (open: go on; finished: its summary), else a new one.
+ * `new` is "Rehearse 20 min": go on with the open drill, else start one. `question` is "practise" on one question: always a new drill with that question first.
+ */
+export type DrillAsk = { mode: "resume" } | { mode: "new" } | { mode: "question"; question: number };
 
 /**
  * Where inside Interview prep a hash points: the list (`#prep`, which shows the first pack beside it), the pack of a card
- * (`#prep/a/12`, by application), the usual questions, the story bank, or the old rehearsal (`#prep/12` by posting, `#prep/rehearse`).
+ * (`#prep/a/12`, by application), the usual questions, the story bank, and the drill over a pack's questions on top of a pack
+ * (`#prep/a/12/drill`, `#prep/usual/drill`, with `/new` or `/q/45`). The old rehearsal's `#prep/12` (by posting) and `#prep/rehearse` are `legacy`:
+ * the page sends them to the drill or the pack.
  */
-export type PrepRoute = { kind: "list" } | { kind: "card"; application: number } | { kind: "usual" } | { kind: "stories" } | { kind: "rehearse"; posting: number | null };
+export type PrepRoute =
+  | { kind: "list" }
+  | { kind: "card"; application: number; drill?: DrillAsk }
+  | { kind: "usual"; drill?: DrillAsk }
+  | { kind: "stories" }
+  | { kind: "legacy"; posting: number | null };
+
+function drillOf(rest: string): DrillAsk | undefined | null {
+  if (rest === "") return undefined;
+  if (rest === "/drill") return { mode: "resume" };
+  if (rest === "/drill/new") return { mode: "new" };
+  const q = /^\/drill\/q\/(\d{1,9})$/.exec(rest);
+  return q ? { mode: "question", question: Number(q[1]) } : null;
+}
 
 export function prepRouteOf(hash: string): PrepRoute {
   const key = hash.replace(/^#\/?/, "");
-  const card = /^prep\/a\/(\d{1,9})$/.exec(key);
-  if (card) return { kind: "card", application: Number(card[1]) };
-  if (key === "prep/usual") return { kind: "usual" };
+  const card = /^prep\/a\/(\d{1,9})(\/.*)?$/.exec(key);
+  if (card) {
+    const drill = drillOf(card[2] ?? "");
+    return drill === null ? { kind: "list" } : { kind: "card", application: Number(card[1]), ...(drill ? { drill } : {}) };
+  }
+  const usual = /^prep\/usual(\/.*)?$/.exec(key);
+  if (usual) {
+    const drill = drillOf(usual[1] ?? "");
+    return drill === null ? { kind: "list" } : { kind: "usual", ...(drill ? { drill } : {}) };
+  }
   if (key === "prep/stories") return { kind: "stories" };
-  if (key === "prep/rehearse") return { kind: "rehearse", posting: null };
-  const posting = prepOf(hash);
-  return posting !== null ? { kind: "rehearse", posting } : { kind: "list" };
+  if (key === "prep/rehearse") return { kind: "legacy", posting: null };
+  const posting = /^prep\/(\d{1,9})$/.exec(key);
+  return posting ? { kind: "legacy", posting: Number(posting[1]) } : { kind: "list" };
 }
+
+/** The hash of a pack, and of the drill on it. */
+export const packHash = (r: { kind: "card"; application: number } | { kind: "usual" }): string => (r.kind === "card" ? `#prep/a/${r.application}` : "#prep/usual");
+export const drillHash = (r: { kind: "card"; application: number } | { kind: "usual" }, ask: "" | "/new" | `/q/${number}` = ""): string => `${packHash(r)}/drill${ask}`;
 
 /** The nav item a route lights up: the studio belongs to Today. */
 export const NAV_OF: Record<RouteKey, RouteKey | null> = { today: "today", pipeline: "pipeline", prep: "prep", sources: "sources", profile: "profile", studio: "today", start: null };

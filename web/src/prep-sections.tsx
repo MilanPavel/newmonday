@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { addQuestion, patchPack, practiseQuestion, removeQuestion, saveFloor, setQuestion, type Asked, type Pack, type Question, type Settings, type Source, type Why } from "./prep-api.ts";
+import { addQuestion, patchPack, removeQuestion, saveFloor, type Asked, type Pack, type Question, type Settings, type Source, type Why } from "./prep-api.ts";
+import { drillHash } from "./routes.ts";
 import { dayMonth, isoDay, plural, WHY_WORDS } from "./prep-words.ts";
 import { message } from "./words.ts";
 
@@ -207,7 +208,6 @@ export function Questions({ pack, take, building, onError }: SectionProps & { bu
   const [all, setAll] = useState(false);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
-  const [undo, setUndo] = useState<{ id: number; practised: number; state: Question["state"] } | null>(null);
   const [said, setSaid] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const addBtn = useRef<HTMLButtonElement>(null);
@@ -225,18 +225,6 @@ export function Questions({ pack, take, building, onError }: SectionProps & { bu
       },
       (err: unknown) => onError(message(err)),
     );
-  const practise = (q: Question) => {
-    setUndo({ id: q.id, practised: q.practised, state: q.state });
-    setSaid(`Marked one practice of: ${q.text}`);
-    void run(practiseQuestion(q.id));
-  };
-  const back = () => {
-    if (!undo) return;
-    const u = undo;
-    setUndo(null);
-    setSaid("Took the practice back.");
-    void run(setQuestion(u.id, { practised: u.practised, state: u.state }));
-  };
   const add = (e: FormEvent) => {
     e.preventDefault();
     const t = draft.trim();
@@ -279,19 +267,14 @@ export function Questions({ pack, take, building, onError }: SectionProps & { bu
                 </span>
                 <span className={`pr-qs2 ${st.tone}`}>{st.text}</span>
                 <span className="pr-qb">
-                  {undo?.id === q.id ? (
-                    <button type="button" className="pr-lnk quiet" onClick={back}>
-                      undo{" "}<span className="sr">the practice of: {q.text}</span>
-                    </button>
-                  ) : null}
                   {q.addedBy === "you" ? (
                     <button type="button" className="pr-lnk quiet" onClick={() => void run(removeQuestion(q.id), () => setSaid("Question removed."))}>
                       remove<span className="sr">: {q.text}</span>
                     </button>
                   ) : null}
-                  <button type="button" className="pr-lnk" onClick={() => practise(q)}>
+                  <a className="pr-lnk" href={drillHash(pack.kind === "usual" || pack.application === null ? { kind: "usual" } : { kind: "card", application: pack.application }, `/q/${q.id}`)}>
                     practise<span className="sr">: {q.text}</span>
-                  </button>
+                  </a>
                 </span>
               </li>
             );

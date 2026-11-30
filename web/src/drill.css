@@ -1,0 +1,310 @@
+/* the drill: a panel over the pack, as the v2 design draws it (Interview prep, the rehearsal panel). The tokens come from styles.css. */
+
+.dr {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  width: min(460px, 100%);
+  padding: 20px 22px 96px;
+  overflow: auto;
+  background: var(--paper);
+  border-left: 1px solid var(--line2);
+  box-shadow: -12px 0 32px #0000000f;
+  animation: dr-in 0.22s ease-out;
+}
+@keyframes dr-in {
+  from {
+    transform: translateX(102%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dr {
+    animation: none;
+  }
+}
+
+.dr-x {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  padding: 2px 8px;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--faint);
+  text-decoration: none;
+}
+.dr-x:hover {
+  color: var(--ink);
+}
+.dr-back {
+  display: none;
+}
+
+.dr .date {
+  padding-right: 24px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.dr-t {
+  font-variant-numeric: tabular-nums;
+}
+.dr-t.up {
+  color: var(--amber);
+  font-weight: 600;
+}
+.dr-q {
+  margin: 6px 0 0;
+  font-size: 16px;
+  font-weight: 720;
+  line-height: 1.4;
+  outline: none;
+}
+.dr .sm {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--faint);
+}
+.dr-p {
+  margin: 10px 0 0;
+  color: var(--muted);
+  max-width: 62ch;
+}
+.dr-up {
+  margin: 10px 0 0;
+  padding: 7px 10px;
+  font-size: 12px;
+  border-left: 2px solid var(--amber);
+  background: var(--amber-soft);
+}
+
+.dr-in {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  resize: vertical;
+  line-height: 1.55;
+}
+.dr-act {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0 16px;
+}
+.dr-act .pr-btn {
+  text-decoration: none;
+}
+.dr-count {
+  margin-left: auto;
+  align-self: center;
+  text-align: right;
+}
+
+/* a section of the panel: a label, then what it holds */
+.dr-h {
+  margin: 16px 0 6px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+  outline: none;
+}
+.dr-act + section .dr-h {
+  margin-top: 0;
+}
+.dr-said,
+.dr-reply {
+  margin: 0;
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.dr-said {
+  color: var(--muted);
+  border-left: 2px solid var(--line2);
+}
+.dr-reply {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+}
+.dr-reply.live::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--accent);
+  animation: dr-blink 1s steps(2) infinite;
+}
+@keyframes dr-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dr-reply.live::after {
+    animation: none;
+  }
+}
+.dr-wait {
+  margin: 8px 0 0;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.dr-reply .dr-wait {
+  margin: 0;
+}
+
+/* the feedback: four lines, then the two points */
+.rub {
+  display: grid;
+  grid-template-columns: auto 110px minmax(0, 1fr);
+  gap: 7px 10px;
+  align-items: center;
+  font-size: 11.5px;
+}
+.rub-row {
+  display: contents;
+}
+.rub b {
+  height: 6px;
+  background: linear-gradient(90deg, var(--accent) var(--v), var(--sunk) var(--v));
+}
+.rub-row > span:last-child {
+  color: var(--faint);
+}
+.fb {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+/* what the panel says about its own state */
+.dr-note {
+  margin: 12px 0 0;
+  padding: 7px 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  border-left: 2px solid var(--line2);
+  background: var(--bg);
+}
+.dr-note.away {
+  border-left-color: var(--amber);
+  background: var(--amber-soft);
+}
+.dr-note.bad {
+  border-left-color: var(--rose);
+  background: #c81e3a08;
+}
+.dr-note.ok {
+  border-left-color: var(--green);
+}
+.dr-load,
+.dr-none {
+  margin: 16px 0 0;
+  color: var(--faint);
+}
+.dr-end {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+}
+
+/* the summary */
+.dr-pts {
+  margin: 0;
+  padding: 0 0 0 16px;
+}
+.dr-pts li {
+  margin: 0 0 8px;
+  padding-left: 2px;
+  line-height: 1.55;
+}
+.dr-pts li::marker {
+  color: var(--green);
+}
+.dr-pts.thin li::marker {
+  color: var(--amber);
+}
+.dr-pts small {
+  display: block;
+  color: var(--faint);
+  font-size: 11px;
+}
+.dr-qs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dr-qs li {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.dr-qs li:first-child {
+  border-top: 0;
+}
+.dr-chip {
+  flex: none;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--faint);
+}
+.dr-chip.strong,
+.dr-chip.ok {
+  color: var(--green);
+}
+.dr-chip.thin {
+  color: var(--amber);
+}
+
+@media (max-width: 720px) {
+  /* a full screen, with a way back */
+  .dr {
+    position: fixed;
+    z-index: 30;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    padding: 14px 16px 96px;
+    border-left: 0;
+    box-shadow: none;
+    animation: none;
+  }
+  .dr-x {
+    display: none;
+  }
+  .dr-back {
+    display: inline-block;
+    margin: 0 0 10px;
+    padding: 4px 0;
+    font-size: 12px;
+    color: var(--accent);
+  }
+  .dr .date {
+    padding-right: 0;
+  }
+  .rub {
+    grid-template-columns: auto 56px minmax(0, 1fr);
+  }
+  .dr-count {
+    flex-basis: 100%;
+    margin-left: 0;
+    text-align: left;
+  }
+}

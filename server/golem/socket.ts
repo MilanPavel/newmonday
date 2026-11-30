@@ -75,6 +75,7 @@ export function socketRuns(client: WorkflowClient, folder: string = GOLEM_DIR): 
     },
     async check() {
       await idOf("rehearse_turn");
+      await idOf("drill_feedback");
     },
     async start(name, input) {
       const workflow = await idOf(name);

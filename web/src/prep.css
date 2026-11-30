@@ -999,12 +999,6 @@ sup {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.pr-lnk-back {
-  display: inline-block;
-  margin: -8px 0 12px;
-  font-size: var(--t-small);
-}
-
 /* the printed one-pager is in the page but only prints */
 .pr-print {
   display: none;

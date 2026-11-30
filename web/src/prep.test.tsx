@@ -57,7 +57,6 @@ beforeEach(() => {
       }
       return Response.json({ pack: packs[p.id] });
     }
-    if ((m = /^\/api\/prep\/questions\/(\d+)\/practise$/.exec(url))) { const p = packs[1]!; packs[1] = { ...p, questions: p.questions.map((x) => (x.id === +m![1]! ? { ...x, practised: x.practised + 1, state: "thin" as const } : x)) }; return Response.json({ pack: packs[1] }); }
     if (url === "/api/prep/packs/1/print") return Response.json({ print: { title: "Data Engineer", company: "Acme", round: 2, interview: iv, partial: [], facts: [{ text: "Acme makes route software.", sources: [1] }], process: [], questions: [], stories: [], gaps: [], askThem: [], money: ["CZK 100,000"], sources: [] } });
     if (url === "/api/stories" && method === "GET") return Response.json({ stories, draft: { state: "idle", error: null, added: 0, startedAt: null }, golem: { available: false, reason: "no golem" } });
     if (url === "/api/stories" && method === "POST") { const s = STORY(9, body(init).title, { draftedBy: "you" }); stories = [...stories, s]; return Response.json({ story: s }, { status: 201 });}
@@ -88,7 +87,16 @@ describe("routes", () => {
     expect(prepRouteOf("#prep/a/12")).toEqual({ kind: "card", application: 12 });
     expect(prepRouteOf("#prep/usual").kind).toBe("usual");
     expect(prepRouteOf("#prep/stories").kind).toBe("stories");
-    expect(prepRouteOf("#prep/7")).toEqual({ kind: "rehearse", posting: 7 });
+    // the drill sits on a pack
+    expect(prepRouteOf("#prep/a/12/drill")).toEqual({ kind: "card", application: 12, drill: { mode: "resume" } });
+    expect(prepRouteOf("#prep/a/12/drill/new")).toEqual({ kind: "card", application: 12, drill: { mode: "new" } });
+    expect(prepRouteOf("#prep/a/12/drill/q/45")).toEqual({ kind: "card", application: 12, drill: { mode: "question", question: 45 } });
+    expect(prepRouteOf("#prep/usual/drill")).toEqual({ kind: "usual", drill: { mode: "resume" } });
+    expect(prepRouteOf("#prep/usual/drill/q/3")).toEqual({ kind: "usual", drill: { mode: "question", question: 3 } });
+    expect(prepRouteOf("#prep/a/12/drill/nonsense")).toEqual({ kind: "list" });
+    // the old rehearsal's addresses are sent on
+    expect(prepRouteOf("#prep/7")).toEqual({ kind: "legacy", posting: 7 });
+    expect(prepRouteOf("#prep/rehearse")).toEqual({ kind: "legacy", posting: null });
   });
 });
 
@@ -132,7 +140,7 @@ describe("a pack", () => {
     expect(await screen.findByRole("heading", { name: "Acme, Data Engineer" })).toBeTruthy();
     expect(screen.getByText(/Round 2 of 3: technical, 60 min/)).toBeTruthy();
     expect(screen.getByText(/10:00–11:00/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Rehearse 20 min" }).getAttribute("href")).toBe("#prep/7");
+    expect(screen.getByRole("link", { name: "Rehearse 20 min" }).getAttribute("href")).toBe("#prep/a/10/drill/new");
     const ready = screen.getByRole("group", { name: "Ready" });
     expect(within(ready).getAllByRole("button")).toHaveLength(3);
     for (const name of [/What golem found/, /How they interview/, /Likely questions/, /The gap, honestly/, /Your stories for this one/, /Questions for them/, /Money/, /Your notes/, /After Thursday/]) expect(card(name)).toBeTruthy();
@@ -146,7 +154,7 @@ describe("a pack", () => {
     expect(document.activeElement?.id).toBe("pk-co");
   });
 
-  test("questions: filters, more, practise with undo, and your own", async () => {
+  test("questions: filters, more, practise opens the drill with that question first, and your own", async () => {
     const { container } = open();
     const qs = await screen.findByRole("region", { name: /Likely questions/ });
     fireEvent.click(within(qs).getByRole("button", { name: "your gaps" }));
@@ -155,11 +163,7 @@ describe("a pack", () => {
     fireEvent.click(within(qs).getByRole("button", { name: "+ 2 more" }));
     expect(container.querySelectorAll(".pr-q")).toHaveLength(8);
     expect(within(qs).getByText("practised 2× · strong")).toBeTruthy();
-    fireEvent.click(within(qs).getByRole("button", { name: /practise: Question number 2\?/ }));
-    await waitFor(() => expect(within(qs).getByText("practised 1× · thin")).toBeTruthy());
-    expect(calls).toContain("POST /api/prep/questions/2/practise {}");
-    fireEvent.click(within(qs).getByRole("button", { name: /undo/ }));
-    await waitFor(() => expect(calls.some((c) => c.startsWith("PATCH /api/prep/questions/2"))).toBe(true));
+    expect(within(qs).getByRole("link", { name: /practise: Question number 2\?/ }).getAttribute("href")).toBe("#prep/a/10/drill/q/2");
     fireEvent.click(within(qs).getByRole("button", { name: "add a question" }));
     fireEvent.change(within(qs).getByLabelText("Your question"), { target: { value: "My own?" } });
     fireEvent.click(within(qs).getByRole("button", { name: "Add" }));

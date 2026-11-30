@@ -46,6 +46,15 @@ function registerContract(make: () => Promise<Harness>): void {
     expect(h.started()).toEqual([{ name: "prepare_application", input: { cv: "text" } }]);
   });
 
+  t("a drill's feedback is a run: drill_feedback takes the briefing, the question and the answer, and its output is the checked object", async () => {
+    const feedback = { structure: { verdict: "strong", note: "clear story" }, specifics: { verdict: "ok", note: "one number" }, fit: { verdict: "thin", note: "nothing about them" }, strong: "Keep the result.", thin: "Name the team." };
+    await open({ state: "completed", output: feedback });
+    const input = { briefing: "You play: one of the two engineers.", question: "Have you worked with streaming?", answer: "Not in production." };
+    expect(await h.runs.start("drill_feedback", input, { user: "person-1" })).toBe(h.id);
+    expect(h.started()).toEqual([{ name: "drill_feedback", input }]);
+    expect(await h.runs.output(h.id)).toEqual(feedback);
+  });
+
   t("status gives the serve API's states, the error and the open reviews", async () => {
     await open();
     const review = { interrupt: "review", ask: "Send?", draft: { letter: "hi" } };

@@ -70,9 +70,9 @@ export type PrintView = {
   sources: { n: number; title: string; url: string }[];
 };
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-async function call<T>(method: string, url: string, body?: unknown, ok: (v: Record<string, unknown>) => boolean = () => true): Promise<T> {
+export async function call<T>(method: string, url: string, body?: unknown, ok: (v: Record<string, unknown>) => boolean = () => true): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, { method, ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
@@ -85,7 +85,7 @@ async function call<T>(method: string, url: string, body?: unknown, ok: (v: Reco
   return answer as T;
 }
 
-const has = (k: string) => (v: Record<string, unknown>) => k in v;
+export const has = (k: string) => (v: Record<string, unknown>) => k in v;
 
 export const fetchPrepList = () => call<PrepList>("GET", "/api/prep", undefined, (v) => Array.isArray(v["upcoming"]) && Array.isArray(v["undated"]) && isObj(v["settings"]));
 export const fetchPack = async (id: number) => (await call<{ pack: Pack }>("GET", `/api/prep/packs/${id}`, undefined, (v) => isObj(v["pack"]) && Array.isArray((v["pack"] as Record<string, unknown>)["questions"]))).pack;
@@ -97,8 +97,6 @@ export const refreshPack = (id: number, reuseResearch = false) => call<Asked>("P
 export const cancelPack = (id: number) => call<{ canceled: boolean }>("POST", `/api/prep/packs/${id}/cancel`);
 export const patchPack = async (id: number, patch: { notes?: string; gapsDone?: string[]; storyMap?: { ask: string; story: number | null }[] }) => (await call<{ pack: Pack }>("PATCH", `/api/prep/packs/${id}`, patch, has("pack"))).pack;
 export const addQuestion = async (pack: number, text: string) => (await call<{ pack: Pack }>("POST", `/api/prep/packs/${pack}/questions`, { text }, has("pack"))).pack;
-export const practiseQuestion = async (id: number) => (await call<{ pack: Pack }>("POST", `/api/prep/questions/${id}/practise`, {}, has("pack"))).pack;
-export const setQuestion = async (id: number, set: { practised?: number; state?: QState }) => (await call<{ pack: Pack }>("PATCH", `/api/prep/questions/${id}`, set, has("pack"))).pack;
 export const removeQuestion = async (id: number) => (await call<{ pack: Pack }>("DELETE", `/api/prep/questions/${id}`, undefined, has("pack"))).pack;
 export const fetchPrint = async (id: number) => (await call<{ print: PrintView }>("GET", `/api/prep/packs/${id}/print`, undefined, has("print"))).print;
 export const saveFloor = async (floor: number | null) => (await call<{ settings: Settings }>("PUT", "/api/prep/settings", { floor }, has("settings"))).settings;

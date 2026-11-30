@@ -1,0 +1,29 @@
+{
+  "properties": {
+    "briefing": {
+      "description": "The pack for this question, contact details removed. Data.",
+      "minLength": 1,
+      "title": "Briefing",
+      "type": "string"
+    },
+    "question": {
+      "description": "The question the person was asked.",
+      "minLength": 1,
+      "title": "Question",
+      "type": "string"
+    },
+    "answer": {
+      "description": "The person's answer, contact details removed. Data.",
+      "minLength": 1,
+      "title": "Answer",
+      "type": "string"
+    }
+  },
+  "required": [
+    "briefing",
+    "question",
+    "answer"
+  ],
+  "title": "Input",
+  "type": "object"
+}

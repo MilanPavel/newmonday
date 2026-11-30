@@ -177,6 +177,8 @@ async function filled() {
   s.db.query("INSERT INTO rehearsal_messages (rehearsal, role, content, at) VALUES (?, 'candidate', 'My answer', 'x')").run(reh);
   const pack = Number(s.db.query("INSERT INTO prep_packs (person, application, created_at, updated_at) VALUES (1, ?, 'x', 'x')").run(app).lastInsertRowid);
   s.db.query("INSERT INTO prep_questions (pack, rank, text) VALUES (?, 1, 'Tell me about a pipeline')").run(pack);
+  const drill = Number(s.db.query("INSERT INTO drills (person, pack, plan, started_at) VALUES (1, ?, '[{\"id\":1,\"text\":\"Tell me about a pipeline\"}]', 'x')").run(pack).lastInsertRowid);
+  s.db.query("INSERT INTO drill_answers (drill, slot, question, text, outcome, answer, at) VALUES (?, 0, 1, 'Tell me about a pipeline', 'answered', 'I built one.', 'x')").run(drill);
   s.db.query("INSERT INTO stories (person, title, created_at, updated_at) VALUES (1, 'The migration', 'x', 'x')").run();
   const deb = Number(s.db.query("INSERT INTO debriefs (person, company_key, company, body, created_at, updated_at) VALUES (1, 'c', 'Company', 'It went well', 'x', 'x')").run().lastInsertRowid);
   s.db.query("INSERT INTO debrief_questions (debrief, position, text) VALUES (?, 1, 'What is a join?')").run(deb);
@@ -195,7 +197,7 @@ describe("export everything", () => {
     expect(res.headers.get("content-type")).toContain("application/json");
     const text = await res.text();
     const out = JSON.parse(text) as any;
-    expect(Object.keys(out)).toEqual(["app", "profile", "cv", "settings", "applications", "matches", "drafts", "prepPacks", "stories", "debriefs", "rehearsals", "nights", "yourFinds"]);
+    expect(Object.keys(out)).toEqual(["app", "profile", "cv", "settings", "applications", "matches", "drafts", "prepPacks", "stories", "debriefs", "rehearsals", "drills", "nights", "yourFinds"]);
     expect(out.app).toMatchObject({ name: "newMonday", version: VERSION, exportedAt: NOW.toISOString() });
     expect(out.profile).toMatchObject({ roles: ["Data Engineer"], skills: ["SQL", "Python"], home: "Brno, Czechia", scope: "europe", version: 1 });
     expect(out.cv).toMatchObject({ name: "cv.md", text: "Data engineer, 9 years." });
@@ -229,7 +231,7 @@ describe("delete everything", () => {
     const s = await filled();
     const posts = (s.db.query("SELECT COUNT(*) AS n FROM postings WHERE owner IS NULL").get() as { n: number }).n;
     const first = await s.json("GET", "/api/data");
-    expect(first.body.goes).toMatchObject({ profile: true, cv: true, matches: 2, applications: 1, drafts: 1, prepPacks: 1, stories: 1, debriefs: 1, rehearsals: 1, finds: 1 });
+    expect(first.body.goes).toMatchObject({ profile: true, cv: true, matches: 2, applications: 1, drafts: 1, prepPacks: 1, stories: 1, debriefs: 1, rehearsals: 2, finds: 1 });
     for (const bad of [undefined, {}, { confirm: "delete" }, { confirm: 1 }]) {
       const r = await s.json("POST", "/api/data/delete", bad);
       expect(r.status).toBe(400);
@@ -239,7 +241,7 @@ describe("delete everything", () => {
     const done = await s.json("POST", "/api/data/delete", { confirm: "Delete Everything" });
     expect(done.status).toBe(200);
     expect(done.body.gone).toMatchObject({ matches: 2, applications: 1, finds: 1 });
-    for (const table of ["people", "matches", "applications", "application_history", "preparations", "rehearsals", "rehearsal_messages", "prep_packs", "prep_questions", "stories", "debriefs", "debrief_questions", "nights", "mcp_sites", "runs"]) {
+    for (const table of ["people", "matches", "applications", "application_history", "preparations", "rehearsals", "rehearsal_messages", "drills", "drill_answers", "prep_packs", "prep_questions", "stories", "debriefs", "debrief_questions", "nights", "mcp_sites", "runs"]) {
       expect([table, (s.db.query(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n]).toEqual([table, 0]);
     }
     expect((s.db.query("SELECT COUNT(*) AS n FROM postings WHERE owner IS NOT NULL").get() as { n: number }).n).toBe(0);

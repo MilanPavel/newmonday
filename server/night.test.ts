@@ -1166,7 +1166,7 @@ describe("duplicates only among what the person can see", () => {
 });
 
 describe("a posting of another owner is a missing one", () => {
-  test("matches, studio, rehearsal and the board answer 404 for another person's find, and work for one's own", async () => {
+  test("matches, studio and the board answer 404 for another person's find, and work for one's own", async () => {
     const { db, runs } = setup();
     db.run("INSERT INTO people (id, name) VALUES (2, '')");
     storeFinds(db, 2, home(db), [find({ id: "startupjobs:777", link: "https://s.test/777" })], new Date());
@@ -1179,7 +1179,6 @@ describe("a posting of another owner is a missing one", () => {
     expect(await call("GET", `/api/matches/${theirs}`)).toBe(404);
     expect(await call("GET", `/api/studio/${theirs}`)).toBe(404);
     expect(await call("POST", `/api/studio/${theirs}/prepare`, {})).toBe(404);
-    expect(await call("POST", "/api/rehearsals", { posting: theirs })).toBe(404);
     expect(await call("POST", "/api/applications", { posting: theirs, stage: "saved" })).toBe(404);
     expect(await call("GET", `/api/studio/${mine}`)).toBe(200);
     expect(await call("POST", "/api/applications", { posting: mine, stage: "saved" })).toBe(201);
