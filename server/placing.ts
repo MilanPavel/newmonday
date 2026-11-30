@@ -144,13 +144,19 @@ export function districtQuery(district: string, p: PostingPlace): { query: GeoQu
   return postingQuery(district, p);
 }
 
-/** Of the offices in the posting's city, the one to use: the person's own typed address first; else, among the page's and OpenStreetMap's, the first kind that has exactly one office. Two offices of a kind are a guess, and a guess is not a pin. */
-export function officeFor<T extends Office>(there: T[]): T | undefined {
+/**
+ * Of the offices in the posting's city, the one to use: the person's own typed address first; else, among the page's and
+ * OpenStreetMap's, the first kind that has offices. Two offices of a kind, and the posting does not say which: the one nearest the
+ * city's centre (when the centre is known; else none, a guess without a centre is not a pin). The API then says `placeApprox`.
+ */
+export function officeFor<T extends Office>(there: T[], centre?: Spot | null): T | undefined {
   const hand = there.filter((o) => o.source === "hand");
   if (hand.length) return hand.sort((a, b) => b.id - a.id)[0];
   for (const kind of ["page", "osm"]) {
     const of = there.filter((o) => (o.source ?? "page") === kind);
-    if (of.length) return of.length === 1 ? of[0] : undefined;
+    if (of.length === 1) return of[0];
+    if (of.length && centre) return of.sort((a, b) => km(centre.lat, centre.lon, a.lat, a.lon) - km(centre.lat, centre.lon, b.lat, b.lon) || a.id - b.id)[0];
+    if (of.length) return undefined;
   }
   return undefined;
 }
@@ -213,7 +219,8 @@ export function placePostings(db: Database, now: Date): number {
           ({ how, lat, lon, office, source } = { how: "office", lat: o.lat, lon: o.lon, office: o.id, source: "hand" });
         } else if (hit?.found) ({ how, source, lat, lon } = { how: "address", source: "text", lat: hit.lat, lon: hit.lon });
         else {
-          const only = officeFor(there);
+          const centre = places.find((p) => p.city && p.lat !== null && p.lon !== null);
+          const only = officeFor(there, centre ? { lat: centre.lat as number, lon: centre.lon as number } : null);
           if (only) ({ how, lat, lon, office, source } = { how: "office", lat: only.lat, lon: only.lon, office: only.id, source: (only.source === "osm" ? "osm" : "page") as PlaceSource });
           else if (dist?.found && inCity(dist)) ({ how, source, lat, lon } = { how: "district", source: "text", lat: dist.lat, lon: dist.lon });
           else if (places.some((p) => p.city)) how = "city";
@@ -230,15 +237,15 @@ export function placePostings(db: Database, now: Date): number {
 
 /** The columns a query adds to a posting's row. `p` is the posting table's name or alias. */
 export const placeColumns = (p: string): string =>
-  `${p}.lat AS lat, ${p}.lon AS lon, ${p}.place_how AS placeHow, ${p}.place_source AS placeSource, ${p}.places AS placesJson, (SELECT o.label FROM company_offices o WHERE o.id = ${p}.office_id) AS office`;
+  `${p}.lat AS lat, ${p}.lon AS lon, ${p}.place_how AS placeHow, ${p}.place_source AS placeSource, (SELECT COUNT(*) FROM company_offices o2, company_offices o1 WHERE o1.id = ${p}.office_id AND o2.company_key = o1.company_key AND o2.city_key = o1.city_key AND o2.source = o1.source AND o2.lat IS NOT NULL) AS officesHere, ${p}.places AS placesJson, (SELECT o.label FROM company_offices o WHERE o.id = ${p}.office_id) AS office`;
 
-export type PlaceRaw = { lat: number | null; lon: number | null; placeHow: string; placeSource?: string; placesJson: string; office: string | null };
+export type PlaceRaw = { lat: number | null; lon: number | null; placeHow: string; placeSource?: string; officesHere?: number; placesJson: string; office: string | null };
 
 /**
  * A posting's place as the API gives it. lat and lon are the posting's own point (null when placeHow is "city" or empty);
  * cityLat and cityLon are its city's point, for a "no address" mark: a city level point, never to be drawn as a place of its own.
  */
-export type PlaceOut = { lat: number | null; lon: number | null; placeHow: PlaceHow; /** Where the point came from: text, osm, page or hand; empty without a point. */ placeSource: PlaceSource; office: string | null; cityLat: number | null; cityLon: number | null };
+export type PlaceOut = { lat: number | null; lon: number | null; placeHow: PlaceHow; /** Where the point came from: text, osm, page or hand; empty without a point. */ placeSource: PlaceSource; /** True when the posting is pinned to one of several offices of the company in its city (the one nearest the city's centre). */ placeApprox: boolean; office: string | null; cityLat: number | null; cityLon: number | null };
 
 export function placeOut(r: PlaceRaw): PlaceOut {
   const city = parse(r.placesJson).find((p) => p.city && p.lat !== null && p.lon !== null);
@@ -247,6 +254,7 @@ export function placeOut(r: PlaceRaw): PlaceOut {
     lon: r.lon,
     placeHow: (PLACE_HOWS as readonly string[]).includes(r.placeHow) ? (r.placeHow as PlaceHow) : "",
     placeSource: (PLACE_SOURCES as readonly string[]).includes(r.placeSource ?? "") ? (r.placeSource as PlaceSource) : "",
+    placeApprox: r.placeHow === "office" && (r.officesHere ?? 0) > 1 && r.placeSource !== "hand",
     office: r.office,
     cityLat: city?.lat ?? null,
     cityLon: city?.lon ?? null,
@@ -257,5 +265,6 @@ export function placeOut(r: PlaceRaw): PlaceOut {
 export function withPlace<T extends PlaceRaw>(row: T): Omit<T, "placesJson"> & PlaceOut {
   const rest: Record<string, unknown> = { ...row };
   delete rest["placesJson"];
+  delete rest["officesHere"];
   return { ...rest, ...placeOut(row) } as Omit<T, "placesJson"> & PlaceOut;
 }
