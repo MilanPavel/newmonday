@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { ADAPTERS } from "./feeds/adapters.ts";
 import { resolveHome } from "./feeds/home.ts";
 import { classifyVia } from "./feeds/places.ts";
+import { KIND_MIN, prescore } from "./feeds/prescore.ts";
 import { lastRunId, stored, upsertPosting } from "./feeds/store.ts";
 import { COMPANY_FEEDS, HttpError, type Adapter, type FeedId, type Http } from "./feeds/types.ts";
 import { plain, sameName } from "./osm.ts";
@@ -29,6 +30,8 @@ export type Found = {
   open: number;
   /** Open jobs placed in the owner's home country (or near home). */
   inCountry: number;
+  /** Of those, the jobs whose title fits the owner's roles (pre-score 60 or more). */
+  fit?: number;
   /** The board was longer than one read takes, so `open` is a lower bound. */
   truncated?: boolean;
   /** How it was reached, in words: "its link", "the name on Ashby", "its careers page". */
@@ -191,11 +194,12 @@ export type ResolverDeps = {
   adapters?: Adapter[];
 };
 
-type Probe = { found: boolean; boardName: string; open: number; inCountry: number; truncated: boolean; sample: string };
-type ProbeRow = { found: number; board_name: string; open: number; in_country: number; truncated: number; sample: string; asked_at: string };
+type Probe = { found: boolean; boardName: string; open: number; inCountry: number; fit: number; truncated: boolean; sample: string };
+type ProbeRow = { found: number; board_name: string; open: number; in_country: number; in_country_fit: number; truncated: number; sample: string; asked_at: string };
 
 const realClock: Clock = { now: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) };
-const SYSTEM_NAME: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", smartrecruiters: "SmartRecruiters", workable: "Workable", personio: "Personio" };
+const SYSTEM_NAME: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", smartrecruiters: "SmartRecruiters", workable: "Workable", personio: "Personio",
+  workday: "Workday", eightfold: "Eightfold", successfactors: "SuccessFactors", oracle: "Oracle", taleo: "Taleo", icims: "iCIMS", teamtailor: "Teamtailor", recruitee: "Recruitee", bamboohr: "BambooHR" };
 export const systemName = (feed: string): string => SYSTEM_NAME[feed] ?? feed;
 
 /** Build the resolver. One instance keeps the pace (one outside request every 2 s) for everyone who calls it. */
@@ -241,12 +245,12 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
 
   /** Ask one board (or remember that it was asked): its name when the system gives one, its open jobs, the ones at home. A service that failed to answer throws. */
   const probe = async (feed: CompanyFeed, slug: string): Promise<Probe> => {
-    const row = db.query("SELECT found, board_name, open, in_country, truncated, sample, asked_at FROM board_probes WHERE feed = ? AND slug = ?").get(feed, slug) as ProbeRow | null;
-    if (row && fresh(row.asked_at)) return { found: row.found === 1, boardName: row.board_name, open: row.open, inCountry: row.in_country, truncated: row.truncated === 1, sample: row.sample };
+    const row = db.query("SELECT found, board_name, open, in_country, in_country_fit, truncated, sample, asked_at FROM board_probes WHERE feed = ? AND slug = ?").get(feed, slug) as ProbeRow | null;
+    if (row && row.in_country_fit >= 0 && fresh(row.asked_at)) return { found: row.found === 1, boardName: row.board_name, open: row.open, inCountry: row.in_country, fit: row.in_country_fit, truncated: row.truncated === 1, sample: row.sample };
     const adapter = adapters.find((a) => a.feed === feed);
     if (!adapter) throw new Error(`no adapter for ${feed}`);
     const person = resolveHome(db);
-    let out: Probe = { found: false, boardName: "", open: 0, inCountry: 0, truncated: false, sample: "" };
+    let out: Probe = { found: false, boardName: "", open: 0, inCountry: 0, fit: 0, truncated: false, sample: "" };
     try {
       const got = await adapter.fetch({ name: "", slug }, http, { maxPages: 3 });
       const ps = got.postings;
@@ -261,16 +265,18 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
             if (e instanceof ServiceError) throw e;
           }
         }
-        const inCountry = ps.filter((p) => ["near", "cz"].includes(classifyVia(stored(p).sp, person).cls)).length;
+        const home = ps.filter((p) => ["near", "cz"].includes(classifyVia(stored(p).sp, person).cls));
+        const inCountry = home.length;
+        const fit = home.filter((p) => prescore(p.title, person.roles) >= KIND_MIN).length;
         const sample = ps.slice(0, 20).map((p) => `${p.title}\n${p.text ?? ""}`).join("\n").slice(0, 20_000);
-        out = { found: true, boardName, open: ps.length, inCountry, truncated: got.truncated === true, sample };
+        out = { found: true, boardName, open: ps.length, inCountry, fit, truncated: got.truncated === true, sample };
       }
     } catch (e) {
       // Not a board (404, a page that is not JSON, a list in another shape) is an answer; a service that did not answer is not.
       if (e instanceof ServiceError) throw e;
     }
-    db.query("INSERT OR REPLACE INTO board_probes (feed, slug, found, board_name, open, in_country, truncated, home_cc, sample, asked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
-      feed, slug, out.found ? 1 : 0, out.boardName, out.open, out.inCountry, out.truncated ? 1 : 0, person.cc, out.sample, now().toISOString(),
+    db.query("INSERT OR REPLACE INTO board_probes (feed, slug, found, board_name, open, in_country, in_country_fit, truncated, home_cc, sample, asked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+      feed, slug, out.found ? 1 : 0, out.boardName, out.open, out.inCountry, out.fit, out.truncated ? 1 : 0, person.cc, out.sample, now().toISOString(),
     );
     return out;
   };
@@ -377,7 +383,7 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
         return null;
       }
     };
-    const found = (feed: CompanyFeed, slug: string, p: Probe, how: string): Found => ({ feed, slug, boardName: p.boardName, open: p.open, inCountry: p.inCountry, ...(p.truncated ? { truncated: true } : {}), how });
+    const found = (feed: CompanyFeed, slug: string, p: Probe, how: string): Found => ({ feed, slug, boardName: p.boardName, open: p.open, inCountry: p.inCountry, fit: p.fit, ...(p.truncated ? { truncated: true } : {}), how });
     const unreadable = (s: Extract<Spotted, { kind: "unreadable" }>): NotFound => ({ notFound: true, tried, system: s.system, url: s.url });
 
     // (a) the link is a hiring-system address

@@ -42,6 +42,17 @@ const COMPANIES = [
   { id: 2, name: "Fine Co", feed: "lever", feedName: "Lever", slug: "fine", open: 9, inScope: 4, yourKind: 2, lastAnswered: "2026-11-30T01:00:00Z", problem: null, capped: false },
 ];
 
+const COMPANY_BY_US = { id: 3, name: "Fennel Works", feed: "ashby", feedName: "Ashby", slug: "fennel", open: 90, inScope: 36, yourKind: 4, lastAnswered: "2026-11-30T01:00:00Z", problem: null, capped: false, addedBy: { note: "followed by newMonday on 2026-11-30: office in Prague, 36 jobs in Czechia, 4 your kind", at: "2026-11-30T01:00:00Z" } };
+const EMPLOYERS = {
+  suggested: [
+    { key: "birch works", name: "Birch Works", why: "office in Prague; a posting on Remotive in Prague", found: "Ashby · 20 open · 6 in Czechia", feed: "ashby", slug: "birch", value: 150 },
+    { key: "alder works", name: "Alder Works", why: "office in Brno", found: "Lever · 9 open · 0 in Czechia", feed: "lever", slug: "alder", value: 70 },
+  ],
+  unread: [{ system: "workday", label: "Workday", n: 14 }, { system: "teamtailor", label: "Teamtailor", n: 6 }],
+  counts: { waiting: 40, suggested: 2, followedByUs: 1, hidden: 0, notFound: 3 },
+  status: { state: "running", why: "", paused: false, waiting: 40, today: { resolved: 12, followed: 1 }, cap: 300, current: { company: "Cedar Works" } },
+};
+
 let calls: string[] = [];
 let failing = new Set<string>();
 let resolved: unknown = {};
@@ -61,7 +72,10 @@ beforeEach(() => {
       if (url.pathname === "/api/sources/overview") return Response.json(OVERVIEW(url.searchParams.get("scope") ?? "near"));
       if (url.pathname === "/api/sources/feeds") return Response.json({ feeds: FEEDS });
       if (url.pathname === "/api/sources/feeds/greenhouse") return Response.json({ ...FEEDS[0], how: "One call per company.", polite: { userAgent: "x", concurrency: 4, conditional: true }, runs: [run], companies: COMPANIES });
-      if (url.pathname === "/api/sources/companies") return Response.json({ companies: COMPANIES });
+      if (url.pathname === "/api/sources/companies") return Response.json({ companies: [...COMPANIES, COMPANY_BY_US] });
+      if (url.pathname === "/api/employers") return Response.json(EMPLOYERS);
+      if (url.pathname.startsWith("/api/employers/") && init?.method === "POST") return Response.json({ followed: true, hidden: true });
+      if (url.pathname === "/api/employers/background") return Response.json(EMPLOYERS.status);
       if (url.pathname === "/api/sources/postings") return Response.json({ total: 120, postings: [POSTING], next: url.searchParams.get("after") ? null : "93:5" });
       if (url.pathname === "/api/sources/postings/5") return Response.json(REASON);
       if (url.pathname === "/api/sources/postings/9") return Response.json({ error: "no such posting" }, { status: 404 });
@@ -72,6 +86,7 @@ beforeEach(() => {
       if (url.pathname === "/api/companies/resolve") return Response.json(resolved);
       if (url.pathname === "/api/companies" && init?.method === "POST") return Response.json({ found: true, reading: true, note: "Followed. Its jobs are being read now; they show up here in a minute." });
       if (url.pathname === "/api/companies/1" && init?.method === "DELETE") return Response.json({ name: "Broken Co", closed: 0 });
+      if (url.pathname === "/api/companies/3" && init?.method === "DELETE") return Response.json({ name: "Fennel Works", closed: 4 });
       if (url.pathname === "/api/sources") return Response.json({ feeds: [], funnel: {} });
       return Response.json({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near" });
     }),
@@ -224,6 +239,42 @@ describe("Sources, companies", () => {
     fireEvent.click(screen.getByRole("button", { name: "yes, unfollow" }));
     expect(await screen.findByText(/Broken Co is no longer followed/)).toBeTruthy();
     expect(calls).toContain("DELETE /api/companies/1");
+  });
+
+  test("suggestions with why and what was found, follow and hide, the unread systems, the worker's line", async () => {
+    const { container } = open("#sources/companies");
+    expect(await screen.findByText("Birch Works")).toBeTruthy();
+    expect(screen.getByText("office in Prague; a posting on Remotive in Prague")).toBeTruthy();
+    expect(screen.getByText("Ashby · 20 open · 6 in Czechia")).toBeTruthy();
+    expect(screen.getByText(/On systems newMonday does not read yet: Workday 14, Teamtailor 6\./)).toBeTruthy();
+    expect(container.textContent).toContain("40 waiting · 12 looked up and 1 followed today · 300 a day at most · now: Cedar Works");
+    await audit(container);
+    fireEvent.click(screen.getByRole("button", { name: "Follow Birch Works" }));
+    expect(await screen.findByText(/Birch Works is followed/)).toBeTruthy();
+    expect(calls).toContain("POST /api/employers/follow");
+    fireEvent.click(screen.getByRole("button", { name: "Hide Alder Works" }));
+    expect(await screen.findByText(/Alder Works is hidden/)).toBeTruthy();
+    expect(calls).toContain("POST /api/employers/hide");
+    fireEvent.click(screen.getByRole("button", { name: "pause" }));
+    await waitFor(() => expect(calls).toContain("PUT /api/employers/background"));
+  });
+
+  test("the filter 'added by newMonday' shows the reason and unfollows in one click", async () => {
+    open("#sources/companies");
+    expect(await screen.findByText("Fine Co")).toBeTruthy();
+    expect(screen.getByText(/followed by newMonday on 2026-11-30: office in Prague, 36 jobs in Czechia, 4 your kind/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("added by newMonday"));
+    expect(screen.queryByText("Fine Co")).toBeNull();
+    expect(screen.getByText("Fennel Works")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Unfollow Fennel Works" }));
+    expect(calls).toContain("DELETE /api/companies/3");
+  });
+
+  test("a failing suggestions call leaves the companies list alone", async () => {
+    failing.add("/api/employers");
+    open("#sources/companies");
+    expect(await screen.findByText("Broken Co")).toBeTruthy();
+    expect(await screen.findByText(/The suggestions could not be read/)).toBeTruthy();
   });
 
   const look = async (value: string) => {

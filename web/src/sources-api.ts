@@ -45,6 +45,8 @@ export type CompanyRow = {
   lastAnswered: string | null;
   problem: string | null;
   capped: boolean;
+  /** Set when newMonday followed the company by itself: why, in words, and when. */
+  addedBy?: { note: string; at: string } | null;
 };
 
 export type FeedRow = {
@@ -182,3 +184,17 @@ export const resolveCompany = (name: string, link?: string) => request<Resolved>
 /** Follow a board a resolve found. The server reads it at once, in the background, and says so. */
 export const followBoard = (name: string, feed: string, slug: string) => request<{ found: boolean; reading: boolean; note: string }>("POST", "/api/companies", { name, feed, slug });
 export const unfollowCompany = (id: number) => request<{ name: string; closed: number }>("DELETE", `/api/companies/${id}`);
+
+/** Candidate employers (22.29.2): `/api/employers`. */
+export type Suggested = { key: string; name: string; why: string; found: string; feed: string; slug: string; value: number };
+export type EmployersStatus = { state: "running" | "paused" | "off"; why: string; paused: boolean; waiting: number; today: { resolved: number; followed: number }; cap: number; current: { company: string } | null };
+export type Employers = {
+  suggested: Suggested[];
+  unread: { system: string; label: string; n: number }[];
+  counts: { waiting: number; suggested: number; followedByUs: number; hidden: number; notFound: number };
+  status: EmployersStatus;
+};
+export const getEmployers = () => request<Employers>("GET", "/api/employers");
+export const followSuggested = (key: string) => request<{ followed: boolean }>("POST", "/api/employers/follow", { key });
+export const hideSuggested = (key: string) => request<{ hidden: boolean }>("POST", "/api/employers/hide", { key });
+export const putEmployers = (b: { paused?: boolean; cap?: number }) => request<EmployersStatus>("PUT", "/api/employers/background", b);

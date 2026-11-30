@@ -90,7 +90,8 @@ export const MAX_OFFICES_PER_CITY = 20_000;
 /** How far from a city's point the box reaches; a bigger box would make an answer too large for a public server. */
 export const OVERPASS_RADIUS_KM = 15;
 
-export type OfficeFeature = { name: string; names: string[]; lat: number; lon: number; address: string };
+/** `kind` is the OpenStreetMap `office` tag ("it", "company", ...), "building" for a bare `building=office`, "" when unknown. */
+export type OfficeFeature = { name: string; names: string[]; lat: number; lon: number; address: string; kind?: string };
 
 /** The query for one city: the nodes, ways and relations with a name and an `office` tag, or a name and `building=office`. */
 export function overpassQuery(lat: number, lon: number, radiusKm: number = OVERPASS_RADIUS_KM): string {
@@ -118,7 +119,8 @@ export function parseOverpass(raw: unknown): OfficeFeature[] {
     for (const k of ["brand", "operator", "official_name", "alt_name", "short_name", "name:en"]) for (const part of str(tags[k], 300).split(";")) if (part.trim()) names.add(part.trim().slice(0, 120));
     const street = str(tags["addr:street"], 100);
     const number = str(tags["addr:housenumber"], 20);
-    out.push({ name, names: [...names].slice(0, 8), lat, lon, address: street ? [street, number].filter(Boolean).join(" ") : "" });
+    const kind = str(tags["office"], 40).toLowerCase() || (str(tags["building"], 20) === "office" ? "building" : "");
+    out.push({ name, names: [...names].slice(0, 8), lat, lon, address: street ? [street, number].filter(Boolean).join(" ") : "", kind });
     if (out.length >= MAX_OFFICES_PER_CITY) break;
   }
   return out;

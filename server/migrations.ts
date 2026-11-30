@@ -816,6 +816,44 @@ CREATE TABLE robots_files (
 ALTER TABLE feed_runs ADD COLUMN skipped INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    // 22.29.2 (ids 28 and 30 are other changes'). Candidate employers: companies near the owner or in postings that are not followed, what the resolver
+    // found for each, and what became of it. `auto` = followed by newMonday itself. Overpass offices keep their OpenStreetMap kind (noise filter), a board
+    // probe keeps how many of its home-country jobs fit the owner's roles (-1 = not counted), and the worker has a day count and a cap of its own.
+    id: 29,
+    sql: `
+CREATE TABLE candidates (
+  company_key TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  reasons TEXT NOT NULL DEFAULT '[]',
+  sources INTEGER NOT NULL DEFAULT 1,
+  value INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT 'waiting',
+  feed TEXT NOT NULL DEFAULT '',
+  slug TEXT NOT NULL DEFAULT '',
+  system TEXT NOT NULL DEFAULT '',
+  open INTEGER NOT NULL DEFAULT 0,
+  in_country INTEGER NOT NULL DEFAULT 0,
+  fit INTEGER NOT NULL DEFAULT 0,
+  summary TEXT NOT NULL DEFAULT '',
+  auto INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  tried_at TEXT,
+  decided_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX candidates_state ON candidates(state, value);
+CREATE TABLE employers_bg_days (
+  day TEXT PRIMARY KEY,
+  resolved INTEGER NOT NULL DEFAULT 0,
+  followed INTEGER NOT NULL DEFAULT 0
+);
+ALTER TABLE overpass_offices ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+ALTER TABLE board_probes ADD COLUMN in_country_fit INTEGER NOT NULL DEFAULT -1;
+-- Candidates the worker may resolve a day (0 turns it off).
+ALTER TABLE people ADD COLUMN employers_bg_cap INTEGER NOT NULL DEFAULT 300;
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */
