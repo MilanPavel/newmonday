@@ -10,7 +10,7 @@ import { candidates, personScope, type Pick } from "./matches.ts";
 import type { NightPrep, PrepBuilder } from "./prep.ts";
 import { correctRefusedRuns, purgeFinds, type SiteRun } from "./mcp.ts";
 import { McpScout, scoutLine } from "./scout.ts";
-import { cleanHeadline, officesLine, plainReason, shortNote, stripSkippedSites } from "./notes.ts";
+import { cleanHeadline, officesLine, shortNote, stripSkippedSites } from "./notes.ts";
 import { activeGeocoder, type Geocoder } from "./geocode.ts";
 import { placesStep, type OfficesTally, type PlacesCaps } from "./placesStep.ts";
 import { DEFAULT_BUDGET, DEFAULT_HOUR, MAX_BUDGET, ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
