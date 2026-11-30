@@ -815,6 +815,69 @@
     }
   }
 
+  /* ---- employers newMonday finds by itself (22.29.2) ---- */
+  .emp {
+    margin: 0 0 var(--s4);
+    .emp-status {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px var(--s3);
+      margin: 0 0 var(--s3);
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .emp-cap {
+      display: inline-flex;
+      gap: 6px;
+      input {
+        width: 5rem;
+      }
+    }
+    .emp-h {
+      margin: var(--s3) 0 6px;
+      font-size: 14px;
+    }
+    .emp-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border-top: 1px solid var(--line);
+      li {
+        display: grid;
+        grid-template-columns: minmax(10rem, 1.2fr) minmax(10rem, 1.6fr) minmax(12rem, 1.6fr) auto;
+        gap: 4px var(--s3);
+        align-items: center;
+        padding: 8px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .act {
+        display: flex;
+        gap: 6px;
+      }
+    }
+    .emp-unread {
+      margin-top: var(--s2);
+    }
+  }
+  .chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  td .by {
+    display: block;
+    color: var(--muted);
+    font-weight: 400;
+  }
+  @media (max-width: 720px) {
+    .emp .emp-list li {
+      grid-template-columns: 1fr;
+    }
+  }
+
   /* ---- messages: empty, loading, failed ---- */
   .srcmsg {
     padding: 12px 14px;

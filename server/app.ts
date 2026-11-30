@@ -8,6 +8,9 @@ import { HourlyRead } from "./hourly.ts";
 import { NightShift, nextRunAt, type Timer } from "./night.ts";
 import { runState, saveSettings } from "./run.ts";
 import { PlacesBackground, setCap, MAX_DAILY_CAP } from "./placeBackground.ts";
+import { employersView, hide as hideCandidate, markFollowed, MAX_EMPLOYERS_CAP, noteUnfollowed, setEmployersCap } from "./candidates.ts";
+import { EmployersBackground } from "./employersBackground.ts";
+import { Turn } from "./turn.ts";
 import { recordViews } from "./placeRank.ts";
 import type { Fetch } from "./placeSources.ts";
 import { dataRoutes } from "./data.ts";
@@ -23,7 +26,7 @@ import { golemInfo } from "./golem/state.ts";
 import { researcherState } from "./researcher.ts";
 import { cancelRun, relayRun, runRow, startIntake, type RunOut } from "./intake.ts";
 import { dismissedPostings, postingsInArea, readAreaQuery, refreshEstimates } from "./area.ts";
-import { DEFAULT_HOUR, profileView, saveProfile } from "./profile.ts";
+import { DEFAULT_HOUR, ensurePerson, profileView, saveProfile } from "./profile.ts";
 import { answerPreparation, cancelPreparation, preparation, relayPreparation, startPreparation, studioOf, waitingCount } from "./studio.ts";
 import { countryName, searchPlaces } from "./feeds/places.ts";
 import { resolveHome, scopeSql } from "./feeds/home.ts";
@@ -113,10 +116,12 @@ export type AppDeps = {
   resolveClock?: import("./placeBackground.ts").Clock;
   /** Another Overpass server than the public one. */
   overpassUrl?: string;
+  /** The employers worker's rest after each company; a test shortens it. */
+  employersRestMs?: number;
 };
 
 /** The handler, and the night shift and the hourly read behind it: the caller starts their timers and stops them. */
-export type App = ((req: Request) => Response | Promise<Response>) & { /** Settles when the boards just followed have been read (for tests). */ reading: () => Promise<void>; night: NightShift; hourly: HourlyRead; prep: PrepBuilder; debriefs: Debriefs; drafter: StoryDrafter; background: PlacesBackground };
+export type App = ((req: Request) => Response | Promise<Response>) & { /** Settles when the boards just followed have been read (for tests). */ reading: () => Promise<void>; night: NightShift; hourly: HourlyRead; prep: PrepBuilder; debriefs: Debriefs; drafter: StoryDrafter; background: PlacesBackground; employers: EmployersBackground };
 
 const NO_GOLEM: GolemHub = {
   get: () => Promise.reject(new GolemUnavailable("this server was started without golem")),
@@ -268,11 +273,35 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
   const activity = new Activity(db, now);
   scorer.activity = activity;
   // Places in the background: made here, started by main.ts (a minute after the server is up), never by a test.
-  const background = new PlacesBackground({ db, geocoder: () => activeGeocoder(db, deps.geocoder), activity, busy: (): boolean => placesQueue.progress().running || placesQueue.progress().pending > 0 || night.running(), ...(deps.outsideFetch ? { fetch: deps.outsideFetch } : {}), ...(deps.bgClock ? { clock: deps.bgClock } : {}), ...(deps.bgStartDelayMs !== undefined ? { startDelayMs: deps.bgStartDelayMs } : {}), ...(deps.overpassUrl ? { overpassUrl: deps.overpassUrl } : {}) });
+  const turn = new Turn();
+  /** How many of the owner's own "find this company" requests are on their way: the employers worker waits for them. */
+  let ownerResolving = 0;
+  const background = new PlacesBackground({ db, turn, geocoder: () => activeGeocoder(db, deps.geocoder), activity, busy: (): boolean => placesQueue.progress().running || placesQueue.progress().pending > 0 || night.running(), ...(deps.outsideFetch ? { fetch: deps.outsideFetch } : {}), ...(deps.bgClock ? { clock: deps.bgClock } : {}), ...(deps.bgStartDelayMs !== undefined ? { startDelayMs: deps.bgStartDelayMs } : {}), ...(deps.overpassUrl ? { overpassUrl: deps.overpassUrl } : {}) });
   // The company resolver: one pace for everyone who adds a company. Without a network handed in it is off.
   const resolveCompany = deps.resolveFetch ? createResolver({ db, fetch: deps.resolveFetch, now, ...(deps.resolveClock ? { clock: deps.resolveClock } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) }) : null;
   const pendingReads = new Set<Promise<void>>();
   const night = new NightShift({ activity, db, hub, http: deps.http, now, prep, places: placesQueue, batchRunning: () => scorer.running(), readRunning: (): boolean => hourly.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}), ...(deps.geocoder ? { geocoder: deps.geocoder } : {}), ...(deps.placesCaps ? { placesCaps: deps.placesCaps } : {}) });
+  // Candidate employers resolved in the background (22.29.2): made here, started by main.ts, never by a test. It shares the resolver's pace and the places worker's turn.
+  const employers = new EmployersBackground({
+    db,
+    turn,
+    activity,
+    resolve: resolveCompany ? (ask) => resolveCompany(ask) : null,
+    follow: async (o) => {
+      if (!deps.http) throw new Error("no network for this server");
+      const c = followBoard(db, o, { http: deps.http, ...(deps.adapters ? { adapters: deps.adapters } : {}), now });
+      pendingReads.add(c.done);
+      try {
+        await c.done;
+      } finally {
+        pendingReads.delete(c.done);
+      }
+    },
+    busy: (): boolean => ownerResolving > 0 || placesQueue.progress().running || placesQueue.progress().pending > 0 || night.running(),
+    ...(deps.bgClock ? { clock: deps.bgClock } : {}),
+    ...(deps.bgStartDelayMs !== undefined ? { startDelayMs: deps.bgStartDelayMs } : {}),
+    ...(deps.employersRestMs !== undefined ? { restMs: deps.employersRestMs } : {}),
+  });
   // The hourly read shares the night's HTTP client, so the one request limiter holds for both. It calls no model.
   const hourly = new HourlyRead({ db, http: deps.http, now, nightRunning: (): boolean => night.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) });
   scorer.guard = () => (night.running() ? "the night shift is running; wait until it ends" : null);
@@ -583,6 +612,29 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (sites) return sites;
     const placed = await placesApi(req, path, q);
     if (placed) return placed;
+    if (path === "/api/employers" && req.method === "GET") return json({ ...employersView(db, now()), status: employers.status() });
+    if (path === "/api/employers/background" && req.method === "PUT") {
+      const b = (await body(req)) as { paused?: unknown; cap?: unknown } | null;
+      if (b === null || typeof b !== "object" || (b.paused === undefined && b.cap === undefined)) return json({ error: "give paused (true or false) or cap (a whole number)" }, 400);
+      if (b.paused !== undefined && typeof b.paused !== "boolean") return json({ error: "paused is true or false" }, 400);
+      if (b.cap !== undefined && !setEmployersCap(db, b.cap, () => ensurePerson(db))) return json({ error: `the daily cap is a whole number from 0 to ${MAX_EMPLOYERS_CAP}` }, 400);
+      if (typeof b.paused === "boolean") employers.setPaused(b.paused);
+      return json(employers.status());
+    }
+    if ((path === "/api/employers/follow" || path === "/api/employers/hide") && req.method === "POST") {
+      const b = (await body(req)) as { key?: unknown } | null;
+      const key = typeof b?.key === "string" ? b.key : "";
+      const c = db.query("SELECT name, feed, slug, state FROM candidates WHERE company_key = ?").get(key) as { name: string; feed: string; slug: string; state: string } | null;
+      if (!c) return json({ error: "no such company" }, 404);
+      if (path.endsWith("/hide")) return json({ hidden: hideCandidate(db, key, now()) });
+      if (!c.feed || !c.slug) return json({ error: "no job board was found for this company" }, 400);
+      if (!deps.http) return json({ error: "no network for this server" }, 503);
+      const read = followBoard(db, { name: c.name, feed: c.feed as CompanyFeed, slug: c.slug }, { http: deps.http, ...(deps.adapters ? { adapters: deps.adapters } : {}), now });
+      void read.done.then(() => pendingReads.delete(read.done));
+      pendingReads.add(read.done);
+      markFollowed(db, key, { auto: false, now: now() });
+      return json({ followed: true, company: { id: read.id, name: read.name } });
+    }
     if (path === "/api/companies/resolve" && req.method === "POST") {
       const b = (await req.json().catch(() => null)) as { name?: unknown; link?: unknown } | null;
       let name = typeof b?.name === "string" ? b.name.trim() : "";
@@ -592,7 +644,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       if (!name && !link) return json({ error: "a company name or a link is needed" }, 400);
       if (name.length > 80 || link.length > 300) return json({ error: "that is too long for a name or a link" }, 400);
       if (!resolveCompany) return json({ error: "no network for this server" }, 503);
-      const got = await resolveCompany({ name, link });
+      ownerResolving++;
+      const got = await resolveCompany({ name, link }).finally(() => ownerResolving--);
       // The words for "in your country" are the home country's name.
       return json("notFound" in got ? got : { ...got, homeCountry: countryName(resolveHome(db).cc) ?? "" });
     }
@@ -616,6 +669,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     const gone = /^\/api\/companies\/(\d{1,9})$/.exec(path);
     if (gone && req.method === "DELETE") {
       const done = unfollow(db, Number(gone[1]), now());
+      // A company the owner stops following is never suggested or followed by newMonday again.
+      if (done) noteUnfollowed(db, done, now());
       return done ? json(done) : json({ error: "no such company" }, 404);
     }
     if (path === "/api/postings/area/score" && req.method === "POST") {
@@ -676,5 +731,5 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (/\.[a-z0-9]+$/i.test(path)) return json({ error: "not found" }, 404);
     return serveFile("index.html") ?? json({ error: "the page is not built: run `just run`" }, 503);
   };
-  return Object.assign(handler, { reading: async (): Promise<void> => void (await Promise.all([...pendingReads])), night, hourly, prep, debriefs, drafter, background });
+  return Object.assign(handler, { reading: async (): Promise<void> => void (await Promise.all([...pendingReads])), night, hourly, prep, debriefs, drafter, background, employers });
 }

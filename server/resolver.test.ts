@@ -100,6 +100,16 @@ describe("name variants", () => {
 });
 
 describe("the ladder", () => {
+  test("the board counts the home-country jobs whose title fits the owner's roles", async () => {
+    const jobs = [["Data Engineer", "Prague, Czechia"], ["Office Manager", "Brno, Czechia"], ["Data Engineer", "Berlin, Germany"]].map(([title, loc], i) => ({ id: i + 1, title, absolute_url: `https://boards.greenhouse.io/x/jobs/${i + 1}`, location: { name: loc } }));
+    const t = setup([
+      [/boards-api\.greenhouse\.io\/v1\/boards\/madeup\/jobs/, () => jsonOf({ jobs })],
+      [/boards-api\.greenhouse\.io\/v1\/boards\/madeup$/, () => jsonOf({ name: "Madeup Ltd" })],
+    ]);
+    const r = (await t.resolve({ name: "Anything Else", link: "https://boards.greenhouse.io/madeup" })) as Found;
+    expect(r).toMatchObject({ open: 3, inCountry: 2, fit: 1 });
+  });
+
   test("(a) a hiring-system link gives that board, with its open and home-country jobs", async () => {
     const t = setup([
       [/boards-api\.greenhouse\.io\/v1\/boards\/madeup\/jobs/, () => ghJobs("Prague, Czechia", "Brno, Czechia", "Berlin, Germany")],

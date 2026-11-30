@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { followBoard, getCompanies, getPlaces, getPostings, getReasoning, resolveCompany, unfollowCompany, type BoardFound, type CompanyRow, type FeedRow, type Resolved, type PostingRow, type Reasoning, type Scope } from "./sources-api.ts";
 import { todayMatchHash } from "./routes.ts";
 import { Panel } from "./sources-feeds.tsx";
+import { Employers } from "./sources-employers.tsx";
 import { CLASS_ORDER, classLabel, dayLabel, Empty, Failed, fmt, Skeleton, useLoad, whenWords } from "./sources-ui.tsx";
 
 const PAGE = 100;
@@ -156,9 +157,10 @@ export function CompaniesTab({ scope, q, setQ }: { scope: Scope | null; q: strin
   }, [typed, q, setQ]);
   const load = useLoad(() => getCompanies({ scope, q }), `${scope}|${q}`);
   const [shown, setShown] = useState(PAGE);
+  const [byUs, setByUs] = useState(false);
   const [asking, setAsking] = useState<number | null>(null);
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
-  const rows = load.data;
+  const rows = byUs ? (load.data?.filter((c) => c.addedBy) ?? null) : load.data;
   const unfollow = (c: CompanyRow) => {
     setAsking(null);
     unfollowCompany(c.id).then(
@@ -177,9 +179,13 @@ export function CompaniesTab({ scope, q, setQ }: { scope: Scope | null; q: strin
           <>
             <label className="sr" htmlFor="coq">Filter the companies by name</label>
             <input className="in filter" id="coq" placeholder="filter" value={typed} onChange={(e) => (setTyped(e.target.value), setShown(PAGE))} />
+            <label className="chk">
+              <input type="checkbox" checked={byUs} onChange={(e) => (setByUs(e.target.checked), setShown(PAGE))} /> added by newMonday
+            </label>
           </>
         }
       />
+      <Employers onFollowed={load.reload} />
       {said ? (
         <p className={said.ok ? "srcmsg ok" : "srcmsg bad"} role={said.ok ? "status" : "alert"}>
           {said.text}
@@ -190,7 +196,7 @@ export function CompaniesTab({ scope, q, setQ }: { scope: Scope | null; q: strin
       ) : !rows ? (
         <Skeleton rows={6} label="Reading the companies" />
       ) : rows.length === 0 ? (
-        <Empty>{q ? <>No followed company matches &ldquo;{q}&rdquo;.</> : <>No company is followed yet. Type a name above and newMonday finds its job board.</>}</Empty>
+        <Empty>{byUs ? <>newMonday has not followed a company by itself{q ? <> that matches &ldquo;{q}&rdquo;</> : null} yet.</> : q ? <>No followed company matches &ldquo;{q}&rdquo;.</> : <>No company is followed yet. Type a name above and newMonday finds its job board.</>}</Empty>
       ) : (
         <>
           <table className="t stack companies">
@@ -210,7 +216,10 @@ export function CompaniesTab({ scope, q, setQ }: { scope: Scope | null; q: strin
             <tbody>
               {rows.slice(0, shown).map((c) => (
                 <tr key={c.id}>
-                  <td data-label="Company" className="nm first">{c.name}</td>
+                  <td data-label="Company" className="nm first">
+                    {c.name}
+                    {c.addedBy ? <span className="by sm">{c.addedBy.note}</span> : null}
+                  </td>
                   <td data-label="Feed" className="sm">{c.feedName}</td>
                   <td data-label="Open" className="num">{fmt(c.open)}</td>
                   <td data-label="In scope" className="num">{fmt(c.inScope)}</td>
@@ -218,7 +227,7 @@ export function CompaniesTab({ scope, q, setQ }: { scope: Scope | null; q: strin
                   <td data-label="Last answered" className="sm">{whenWords(c.lastAnswered)}</td>
                   <td data-label="Problem" className="prob">{c.problem ? <span className="er">{c.problem}</span> : c.capped ? <span className="warn">read up to the page cap</span> : null}</td>
                   <td className="act">
-                    {asking === c.id ? (
+                    {asking === c.id && !c.addedBy ? (
                       <span className="ask" role="group" aria-label={`Unfollow ${c.name}?`}>
                         <span className="sm">Unfollow {c.name}? Its open postings close.</span>
                         <button type="button" className="dbtn" onClick={() => unfollow(c)}>
@@ -229,7 +238,7 @@ export function CompaniesTab({ scope, q, setQ }: { scope: Scope | null; q: strin
                         </button>
                       </span>
                     ) : (
-                      <button type="button" className="gbtn small" onClick={() => (setAsking(c.id), setSaid(null))} aria-label={`Unfollow ${c.name}`}>
+                      <button type="button" className="gbtn small" onClick={() => (c.addedBy ? (setSaid(null), unfollow(c)) : (setAsking(c.id), setSaid(null)))} aria-label={`Unfollow ${c.name}`}>
                         unfollow
                       </button>
                     )}

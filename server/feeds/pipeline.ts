@@ -7,6 +7,7 @@ import { ADAPTERS, isCompanyFeed } from "./adapters.ts";
 import { freshLine, health } from "./fresh.ts";
 import { resolveHome, SCOPES, SCOPE_CLASSES, scopeSql, type Scope } from "./home.ts";
 import { CLASSES, EUROPE, km, NEAR_KM, type Place, type PlaceClass, type PlaceStep } from "./places.ts";
+import { addedBy } from "../candidates.ts";
 import { explainPrescore, KIND_MIN } from "./prescore.ts";
 import { CLOSE_AFTER } from "./store.ts";
 import { scopeOf } from "./queries.ts";
@@ -327,6 +328,8 @@ export type CompanyRow = {
   problem: string | null;
   /** The last read was cut at the page cap. */
   capped: boolean;
+  /** Set when newMonday followed the company by itself: why, in words, and when. */
+  addedBy: { note: string; at: string } | null;
 };
 
 /** The followed companies, problems first, then by open postings. */
@@ -342,6 +345,7 @@ export function companyRows(db: Database, scope: Scope, feed?: string, q = ""): 
   const last = new Map(
     (db.query(`SELECT cr.feed, cr.source, cr.truncated, cr.retries FROM company_runs cr WHERE cr.run = (SELECT MAX(run) FROM company_runs x WHERE x.feed = cr.feed AND x.source = cr.source) ${feed ? "AND cr.feed = ?" : ""}`).all(...(feed ? [feed] : [])) as { feed: string; source: string; truncated: number; retries: number }[]).map((r) => [`${r.feed}/${r.source}`, r]),
   );
+  const added = addedBy(db);
   const like = `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const rows = db
     .query(`SELECT id, name, feed, slug, last_ok AS lastOk, last_error AS lastError FROM companies WHERE 1 ${feed ? "AND feed = ?" : ""} ${q.trim() ? "AND name LIKE ? ESCAPE '\\'" : ""}`)
@@ -361,6 +365,7 @@ export function companyRows(db: Database, scope: Scope, feed?: string, q = ""): 
       lastAnswered: c.lastOk,
       problem: inWords(c.lastError, l?.retries ?? 0),
       capped: l?.truncated === 1,
+      addedBy: added.get(`${c.feed}/${c.slug}`) ?? null,
     };
   });
   return out.sort((a, b) => Number(b.problem !== null) - Number(a.problem !== null) || Number(b.capped) - Number(a.capped) || b.open - a.open || a.name.localeCompare(b.name));

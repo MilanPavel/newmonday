@@ -48,6 +48,8 @@ const logos = new LogoFetcher({ db });
 logos.start();
 // Places in the background: a minute after the server is up. NEWMONDAY_PLACES_BACKGROUND=off keeps it from ever starting (a development or screenshot server).
 if (process.env["NEWMONDAY_PLACES_BACKGROUND"]?.trim().toLowerCase() !== "off") app.background.start();
+// Candidate employers resolved in the background (22.29.2): the same minute, the same kind of switch.
+if (process.env["NEWMONDAY_EMPLOYERS_BACKGROUND"]?.trim().toLowerCase() !== "off") app.employers.start();
 let closing = false;
 const close = (): void => {
   if (closing) return;
@@ -56,6 +58,7 @@ const close = (): void => {
   app.hourly.stop();
   logos.stop();
   void app.background.stop();
+  void app.employers.stop();
   void server.stop().then(() => {
     db.close();
     process.exit(0);

@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { BgLoop, realClock, Stopped, type Clock } from "./bgLoop.ts";
 import type { Activity } from "./activity.ts";
 import { countryName, km } from "./feeds/places.ts";
 import { cached, geocode, GeoError, geocoderSetting, type Geocoder } from "./geocode.ts";
@@ -7,6 +8,7 @@ import { rankPairs, type RankedPair } from "./placeRank.ts";
 import { addressQuery, CITY_KM, cityKey, mergeOffices, officesIn, placePostings } from "./placing.ts";
 import { fetchAres, fetchOverpass, fetchWikidata, foldCity, matchOffice, readSite, ServiceError, type Fetch, type OfficeFeature, type WikiFacts } from "./placeSources.ts";
 import { ensurePerson, PERSON } from "./profile.ts";
+import type { Turn } from "./turn.ts";
 
 /**
  * Places in the background (22.28.1). One worker in the server process fills the map while nothing else needs the network: it takes the
@@ -47,10 +49,8 @@ const SERVICE_OF: Record<Step, Service> = { overpass: "overpass", osm: "nominati
 const SOURCE_OF: Record<Exclude<Step, "osm">, string> = { overpass: "osm", wikidata: "wikidata", site: "site", register: "register" };
 export const STEP_LABEL: Record<Step, string> = { overpass: "OpenStreetMap, whole city", osm: "OpenStreetMap, by name", wikidata: "Wikidata headquarters", site: "the company's site", register: "registered seat (ARES)" };
 
-export type Clock = { now(): number; sleep(ms: number): Promise<void> };
-export const realClock: Clock = { now: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) };
+export { realClock, type Clock };
 
-class Stopped extends Error {}
 class CapReached extends Error {}
 
 export type BgStatus = {
@@ -77,6 +77,8 @@ export type BgDeps = {
   /** True while the owner's own request or the night runs: the worker sends nothing then. */
   busy?: () => boolean;
   activity?: Activity;
+  /** The outside turn shared with the employers worker: only one of the two goes to the network at a time. */
+  turn?: Turn;
   startDelayMs?: number;
   overpassUrl?: string;
 };
@@ -87,13 +89,8 @@ const day = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).
 
 export type TickResult = "off" | "paused" | "busy" | "capped" | "idle" | "worked" | "backoff";
 
-export class PlacesBackground {
-  private readonly clock: Clock;
+export class PlacesBackground extends BgLoop {
   private readonly f: Fetch;
-  private started = false;
-  private stopping = false;
-  private loop: Promise<void> | null = null;
-  private wake: (() => void) | null = null;
   private readonly abort = new AbortController();
   private lastAny = -Infinity;
   private readonly lastOf = new Map<Service, number>();
@@ -104,12 +101,8 @@ export class PlacesBackground {
   private summary = { pairs: 0, hits: 0, by: new Map<Step, number>() };
 
   constructor(private readonly d: BgDeps) {
-    this.clock = d.clock ?? realClock;
+    super(d.clock ?? realClock, d.startDelayMs ?? START_DELAY_MS);
     this.f = d.fetch ?? ((url, init) => fetch(url, init));
-  }
-
-  private now(): Date {
-    return new Date(this.clock.now());
   }
 
   // ---- settings ---------------------------------------------------------------------------------------------------------------
@@ -150,25 +143,6 @@ export class PlacesBackground {
     this.lastOf.set(service, this.lastAny);
     this.bump("requests");
   };
-
-  /** Sleep that ends early when the worker is told to stop or its settings change. */
-  private nap(ms: number): Promise<void> {
-    return new Promise<void>((resolve) => {
-      let over = false;
-      const end = (): void => {
-        if (over) return;
-        over = true;
-        this.wake = null;
-        resolve();
-      };
-      this.wake = end;
-      void this.clock.sleep(ms).then(end);
-    });
-  }
-
-  private poke(): void {
-    this.wake?.();
-  }
 
   private blockedFor(service: Service): boolean {
     const b = this.backoff.get(service);
@@ -269,9 +243,18 @@ export class PlacesBackground {
   }
 
   /** One turn: the best waiting pair, one step of its ladder. Never throws for a service that did not answer (the step is tried again after a back-off). */
-  async tick(): Promise<TickResult> {
+  override async tick(): Promise<TickResult> {
     const idle = this.idleReason();
     if (idle) return idle.result;
+    if (this.d.turn && !this.d.turn.take("places")) return "busy";
+    try {
+      return await this.work();
+    } finally {
+      this.d.turn?.give("places");
+    }
+  }
+
+  private async work(): Promise<TickResult> {
     const pick = this.pick();
     if (!pick) return this.ranking().some((p) => this.stepsOf(p).length) ? "backoff" : "idle";
     const { pair, step } = pick;
@@ -391,38 +374,16 @@ export class PlacesBackground {
 
   // ---- the loop ---------------------------------------------------------------------------------------------------------------
 
-  /** Start working a minute from now. Without a start nothing is ever sent. `loop: false` only switches the worker on (a test drives `tick` itself). */
-  start(loop = true): void {
-    if (this.started) return;
-    this.started = true;
-    this.stopping = false;
-    if (loop) this.loop = this.go();
-  }
-
-  private async go(): Promise<void> {
-    await this.nap(this.d.startDelayMs ?? START_DELAY_MS);
-    while (!this.stopping) {
-      let r: TickResult = "idle";
-      try {
-        r = await this.tick();
-      } catch (e) {
-        if (e instanceof Stopped) break;
-        r = "backoff";
-      }
-      if (this.stopping) break;
-      // After work the next gate does the pacing; when idle or held, look again later.
-      await this.nap(r === "worked" ? 0 : r === "busy" ? 15_000 : r === "backoff" ? 30_000 : r === "idle" ? 300_000 : r === "capped" ? 600_000 : 30_000);
-    }
+  /** The wait before the next turn, by what this one came to. */
+  protected pauseAfter(r: TickResult): number {
+    // After work the next gate does the pacing; when idle or held, look again later.
+    return r === "worked" ? 0 : r === "busy" ? 15_000 : r === "backoff" ? 30_000 : r === "idle" ? 300_000 : r === "capped" ? 600_000 : 30_000;
   }
 
   /** Stop at once: a request on its way is cancelled, a sleep ends, and the loop is awaited. */
-  async stop(): Promise<void> {
-    this.stopping = true;
-    this.started = false;
+  override async stop(): Promise<void> {
     this.abort.abort();
-    this.poke();
-    await this.loop?.catch(() => undefined);
-    this.loop = null;
+    await super.stop();
   }
 
   // ---- what the page shows ----------------------------------------------------------------------------------------------------
@@ -455,8 +416,8 @@ export class PlacesBackground {
 function storeCity(db: Database, city: string, cc: string, features: OfficeFeature[], now: Date): void {
   db.transaction(() => {
     db.query("DELETE FROM overpass_offices WHERE city_key = ? AND cc = ?").run(city, cc);
-    const put = db.query("INSERT INTO overpass_offices (city_key, cc, name, names, address, lat, lon) VALUES (?, ?, ?, ?, ?, ?, ?)");
-    for (const f of features) put.run(city, cc, f.name, JSON.stringify(f.names), f.address, f.lat, f.lon);
+    const put = db.query("INSERT INTO overpass_offices (city_key, cc, name, names, address, lat, lon, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    for (const f of features) put.run(city, cc, f.name, JSON.stringify(f.names), f.address, f.lat, f.lon, f.kind ?? "");
     db.query("INSERT OR REPLACE INTO overpass_cities (city_key, cc, fetched_at, offices) VALUES (?, ?, ?, ?)").run(city, cc, now.toISOString(), features.length);
   })();
 }
