@@ -75,7 +75,7 @@ Data lives in one SQLite file, `$NEWMONDAY_DATA` (default `~/.newmonday/newmonda
 
 ## The header
 
-One light 52 px header on every page: the mark and the wordmark newMonday (the "o" is the sun), the daily pages (Today with the count of what needs you, Pipeline, Interview prep), then the "next sweep" line, Sources (with a "!" when a feed failed or came back wrong) and Profile. The run-by-golem badge sits bottom right. The tokens (colour, type, space) are at the top of `web/src/styles.css`; the logo is `web/public/newmonday.svg` and the favicon `web/public/newmonday-16.svg`; `web/src/logo.tsx` has the wordmark.
+One light 52 px header on every page: the mark (a white m with a spark on blue) and the wordmark newMonday (Inter Tight: "new" light in ink, "Monday" heavy in blue), the daily pages (Today with the count of what needs you, Pipeline, Interview prep), then the "next sweep" line, Sources (with a "!" when a feed failed or came back wrong) and Profile. The run-by-golem badge sits bottom right. The tokens (colour, type, space) are at the top of `web/src/styles.css`; the logo is `web/public/newmonday.svg` and the favicon `web/public/newmonday-16.svg`, the app icons `web/public/newmonday-180.png` and `-512.png`; `web/src/logo.tsx` has the wordmark.
 
 ## Pipeline
 
