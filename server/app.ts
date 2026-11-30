@@ -5,6 +5,7 @@ import { board, create, dueCount, edit, move, Refused, remove } from "./applicat
 import { dismiss, isSort, isVerdict, listMatches, markSeen, matchDetail, toPipeline } from "./matches.ts";
 import { HourlyRead } from "./hourly.ts";
 import { NightShift, nextRunAt, type Timer } from "./night.ts";
+import { runState, saveSettings } from "./run.ts";
 import { dataRoutes } from "./data.ts";
 import { Debriefs } from "./debrief.ts";
 import { PrepBuilder } from "./prep.ts";
@@ -191,9 +192,15 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       if (path === "/api/profile") {
         if (req.method === "GET") return json(profileView(db));
         if (req.method === "PUT") {
-          const saved = saveProfile(db, await body(req), now());
+          const sent = await body(req);
+          // "Save my profile and start the first search": the first run starts once, when this save is the first one that confirms a profile.
+          const first = typeof sent === "object" && sent !== null && (sent as Record<string, unknown>)["startFirstRun"] === true;
+          const saved = saveProfile(db, sent, now());
           night.rearm();
-          return json(saved);
+          if (!first) return json(saved);
+          const why = !saved.onboarded ? "the profile is not confirmed yet, so no search was started" : !night.neverRan() ? "a search was started before, so the first one is not started again" : night.blocked();
+          if (why) return json({ ...saved, firstRun: { started: false, why } });
+          return json({ ...saved, firstRun: { started: true, why: "", run: await night.runNow("first") } });
         }
         return json({ error: "method not allowed" }, 405);
       }
@@ -241,7 +248,40 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
   const hourly = new HourlyRead({ db, http: deps.http, now, nightRunning: (): boolean => night.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) });
   scorer.guard = () => (night.running() ? "the night shift is running; wait until it ends" : null);
   /** Today and the night shift: the screen's data, the button, and the night's events. */
-  const nights = async (req: Request, path: string): Promise<Response | null> => {
+  const nights = async (req: Request, path: string, q: URLSearchParams): Promise<Response | null> => {
+    const r = /^\/api\/run(?:\/(events|stop|settings|history|stage\/([a-z]+)|(\d+)))?$/.exec(path);
+    if (r) {
+      try {
+        const sub = r[1] ?? "";
+        if (sub === "" && req.method === "GET") return json(runState(night, db, now()));
+        if (sub === "" && req.method === "POST") return json({ run: await night.runNow("person") }, 202);
+        if (sub === "events" && req.method === "GET") return eventStream((async function* () {
+          for await (const n of night.watch()) yield { kind: "night", night: n };
+        })());
+        if (sub === "stop" && req.method === "POST") {
+          const b = (await body(req)) as { mode?: unknown } | null;
+          return json(night.stopRun(b?.mode));
+        }
+        if (sub === "settings" && (req.method === "GET" || req.method === "PUT")) {
+          if (req.method === "PUT") {
+            const saved = saveSettings(db, await body(req));
+            night.rearm();
+            return json({ settings: saved });
+          }
+          return json({ settings: runState(night, db, now(), 0).settings });
+        }
+        if (sub === "history" && req.method === "GET") return json({ history: night.recent(Math.min(50, Math.max(1, Number(q.get("limit")) || 20))) });
+        if (r[2] && req.method === "POST") return json({ run: await night.runStage(r[2]) }, 202);
+        if (r[3] && req.method === "GET") {
+          const one = night.find(Number(r[3]));
+          return one ? json({ run: one }) : json({ error: "no such run" }, 404);
+        }
+        return json({ error: "method not allowed" }, 405);
+      } catch (err) {
+        if (err instanceof Refused) return json({ error: err.message }, err.status);
+        throw err;
+      }
+    }
     const m = /^\/api\/(today|night\/(?:run|events))$/.exec(path);
     if (!m) return null;
     try {
@@ -448,7 +488,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (mineData) return mineData;
     const prepared = await prepApi(req, path, q);
     if (prepared) return prepared;
-    const tonight = await nights(req, path);
+    const tonight = await nights(req, path, q);
     if (tonight) return tonight;
     const sites = await jobSites(req, path);
     if (sites) return sites;

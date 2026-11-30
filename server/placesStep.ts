@@ -15,7 +15,8 @@ export const DEFAULT_CAPS: PlacesCaps = { companies: 5, geocodes: 30 };
 
 /** What the night's offices reading did: offices kept, companies read, one refused (golem's researcher may not use the web) or failed (the first reason). */
 export type OfficesTally = { found: number; read: number; refused: boolean; failed: string };
-export type PlacesResult = { status: "done" | "skipped"; note: string; offices: OfficesTally };
+/** `counts`: companies read, offices found, addresses looked up, addresses that wait for the cap, postings with a point. `runs`: golem's run ids. `problems`: what failed, per company, in raw words. */
+export type PlacesResult = { status: "done" | "skipped"; note: string; offices: OfficesTally; counts: { read: number; found: number; asked: number; waiting: number; pointed: number }; runs: string[]; problems: string[] };
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -64,6 +65,9 @@ export async function placesStep(d: { db: Database; hub: GolemHub; geocoder: Geo
   const lines: string[] = [];
   let read = 0;
   let asked = 0;
+  let waitingTotal = 0;
+  const runIds: string[] = [];
+  const problems: string[] = [];
   const tally: OfficesTally = { found: 0, read: 0, refused: false, failed: "" };
   try {
     // 1. Offices: golem reads the public pages of a few companies, once each.
@@ -74,10 +78,11 @@ export async function placesStep(d: { db: Database; hub: GolemHub; geocoder: Geo
         runs = await d.hub.get();
       } catch (e) {
         lines.push(`offices not read, golem is not reachable (${reason(e)})`);
+        problems.push(`golem is not reachable: ${reason(e)}`);
       }
       const failed: OfficesRead[] = [];
       for (const company of runs ? due : []) {
-        const res = await findOffices(db, runs as GolemRuns, company, d.now, d.officesTimeoutMs ?? OFFICES_TIMEOUT_MS);
+        const res = await findOffices(db, runs as GolemRuns, company, d.now, d.officesTimeoutMs ?? OFFICES_TIMEOUT_MS, (id) => runIds.push(id));
         // The first refusal ends the reading for the night: every other company would be refused the same, and none is recorded.
         if (res.refused) {
           tally.refused = true;
@@ -91,6 +96,7 @@ export async function placesStep(d: { db: Database; hub: GolemHub; geocoder: Geo
       }
       tally.read = read;
       if (failed.length) tally.failed = failed[0]!.error ?? "";
+      for (const f of failed) problems.push(`${f.company}: ${f.error}`);
       if (failed.length) lines.push(`offices not read for ${failed.map((f) => `${f.company} (${f.error})`).join("; ")}`.slice(0, 400));
     }
 
@@ -136,6 +142,7 @@ export async function placesStep(d: { db: Database; hub: GolemHub; geocoder: Geo
         if (e instanceof GeoError) lines.push(`geocoding stopped: ${e.message}`);
         else throw e;
       }
+      waitingTotal = waiting;
       if (waiting) lines.push(`${waiting} ${waiting === 1 ? "place waits" : "places wait"} for another night (cap of ${caps.geocodes})`);
     }
 
@@ -144,9 +151,9 @@ export async function placesStep(d: { db: Database; hub: GolemHub; geocoder: Geo
     // The refusal comes first: it is what the person has to act on. The rest of the step still ran (it needs no web).
     const head = `${read} ${read === 1 ? "company" : "companies"} read for offices, ${asked} places looked up${asked ? ` (cap ${caps.geocodes})` : ""}, ${pointed} postings with a point`;
     const note = (tally.refused ? [`offices not read: ${REFUSED_LINE}`, head, ...lines] : [head, ...lines]).join("; ");
-    return { status: tally.refused && read === 0 ? "skipped" : "done", note, offices: tally };
+    return { status: tally.refused && read === 0 ? "skipped" : "done", note, offices: tally, counts: { read, found: tally.found, asked, waiting: waitingTotal, pointed }, runs: runIds, problems };
   } catch (e) {
     // Not even the placing worked: the night goes on and says so in one line.
-    return { status: "skipped", note: `places not done: ${reason(e)}${lines.length ? `; ${lines.join("; ")}` : ""}`, offices: tally };
+    return { status: "skipped", note: `places not done: ${reason(e)}${lines.length ? `; ${lines.join("; ")}` : ""}`, offices: tally, counts: { read, found: tally.found, asked, waiting: waitingTotal, pointed: 0 }, runs: runIds, problems: [...problems, reason(e)] };
   }
 }

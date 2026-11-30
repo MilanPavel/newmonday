@@ -40,6 +40,18 @@ export class McpScout {
     return this.live?.view.state === "running";
   }
 
+  /** golem's run ids of the search under way or the last one, one for each site that was started. */
+  readonly runIds: string[] = [];
+  private halted = false;
+  private current: { runs: GolemRuns; id: string } | null = null;
+
+  /** Stop now: the run in hand is canceled at golem and the sites not yet tried are left. What was stored stays. */
+  stop(): void {
+    this.halted = true;
+    const c = this.current;
+    if (c) void c.runs.cancel(c.id).catch(() => false);
+  }
+
   /** The search under way, else the last one this process made; null before the first. */
   view(): ScoutView | null {
     return this.live ? { ...this.live.view, sites: this.live.view.sites.map((s) => ({ ...s })) } : null;
@@ -78,6 +90,8 @@ export class McpScout {
     if (this.running()) throw new Refused("a search of the job sites is already running", 409);
     const l: Live = { view: { state: "running", trigger, startedAt: this.now().toISOString(), finishedAt: null, sites: MCP_SITES.map((s) => emptyRun(s)) }, rev: 0, waiters: new Set() };
     this.live = l;
+    this.runIds.length = 0;
+    this.halted = false;
     void this.drive(l).catch(() => undefined);
     return this.view() as ScoutView;
   }
@@ -147,6 +161,10 @@ export class McpScout {
     const remote = SCOPE_CLASSES[person.scope].includes("rok") && !avoid.some((a) => /remote/i.test(a));
     const cap = capOf(db);
     for (const site of live) {
+      if (this.halted) {
+        this.change(l, site, { status: "skipped", reason: "stopped" });
+        continue;
+      }
       const left = cap - searchesToday(db, site.id, this.now());
       if (left <= 0) {
         this.change(l, site, { status: "skipped", capped: true, reason: `today's cap of ${cap} searches on this site is reached; nights and "Search more sources" share it, and it starts again tomorrow${cap < MAX_SEARCHES ? "; you can raise today's limit in Profile → Night shift" : ""}` });
@@ -170,6 +188,8 @@ export class McpScout {
       this.change(l, site, result);
       return recordRun(db, { site: site.id, trigger: l.view.trigger, at, end: this.now(), run: result });
     }
+    this.runIds.push(id);
+    this.current = { runs, id };
     // Until the run says how many calls reached the site, the asked ones count (a site that never answers was still asked).
     result.searches = ask.searches;
     db.query("INSERT OR REPLACE INTO runs (golem_run_id, kind, person, status, started_at) VALUES (?, 'mcp_scout', ?, 'submitted', ?)").run(id, PERSON, at.toISOString());
@@ -218,6 +238,7 @@ export class McpScout {
       fail(reason(e));
     } finally {
       clearTimeout(timer);
+      this.current = null;
     }
     this.change(l, site, result);
     recordRun(db, { site: site.id, trigger: l.view.trigger, at, end: this.now(), run: result });

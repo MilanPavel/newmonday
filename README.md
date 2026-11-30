@@ -117,10 +117,32 @@ API: `GET /api/matches?scope=&verdict=&show=dismissed&sort=score|new` (matches w
 
 ### The night shift
 
-- **One job, four recorded steps** (`server/night.ts`, table `nights`): read the feeds (`ingest`, as `just ingest` does), search the job sites over MCP (below), pick the candidates (the same query as the list: in scope, your kind, not scored against the current profile, not on the board, text fetched), and run golem's `nightly_scout` once with them and the confirmed profile (`profilePayload`: contact details taken out; the CV and the home are never sent). Its scores are saved by the same code as a batch (`saveMatch`); its brief and top list are saved with the night.
+- **One job, six recorded stages (see below)** (`server/night.ts`, table `nights`): read the feeds (`ingest`, as `just ingest` does), search the job sites over MCP (below), pick the candidates (the same query as the list: in scope, your kind, not scored against the current profile, not on the board, text fetched), and run golem's `nightly_scout` once with them and the confirmed profile (`profilePayload`: contact details taken out; the CV and the home are never sent). Its scores are saved by the same code as a batch (`saveMatch`); its brief and top list are saved with the night.
 - **The budget.** At most N postings a night, set on the Profile screen next to the scope: 20 by default, 0 turns scoring off, 60 at most. Nothing is scored without a confirmed profile. The feeds are read either way.
-- **When.** At the hour set on the Profile screen (02:00 local by default), by a timer in the server (`unref`ed, started by `server/main.ts` only). A server that was not running then runs one night at its start when the last night is more than 20 hours old (on the very first start, once a profile is confirmed). The timer does not start a night within 4 hours of another. Never two at once, and not while a scoring batch runs (and no batch starts during a night); the header's "next sweep" line counts down to the real next night.
+- **When.** At the hour set on the Profile screen (02:00 local by default), by a timer in the server (`unref`ed, started by `server/main.ts` only). **A server start never starts a run** (it only sets the timer): a night the server missed is said on the page (`missed` in `GET /api/run`), not caught up. A run starts at the hour (`startedBy: "night"`), when the person asks (`"person"`), or once as the first start (`"first"`). The timer does not start a night within 4 hours of another. Never two at once, and not while a scoring batch runs (and no batch starts during a night); the header's "next sweep" line counts down to the real next night.
 - **Without golem** the night still reads the feeds, and the night line says that scoring was skipped and why. A failed step is recorded with its reason; the next night tries again with what is still unscored. `cost` stays empty until golem reports one, and the page shows it only when known.
+
+### A run is six stages (22.24.1)
+
+A run is the `nights` row with six **stages** in order (`server/stages.ts`, `server/night.ts`): `feeds` (read the job feeds), `sites` (search the job sites), `pick` (pick what is worth scoring), `score` (golem scores), `places` (offices and placing), `brief` (the brief and the prep packs). The older `steps` (five, with `scout` for `score`) stay for Today. Each stage has: `status` (`waiting`, `running`, `done`, `failed`, `skipped`, `stopped`, `idle` = not part of this run), `startedAt`, `finishedAt`, `counts` (numbers by name, live while it runs), `detail` (lists), `note` (one plain sentence), `problems` (`{ text, action, details }`: plain words, what to do, the raw text apart), `golemRuns` (golem's run ids), `calls` and `cost` (what golem reports; null otherwise: `GolemRuns.usage` is optional).
+
+| stage | counts | detail |
+|---|---|---|
+| `feeds` | `feeds`, `read`, `failed`, `seen`, `new`, `closed` | `feeds` (one row each) |
+| `sites` | `sites`, `searches`, `found`, `read`, `new`, `searchesLeft` | `sites` (a row each: searches, found, new, reason) |
+| `pick` | the funnel: `new`, `inScope`, `yourKind`, `picked`, `waiting`, `limit`, `withText` | `notPicked`: `[{ key: scope/kind/limit, text, count }]`, biggest first |
+| `score` | `total`, `scored`, `strong`, `maybe`, `skip`, `couldNot` | `inWork` (postings sent, while it runs), `golemStep`, `unscored` |
+| `places` | `companies` (the cap), `read`, `offices`, `looked`, `waiting`, `placed` | |
+| `brief` | `brief` (0/1), `packs`, `packsReady`, `top` | `packs`, `day`, `headline` |
+
+A run also has `startedBy` (`person`, `night`, `first`), `only` (the one stage it was asked for, else null), `stopped` (a stop cut it short; what it finished is kept), `stop` (what was asked, while it goes), `calls` and `cost` (sums). The brief text is written by golem's `nightly_scout` in the same run as the scores, so the `brief` stage puts it in place and refreshes the packs; a `brief` run alone takes the last brief.
+
+- `GET /api/run`: `{ running, run, stages, next: { at, hour }, missed, settings, searchesLeft, history }`. `stages` are the six rows for the page: the run going (or the last one), and for a stage that run did not run, the last run that did (`run` is that run's id).
+- `POST /api/run` starts a run (202; 409 in plain words when one goes or a batch runs). `POST /api/run/stage/:stage` runs one alone: `feeds`, `sites`, `score` (picking and scoring, the same limit), `places`, `brief`; the same caps as a whole run.
+- `POST /api/run/stop` with `{ "mode": "after" }` (the step in hand ends, the rest are skipped) or `"now"` (golem's runs are canceled, the run ends at once; a feed read in hand ends alone and a new run waits for it). With nothing going: 200 `{ ok: false, note }`.
+- `GET /api/run/events` (server-sent events, `{ kind: "night", night }` at each change, the stages' counts live; `/api/night/events` is the same stream), `GET /api/run/history?limit=`, `GET /api/run/:id` (a run with its stages as they ended).
+- `GET`/`PUT /api/run/settings`: `hour` (0 to 23), `budget` (0 to 60), `searches` (0 to 6 a day on each site), `offices` (0 to 10 companies read for offices; `people.offices_cap`, 5 by default).
+- `PUT /api/profile` with `startFirstRun: true` starts the first run once, when a profile is confirmed and no run ever started; the answer has `firstRun: { started, why, run? }`.
 
 API: `GET /api/today` (the brief, the last nights, `needs` with the drafts and the cards due, whether golem is there), `POST /api/night/run` (202, or 409 with the reason), `GET /api/night/events` (server-sent events, one night snapshot per change). Profile: `PUT /api/profile` also takes `nightBudget` (0 to 60) and `nightHour` (0 to 23). `GET /api/stats` adds `nightHour` and `nextNight`; its `needsYou` is the drafts waiting plus the cards due.
 

@@ -60,6 +60,8 @@ export interface GolemRuns {
   events(id: string): AsyncIterable<RunEvent>;
   /** Stop a run. False when it had ended already. */
   cancel(id: string): Promise<boolean>;
+  /** Optional: the model calls and the cost in dollars golem reports for a run; null where it does not say. */
+  usage?(id: string): Promise<{ calls: number | null; costUsd: number | null }>;
   /** Answer a review. `edit` takes the person's `text`; `approve` and `reject` need none. */
   answer(id: string, interrupt: string, verdict: Verdict, text?: string): Promise<void>;
 }

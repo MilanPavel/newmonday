@@ -169,7 +169,7 @@ export type OfficesRead = { company: string; offices: number; error: string | nu
  * Ask golem's find_offices about one company and keep its answer. Only the company's name goes to golem (no website is known
  * yet, so none), never anything about the person. A run that fails is recorded with its reason and tried again in a week.
  */
-export async function findOffices(db: Database, runs: GolemRuns, company: string, now: () => Date, timeoutMs: number = OFFICES_TIMEOUT_MS): Promise<OfficesRead> {
+export async function findOffices(db: Database, runs: GolemRuns, company: string, now: () => Date, timeoutMs: number = OFFICES_TIMEOUT_MS, onRun?: (id: string) => void): Promise<OfficesRead> {
   let id: string;
   try {
     const cities = companyCities(db, company);
@@ -179,6 +179,7 @@ export async function findOffices(db: Database, runs: GolemRuns, company: string
     return { company, offices: 0, error: `golem did not start the run: ${reason(e)}` };
   }
   db.query("INSERT OR REPLACE INTO runs (golem_run_id, kind, person, status, started_at) VALUES (?, 'find_offices', ?, 'submitted', ?)").run(id, PERSON, now().toISOString());
+  onRun?.(id);
   const refused = (): OfficesRead => {
     noteResearcher(db, "refused");
     finishRun(db, id, "completed", null, { refused: true }, now());

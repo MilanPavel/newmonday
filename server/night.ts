@@ -10,16 +10,16 @@ import { candidates, personScope, type Pick } from "./matches.ts";
 import type { NightPrep, PrepBuilder } from "./prep.ts";
 import { correctRefusedRuns, purgeFinds, type SiteRun } from "./mcp.ts";
 import { McpScout, scoutLine } from "./scout.ts";
-import { cleanHeadline, officesLine, scoutReason, shortNote, stripSkippedSites, unscoredLine } from "./notes.ts";
+import { cleanHeadline, officesLine, plainFailure, scoutReason, shortNote, stripSkippedSites, unscoredLine } from "./notes.ts";
+import { emptyStage, funnel, isOnly, newStages, ONLY, readStages, STAGES, type Problem, type Stage, type StageKey, type StageStatus } from "./stages.ts";
+import { feedName, searchesToday, capOf, MCP_SITES } from "./mcp.ts";
 import { activeGeocoder, type Geocoder } from "./geocode.ts";
-import { placesStep, type OfficesTally, type PlacesCaps } from "./placesStep.ts";
+import { DEFAULT_CAPS, placesStep, type OfficesTally, type PlacesCaps } from "./placesStep.ts";
 import { DEFAULT_BUDGET, DEFAULT_HOUR, MAX_BUDGET, ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
 import { finishRun, memo, postingText, profilePayload, readScore, saveMatch, type Score } from "./scoring.ts";
 
 /** How many postings the brief is about. */
 export const TOP = 3;
-/** A start that finds the last night older than this runs one at once. */
-export const CATCH_UP_MS = 20 * 3600_000;
 /** The timer does not start a night this soon after another one. */
 export const TOO_SOON_MS = 4 * 3600_000;
 /** When the timer finds a batch running, it asks again after this long. */
@@ -30,7 +30,12 @@ export type StepKey = "ingest" | "mcp" | "pick" | "scout" | "places";
 export type StepStatus = "waiting" | "running" | "done" | "failed" | "skipped";
 /** `note` is the full text; `short` is the first sentence (at most 160 characters), made when the night is read, so older nights have it too. */
 export type NightStep = { key: StepKey; title: string; status: StepStatus; note: string; short: string; /** Only the places step: what its offices reading did. */ offices?: OfficesTally; /** Only the scout step: how many picked postings got no score. */ unscored?: number };
+/** `catch-up` is only in old rows: a server start never starts a run any more. */
 export type Trigger = "timer" | "manual" | "catch-up";
+/** Who started a run: the person (a button), the night (the timer at the person's hour) or the first start (saving the profile for the first time). */
+export type StartedBy = "person" | "night" | "first";
+/** What the person asked to stop: "after" the step that runs, or "now". "" when nothing. */
+export type StopMode = "" | "after" | "now";
 export type NightState = "running" | "done" | "failed";
 
 export type NightView = {
@@ -60,6 +65,17 @@ export type NightView = {
   /** The packs refreshed before the interview day, with their own cap (the person's `prep_cap`). It never fails the night. */
   prep: NightPrep | null;
   error: string | null;
+  /** The six stages of the run, in order (see `stages.ts`). */
+  stages: Stage[];
+  startedBy: StartedBy;
+  /** The one stage a run was asked for ("feeds", "sites", "score", "places", "brief"), else null for a whole run. */
+  only: string | null;
+  /** True when a stop cut the run short: what it finished is kept. */
+  stopped: boolean;
+  /** What the person asked, while the run goes. */
+  stop: StopMode;
+  /** Model calls golem reported over the run's stages; null when it reports none. `cost` is the same for dollars. */
+  calls: number | null;
 };
 
 /** What the night shift needs of time: the clock and a timer. Tests pass their own, so no test waits for real time. */
@@ -126,6 +142,11 @@ type Row = {
   mcp: string;
   prep: string;
   error: string | null;
+  stages: string;
+  started_by: string;
+  only_stage: string | null;
+  stopped: number;
+  calls: number | null;
 };
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -148,6 +169,20 @@ const STEPS: { key: StepKey; title: string }[] = [
 
 /** The steps with their short notes made from the full ones. */
 const withShort = (steps: (Omit<NightStep, "short"> & { short?: string })[], sites: SiteRun[]): NightStep[] => steps.map((s) => ({ ...s, short: shortNote(s.key, s.note, sites) }));
+
+const KEY_OF: Record<StepKey, StageKey> = { ingest: "feeds", mcp: "sites", pick: "pick", scout: "score", places: "places" };
+
+/** The stages of a row. An old row (a night before stages) has them made from its steps, so history shows something for it too. */
+function stagesOf(r: Row, steps: NightStep[]): Stage[] {
+  const stored = json<unknown[]>(r.stages ?? "[]", []);
+  if (stored.length > 0) return readStages(stored);
+  return STAGES.map((def) => {
+    const st = steps.find((s) => KEY_OF[s.key] === def.key);
+    if (!st) return emptyStage(def.key, "idle");
+    const bad = st.status === "failed";
+    return { ...emptyStage(def.key, st.status), note: st.short, problems: bad ? [{ text: plainFailure(st.note), action: "", details: st.note }] : [] };
+  });
+}
 
 function view(r: Row): NightView {
   const mcp = json<SiteRun[]>(r.mcp, []);
@@ -172,22 +207,39 @@ function view(r: Row): NightView {
     unscoredLine: unscoredLine(steps.find((s) => s.key === "scout")?.unscored),
     prep: ((p) => (p && "packs" in p ? p : null))(json<NightPrep | null>(r.prep, null)),
     error: r.error,
+    stages: stagesOf(r, steps),
+    startedBy: ((b) => (b === "person" || b === "night" || b === "first" ? b : r.trigger === "timer" || r.trigger === "catch-up" ? "night" : "person"))(r.started_by),
+    only: r.only_stage ?? null,
+    stopped: r.stopped === 1,
+    stop: "",
+    calls: r.calls ?? null,
   };
 }
 
-/** One live night: its view and the ones waiting for it to change. */
-type Live = { night: NightView; rev: number; waiters: Set<() => void> };
+/** One live night: its view, the ones waiting for it to change, and what a "Stop now" cancels. */
+type Live = { night: NightView; rev: number; waiters: Set<() => void>; closed: boolean; cancels: Set<() => void>; nowSignal: Promise<void>; fireNow: () => void };
+
+const sum = (xs: (number | null)[]): number | null => {
+  const known = xs.filter((x): x is number => x !== null);
+  return known.length ? known.reduce((a, b) => a + b, 0) : null;
+};
+
+/** What a person reads when the scoring cannot start; the raw reason goes to the problem's details. */
+type Why = { text: string; action: string };
 
 /**
- * The night shift: read the feeds, pick the candidates, have golem's `nightly_scout` score them and write the
- * brief. One job with three recorded steps. It runs by a timer at the person's hour, once at the start when the
- * last night is old, or when the person asks. Never two at once, and not while a Matches batch runs.
+ * The night shift: a run of six stages (read the feeds, search the job sites, pick, golem scores, offices and places, brief and
+ * prep packs), watched, stopped and run one stage at a time. It runs by a timer at the person's hour, or when the person asks
+ * (a button, or the first start after the profile is saved); a server start never starts one. Never two at once, and not while a
+ * Matches batch runs.
  */
 export class NightShift {
   private live: Live | null = null;
   private handle: unknown = null;
   private stopped = true;
   private job: Promise<void> = Promise.resolve();
+  /** A stage that "Stop now" cut but that cannot be canceled (a feed read in hand) and is still ending. */
+  private dangling: Promise<void> | null = null;
   private readonly timer: Timer;
   /** The search of the job sites: the night's step and the "Search more sources" button share it. */
   readonly mcp: McpScout;
@@ -204,6 +256,7 @@ export class NightShift {
   /** Why a night cannot start now, or null. */
   blocked(): string | null {
     if (this.running()) return "a night is already running";
+    if (this.dangling) return "the run you stopped is still ending its last request; try again in a moment";
     if (this.d.readRunning?.()) return "the hourly read of the feeds is running; the night shift waits until it ends";
     if (this.d.batchRunning()) return "postings are being scored; the night shift waits until that ends";
     return null;
@@ -211,7 +264,7 @@ export class NightShift {
 
   /** The night under way, else the last one. */
   current(): NightView | null {
-    if (this.live) return { ...this.live.night, steps: withShort(this.live.night.steps, this.live.night.mcp) };
+    if (this.live) return { ...this.live.night, steps: withShort(this.live.night.steps, this.live.night.mcp), stages: this.live.night.stages.map((s) => ({ ...s })) };
     return this.recent(1)[0] ?? null;
   }
 
@@ -220,9 +273,17 @@ export class NightShift {
     return (this.d.db.query("SELECT * FROM nights WHERE person = ? ORDER BY id DESC LIMIT ?").all(PERSON, n) as Row[]).map(view);
   }
 
+  /** One run by its id, with its stages as they ended (the live one as it is now). */
+  find(id: number): NightView | null {
+    if (this.live?.night.id === id) return this.current();
+    const row = this.d.db.query("SELECT * FROM nights WHERE id = ? AND person = ?").get(id, PERSON) as Row | null;
+    return row ? view(row) : null;
+  }
+
   /** Resolves when the night under way (if any) is over. For tests and for a clean stop. */
-  idle(): Promise<void> {
-    return this.job;
+  async idle(): Promise<void> {
+    await this.job;
+    await this.dangling;
   }
 
   /** The hour the person set, local time. */
@@ -235,14 +296,29 @@ export class NightShift {
     return nextRunAt(this.d.now(), this.hour());
   }
 
-  /** Begin the timer. A night the server missed runs at once when the last one is older than 20 hours. */
+  /**
+   * The night the server missed, if any: the last time the hour passed with a confirmed profile and no run since. It is only said
+   * on the page, never caught up: the next run is the next one at the hour, or the person's button.
+   */
+  missed(): { at: string } | null {
+    const row = this.d.db.query("SELECT confirmed_at AS c FROM people WHERE id = ?").get(PERSON) as { c: string | null } | null;
+    if (!row?.c) return null;
+    const now = this.d.now();
+    const prev = new Date(this.nextAt());
+    prev.setDate(prev.getDate() - 1);
+    // A little grace after the hour: the timer fires on the hour, and a run takes a moment to be recorded.
+    if (+now - +prev < 10 * 60_000 || +prev <= Date.parse(row.c)) return null;
+    const last = this.lastStart();
+    return last !== null && last >= +prev ? null : { at: prev.toISOString() };
+  }
+
+  /** Begin the timer. Never starts a run: a night the server missed is said on the page, not caught up. */
   start(): void {
     this.stopped = false;
     // A night that was running when the process stopped will never finish.
     this.d.db.query("UPDATE nights SET status = 'failed', error = 'the server stopped during this night', finished_at = ? WHERE status = 'running'").run(this.d.now().toISOString());
     // Today's searches that golem refused were counted against the cap (B.101): they count nothing.
     correctRefusedRuns(this.d.db, this.d.now());
-    if (this.catchUp()) void this.begin("catch-up").catch(() => undefined);
     this.arm();
   }
 
@@ -262,14 +338,9 @@ export class NightShift {
     return row.t ? Date.parse(row.t) : null;
   }
 
-  private catchUp(): boolean {
-    const last = this.lastStart();
-    if (last === null) {
-      // The very first start: there is nothing to catch up on until the person has a confirmed profile.
-      const row = this.d.db.query("SELECT confirmed_at AS c FROM people WHERE id = ?").get(PERSON) as { c: string | null } | null;
-      return Boolean(row?.c);
-    }
-    return +this.d.now() - last > CATCH_UP_MS;
+  /** True before the first run of all: what "start the first search" may do, once. */
+  neverRan(): boolean {
+    return this.lastStart() === null;
   }
 
   private arm(): void {
@@ -285,23 +356,55 @@ export class NightShift {
       return;
     }
     const last = this.lastStart();
-    if (last === null || +this.d.now() - last >= TOO_SOON_MS) void this.begin("timer").catch(() => undefined);
+    if (last === null || +this.d.now() - last >= TOO_SOON_MS) void this.begin("night").catch(() => undefined);
     this.arm();
   }
 
-  /** The person's button. Throws `Refused` when a night or a batch is running. */
-  async runNow(): Promise<NightView> {
-    return this.begin("manual");
+  /** The person's button ("run now"), or the first start (`by` "first"). Throws `Refused` when a run or a batch is going. */
+  async runNow(by: StartedBy = "person"): Promise<NightView> {
+    return this.begin(by);
   }
 
-  private async begin(trigger: Trigger): Promise<NightView> {
+  /** One stage alone ("feeds", "sites", "score", "places", "brief"), with the same rules and caps as in a whole run. */
+  async runStage(stage: string): Promise<NightView> {
+    if (!isOnly(stage)) throw new Refused(`a stage is one of ${Object.keys(ONLY).join(", ")}`, 404);
+    return this.begin("person", stage);
+  }
+
+  /**
+   * "after": the step that runs ends, the rest are not run. "now": the golem runs in hand are canceled and the run ends at once.
+   * What the run finished stays. Says so (ok false) when nothing is going.
+   */
+  stopRun(mode: unknown): { ok: boolean; note: string; night: NightView | null } {
+    if (mode !== "after" && mode !== "now") throw new Refused('stop is "after" (after this step) or "now"');
+    const l = this.live;
+    if (!l || l.night.status !== "running") return { ok: false, note: "no run is going now, so there is nothing to stop", night: this.current() };
+    if (mode === "after" && l.night.stop === "now") return { ok: true, note: "the run is already stopping", night: this.current() };
+    l.night.stop = mode;
+    this.save(l, {});
+    if (mode === "now") {
+      for (const cancel of l.cancels) cancel();
+      this.mcp.stop();
+      l.fireNow();
+    }
+    return { ok: true, note: mode === "now" ? "stopping the run now" : "the run stops after this step", night: this.current() };
+  }
+
+  private async begin(by: StartedBy, only: string | null = null): Promise<NightView> {
     const blocked = this.blocked();
     if (blocked) throw new Refused(blocked, 409);
     ensurePerson(this.d.db);
     const steps: NightStep[] = STEPS.map((s) => ({ ...s, status: "waiting", note: "", short: "" }));
-    const id = Number(this.d.db.query("INSERT INTO nights (person, trigger, status, started_at, steps) VALUES (?, ?, 'running', ?, ?)").run(PERSON, trigger, this.d.now().toISOString(), JSON.stringify(steps)).lastInsertRowid);
+    const trigger: Trigger = by === "night" ? "timer" : "manual";
+    const id = Number(
+      this.d.db
+        .query("INSERT INTO nights (person, trigger, status, started_at, steps, stages, started_by, only_stage) VALUES (?, ?, 'running', ?, ?, ?, ?, ?)")
+        .run(PERSON, trigger, this.d.now().toISOString(), JSON.stringify(steps), JSON.stringify(newStages(only)), by, only).lastInsertRowid,
+    );
     const night = this.read(id);
-    this.live = { night, rev: 0, waiters: new Set() };
+    let fireNow = (): void => undefined;
+    const nowSignal = new Promise<void>((resolve) => (fireNow = resolve));
+    this.live = { night, rev: 0, waiters: new Set(), closed: false, cancels: new Set(), nowSignal, fireNow };
     this.job = this.drive(this.live).catch(() => undefined);
     return this.current() as NightView;
   }
@@ -310,12 +413,13 @@ export class NightShift {
     return view(this.d.db.query("SELECT * FROM nights WHERE id = ?").get(id) as Row);
   }
 
-  /** Write what changed in the night, tell the watchers. */
-  private save(l: Live, patch: Partial<Omit<NightView, "id" | "trigger" | "startedAt">>): void {
+  /** Write what changed in the night, tell the watchers. After the run is closed nothing more is written (a stage that was cut ends alone). */
+  private save(l: Live, patch: Partial<Omit<NightView, "id" | "trigger" | "startedAt">>, final = false): void {
+    if (l.closed && !final) return;
     const n = Object.assign(l.night, patch);
     this.d.db
-      .query("UPDATE nights SET status = ?, finished_at = ?, steps = ?, feeds = ?, added = ?, picked = ?, scored = ?, cost = ?, headline = ?, brief = ?, top = ?, mcp = ?, prep = ?, error = ? WHERE id = ?")
-      .run(n.status, n.finishedAt, JSON.stringify(n.steps), n.feeds, n.added, n.picked, n.scored, n.cost, n.headline, n.brief, JSON.stringify(n.top), JSON.stringify(n.mcp), JSON.stringify(n.prep), n.error, n.id);
+      .query("UPDATE nights SET status = ?, finished_at = ?, steps = ?, feeds = ?, added = ?, picked = ?, scored = ?, cost = ?, headline = ?, brief = ?, top = ?, mcp = ?, prep = ?, error = ?, stages = ?, stopped = ?, calls = ? WHERE id = ?")
+      .run(n.status, n.finishedAt, JSON.stringify(n.steps), n.feeds, n.added, n.picked, n.scored, n.cost, n.headline, n.brief, JSON.stringify(n.top), JSON.stringify(n.mcp), JSON.stringify(n.prep), n.error, JSON.stringify(n.stages), n.stopped ? 1 : 0, n.calls, n.id);
     l.rev++;
     const waiting = [...l.waiters];
     l.waiters.clear();
@@ -323,9 +427,39 @@ export class NightShift {
   }
 
   private step(l: Live, key: StepKey, status: StepStatus, note = "", offices?: OfficesTally, unscored?: number): void {
+    if (l.closed) return;
     this.save(l, { steps: l.night.steps.map((s) => (s.key === key ? { ...s, status, note, ...(offices ? { offices } : {}), ...(unscored ? { unscored } : {}) } : s)) });
     if (offices) l.night.officesLine = officesLine(offices);
     if (unscored) l.night.unscoredLine = unscoredLine(unscored);
+  }
+
+  /** Change one stage and tell the watchers: its counts as they change, its status, its problems. A stage that was stopped stays so. */
+  private stage(l: Live, key: StageKey, patch: Partial<Stage>): void {
+    const cur = l.night.stages.find((s) => s.key === key);
+    if (l.closed || !cur || cur.status === "stopped") return;
+    l.night.stages = l.night.stages.map((s) => (s.key === key ? { ...s, ...patch } : s));
+    this.save(l, { calls: sum(l.night.stages.map((s) => s.calls)), cost: sum(l.night.stages.map((s) => s.cost)) ?? l.night.cost });
+  }
+
+  private open(l: Live, key: StageKey): void {
+    this.stage(l, key, { status: "running", startedAt: this.d.now().toISOString() });
+  }
+
+  private close(l: Live, key: StageKey, status: StageStatus, patch: Partial<Stage> = {}): void {
+    this.stage(l, key, { status, finishedAt: this.d.now().toISOString(), ...patch });
+  }
+
+  /** Model calls and cost of some golem runs, where golem reports them (the sum of those that do). */
+  private async usage(ids: string[]): Promise<{ calls: number | null; cost: number | null }> {
+    if (ids.length === 0) return { calls: null, cost: null };
+    try {
+      const runs = await this.d.hub.get();
+      if (!runs.usage) return { calls: null, cost: null };
+      const all = await Promise.all(ids.map((id) => runs.usage!(id).catch(() => ({ calls: null, costUsd: null }))));
+      return { calls: sum(all.map((u) => u.calls)), cost: sum(all.map((u) => u.costUsd)) };
+    } catch {
+      return { calls: null, cost: null };
+    }
   }
 
   /** The night as it changes: a snapshot now, one after each change, ending with the night. Nothing when there was none. */
@@ -342,15 +476,35 @@ export class NightShift {
   }
 
   private async drive(l: Live): Promise<void> {
+    const plan: StageKey[] = l.night.only ? ONLY[l.night.only]! : STAGES.map((s) => s.key);
+    let picked: Awaited<ReturnType<NightShift["pickStep"]>> = null;
+    const stageFn = (key: StageKey): Promise<void> => {
+      if (key === "feeds") return this.ingestStep(l);
+      if (key === "sites") return this.mcpStep(l);
+      if (key === "pick") return this.pickStep(l).then((p) => void (picked = p));
+      if (key === "score") return picked ? this.scoutStep(l, picked) : Promise.resolve();
+      if (key === "places") return this.placesStep(l);
+      return this.briefStep(l);
+    };
     try {
-      await this.ingestStep(l);
-      await this.mcpStep(l);
-      const picked = await this.pickStep(l);
-      if (picked) await this.scoutStep(l, picked);
-      await this.placesStep(l);
-      await this.prepStep(l);
+      for (const [i, key] of plan.entries()) {
+        if (l.night.stop !== "") {
+          this.cut(l, plan.slice(i), "you stopped the run before this step");
+          break;
+        }
+        const work = stageFn(key);
+        const outcome = await Promise.race([work.then(() => "done" as const), l.nowSignal.then(() => "stop" as const)]);
+        if (outcome === "stop") {
+          // The stage in hand cannot be taken back: it ends alone, and a new run waits for it.
+          this.close(l, key, "stopped", { note: "you stopped it; what it finished is kept" });
+          this.cut(l, plan.slice(i + 1), "you stopped the run before this step");
+          const ending = work.catch(() => undefined).finally(() => void (this.dangling === ending && (this.dangling = null)));
+          this.dangling = ending;
+          break;
+        }
+      }
     } catch (e) {
-      l.night.error = `the night stopped: ${reason(e)}`;
+      l.night.error = `the run stopped: ${reason(e)}`;
     } finally {
       // Scores are in: a find that is not a match goes now.
       try {
@@ -358,17 +512,32 @@ export class NightShift {
       } catch {
         // retention is tried again at the next search
       }
-      const failed = l.night.steps.some((s) => s.status === "failed") || l.night.error !== null;
+      const failed = l.night.steps.some((s) => s.status === "failed") || l.night.stages.some((s) => s.status === "failed") || l.night.error !== null;
       // A step that never got its turn is not left looking as if it were about to run.
       const steps = l.night.steps.map((s) => (s.status === "waiting" || s.status === "running" ? { ...s, status: "skipped" as const, note: s.note || "not reached" } : s));
-      this.save(l, { steps, status: failed ? "failed" : "done", finishedAt: this.d.now().toISOString() });
+      const stages = l.night.stages.map((s) => {
+        if (s.status === "waiting") return { ...s, status: "skipped" as const, note: s.note || "not reached" };
+        if (s.status === "running") return { ...s, status: "failed" as const, finishedAt: this.d.now().toISOString(), note: "the run ended before this step did", problems: [{ text: "this step did not finish", action: "run it again", details: l.night.error ?? "" }] };
+        return s;
+      });
+      this.save(l, { steps, stages, status: failed ? "failed" : "done", finishedAt: this.d.now().toISOString(), stop: "" }, true);
+      l.closed = true;
     }
   }
 
+  /** Stages the run did not reach because of a stop: said so, and the run is marked as stopped. */
+  private cut(l: Live, keys: StageKey[], note: string): void {
+    if (keys.length === 0) return;
+    for (const key of keys) this.stage(l, key, { status: "skipped", note });
+    this.save(l, { stopped: true });
+  }
+
   private async ingestStep(l: Live): Promise<void> {
+    this.open(l, "feeds");
     this.step(l, "ingest", "running");
     if (!this.d.http) {
       this.step(l, "ingest", "failed", "this server has no network access to the feeds");
+      this.close(l, "feeds", "failed", { note: "this server has no network access to the feeds", problems: [{ text: "this server has no network access to the feeds", action: "check the network of this computer, then read the feeds again", details: "" }] });
       return;
     }
     try {
@@ -380,67 +549,130 @@ export class NightShift {
       const firstError = res.feeds.find((f) => f.error)?.error ?? null;
       if (asked.length > 0 && answered === 0) this.step(l, "ingest", "failed", `no feed answered${firstError ? `: ${firstError}` : ""}`);
       else this.step(l, "ingest", "done", `${answered} of ${asked.length} feeds answered, ${added} postings new${firstError ? `; first error: ${firstError}` : ""}`);
+      const problems: Problem[] = asked
+        .filter((f) => f.error)
+        .map((f) => ({ text: `${feedName(f.feed)}: ${plainFailure(f.error ?? "")}.`.replace("something went wrong.", "it did not answer."), action: "It is tried again next run; or read the feeds again now", details: f.error ?? "" }));
+      const failedAll = asked.length > 0 && answered === 0;
+      this.close(l, "feeds", failedAll ? "failed" : "done", {
+        counts: { feeds: asked.length, read: answered, failed: asked.length - answered, seen: res.feeds.reduce((n, f) => n + f.postings, 0), new: added, closed: res.feeds.reduce((n, f) => n + f.closed, 0) },
+        detail: { feeds: asked.map((f) => ({ feed: f.feed, name: feedName(f.feed), asked: f.asked, answered: f.answered, postings: f.postings, new: f.added, closed: f.closed, error: f.error })) },
+        note: failedAll ? "no feed answered" : `${answered} of ${asked.length} feeds read, ${added} postings new`,
+        problems,
+      });
     } catch (e) {
       this.step(l, "ingest", "failed", reason(e));
+      this.close(l, "feeds", "failed", { note: plainFailure(reason(e)), problems: [{ text: `The feeds could not be read: ${plainFailure(reason(e))}.`, action: "read the feeds again", details: reason(e) }] });
     }
   }
 
   /**
-   * Refresh the prep packs of the interviews on the day this night leads into, at most the person's cap of them. golem is
-   * asked for each pack, so it counts apart from the scoring budget. Whatever happens, the night goes on and is not failed.
+   * The brief and the prep packs. The brief text came out of golem's scoring run (one run writes both), so this stage puts it
+   * in place; a run of this stage alone takes the brief of the last run that had one. Then the packs of the interviews on the day the
+   * run leads into are refreshed, at most the person's cap of them. golem is asked for each pack, so it counts apart from the scoring
+   * budget. Whatever happens, the run goes on and is not failed.
    */
-  private async prepStep(l: Live): Promise<void> {
-    if (!this.d.prep) return;
-    try {
-      this.save(l, { prep: await this.d.prep.night() });
-    } catch (e) {
-      this.save(l, { prep: { day: null, cap: 0, packs: [], note: `the packs were not refreshed: ${reason(e)}` } });
+  private async briefStep(l: Live): Promise<void> {
+    this.open(l, "brief");
+    if (l.night.only === "brief" && l.night.brief === "") {
+      const last = this.recent(20).find((n) => n.id !== l.night.id && n.brief !== "");
+      if (last) this.save(l, { brief: last.brief, headline: last.headline, top: last.top });
     }
+    const written = l.night.brief !== "";
+    let prep: NightPrep | null = null;
+    if (this.d.prep) {
+      try {
+        prep = await this.d.prep.night();
+      } catch (e) {
+        prep = { day: null, cap: 0, packs: [], note: `the packs were not refreshed: ${reason(e)}` };
+      }
+      this.save(l, { prep });
+    }
+    const ready = prep?.packs.filter((p) => p.status === "ready").length ?? 0;
+    const problems: Problem[] = [];
+    if (prep && prep.packs.length > ready) problems.push({ text: `${prep.packs.length - ready} of ${prep.packs.length} prep packs are not ready.`, action: "open the pack to see why", details: prep.note });
+    if (prep?.note.startsWith("the packs were not refreshed")) problems.push({ text: "the prep packs could not be refreshed", action: "run this step again", details: prep.note });
+    const bits = [written ? "brief written" : "no brief", prep ? (prep.packs.length ? `${ready} of ${prep.packs.length} packs refreshed` : prep.note || "no packs to refresh") : "packs left alone"];
+    this.close(l, "brief", written || prep ? "done" : "skipped", {
+      counts: { brief: written ? 1 : 0, packs: prep?.packs.length ?? 0, packsReady: ready, top: l.night.top.length },
+      detail: { packs: prep?.packs ?? [], day: prep?.day ?? null, headline: l.night.headline },
+      note: bits.join(", "),
+      problems,
+    });
   }
 
   /**
-   * Search the job sites over MCP, after the feeds and before the pre-score. It calls no model, so it costs no part of the
+   * Search the job sites over MCP, after the feeds and before the pick. It calls no model, so it costs no part of the
    * night's budget; what it finds is scored later like any posting. A site that fails never stops the night.
    */
   private async mcpStep(l: Live): Promise<void> {
+    this.open(l, "sites");
     this.step(l, "mcp", "running");
+    const cap = capOf(this.d.db);
+    const tally = (sites: SiteRun[]): Record<string, number> => ({
+      sites: sites.filter((s) => s.status === "done" || s.status === "failed" || s.status === "running").length,
+      searches: sites.reduce((n, s) => n + s.searches, 0),
+      found: sites.reduce((n, s) => n + s.found, 0),
+      read: sites.reduce((n, s) => n + s.read, 0),
+      new: sites.reduce((n, s) => n + s.added, 0),
+      searchesLeft: MCP_SITES.reduce((n, s) => n + Math.max(0, cap - searchesToday(this.d.db, s.id, this.d.now())), 0),
+    });
     try {
-      const view = await this.mcp.run("night");
+      this.mcp.start("night");
+      for await (const v of this.mcp.watch()) this.stage(l, "sites", { counts: tally(v.sites), detail: { sites: v.sites }, golemRuns: [...this.mcp.runIds] });
+      const view = await this.mcp.done();
       this.save(l, { mcp: view.sites });
       const tried = view.sites.filter((s) => s.status === "done" || s.status === "failed");
       const note = scoutLine(view.sites);
-      if (tried.length === 0) this.step(l, "mcp", "skipped", note);
-      else if (tried.every((s) => s.status === "failed")) this.step(l, "mcp", "failed", note);
-      else this.step(l, "mcp", "done", note);
+      const status: StageStatus = tried.length === 0 ? "skipped" : tried.every((s) => s.status === "failed") ? "failed" : "done";
+      this.step(l, "mcp", status as StepStatus, note);
+      const counts = tally(view.sites);
+      const usage = await this.usage(this.mcp.runIds);
+      this.close(l, "sites", status, {
+        counts,
+        detail: { sites: view.sites },
+        golemRuns: [...this.mcp.runIds],
+        note: tried.length === 0 ? "no site was searched" : `${counts["searches"]} searches, ${counts["found"]} found, ${counts["new"]} new to you`,
+        problems: siteProblems(view.sites, cap),
+        calls: usage.calls,
+        cost: usage.cost,
+      });
     } catch (e) {
       // Another search holds the sites (the button), or something broke: the night goes on.
       this.step(l, "mcp", "skipped", reason(e));
+      this.close(l, "sites", "skipped", { note: e instanceof Refused ? "another search of the job sites is running" : plainFailure(reason(e)), problems: [{ text: e instanceof Refused ? "another search of the job sites is running" : "the job sites could not be searched", action: "run this step again when it ends", details: reason(e) }] });
     }
   }
 
-  /** Choose and read the candidates. Null when nothing is to be scored: the steps say why. */
+  /** Choose and read the candidates. Null when nothing is to be scored: the stages say why. */
   private async pickStep(l: Live): Promise<{ runs: GolemRuns; rows: Pick[]; profile: Profile; version: number } | null> {
     const db = this.d.db;
+    this.open(l, "pick");
     this.step(l, "pick", "running");
     const row = db.query("SELECT profile, confirmed_at AS confirmedAt, profile_version AS version, night_budget AS budget FROM people WHERE id = ?").get(PERSON) as { profile: string; confirmedAt: string | null; version: number; budget: number };
-    const skip = (why: string): null => {
+    const skip = (why: string, plain: Why): null => {
       this.step(l, "pick", "skipped", `scoring skipped: ${why}`);
       this.step(l, "scout", "skipped", `scoring skipped: ${why}`);
+      const problems: Problem[] = [{ text: `${plain.text}.`, action: plain.action, details: why }];
+      this.close(l, "pick", "skipped", { note: plain.text, problems });
+      this.stage(l, "score", { status: "skipped", note: plain.text, problems });
       return null;
     };
-    if (!row.confirmedAt) return skip("there is no confirmed profile yet, and nothing is scored without one");
+    if (!row.confirmedAt) return skip("there is no confirmed profile yet, and nothing is scored without one", { text: "Nothing is scored without a confirmed profile", action: "save your profile first" });
     const budget = Math.min(Math.max(row.budget ?? DEFAULT_BUDGET, 0), MAX_BUDGET);
-    if (budget === 0) return skip("the night's budget is 0");
+    const f = funnel(db, budget);
+    if (budget === 0) return skip("the night's budget is 0", { text: "The limit of postings to score is 0", action: "raise the limit on this page" });
     let runs: GolemRuns;
     try {
       runs = await this.d.hub.get();
     } catch (e) {
-      return skip(`golem is not reachable (${reason(e)})`);
+      return skip(`golem is not reachable (${reason(e)})`, { text: "golem could not be reached", action: "start golem, then run this step again" });
     }
     const rows = candidates(db, { scope: personScope(db), limit: budget });
     if (rows.length === 0) {
       this.step(l, "pick", "done", "nothing new to score");
       this.step(l, "scout", "skipped", "nothing to score");
+      this.close(l, "pick", "done", { counts: f.counts, detail: { notPicked: f.notPicked }, note: "nothing new to score" });
+      this.stage(l, "score", { status: "skipped", note: "nothing to score" });
       return null;
     }
     const http = memo(this.d.http);
@@ -448,25 +680,59 @@ export class NightShift {
     rows.forEach((r, i) => (r.text = texts[i] ?? ""));
     this.save(l, { picked: rows.length });
     this.step(l, "pick", "done", `${rows.length} picked of at most ${budget}, ${texts.filter(Boolean).length} with their text`);
+    this.close(l, "pick", "done", {
+      counts: { ...f.counts, picked: rows.length, withText: texts.filter(Boolean).length },
+      detail: { notPicked: f.notPicked },
+      note: `${rows.length} picked of ${f.counts["yourKind"]} postings of your kind`,
+    });
     const profile = readProfile(json<unknown>(row.profile, {}), false) ?? readProfile({}, false)!;
     return { runs, rows, profile, version: row.version };
   }
 
+  /** The caps of the offices step: the person's number of companies (the setting), unless the app was given its own. */
+  private caps(): PlacesCaps {
+    if (this.d.placesCaps) return this.d.placesCaps;
+    const n = (this.d.db.query("SELECT offices_cap AS n FROM people WHERE id = ?").get(PERSON) as { n: number } | null)?.n;
+    return { ...DEFAULT_CAPS, companies: n ?? DEFAULT_CAPS.companies };
+  }
+
   /** After scoring: offices of a few companies, a few addresses looked up, every posting placed. It never fails the night: a problem is a line in the note. */
   private async placesStep(l: Live): Promise<void> {
+    this.open(l, "places");
     this.step(l, "places", "running");
     try {
-      const res = await placesStep({ db: this.d.db, hub: this.d.hub, geocoder: activeGeocoder(this.d.db, this.d.geocoder), now: this.d.now, ...(this.d.placesCaps ? { caps: this.d.placesCaps } : {}) });
+      const caps = this.caps();
+      const res = await placesStep({ db: this.d.db, hub: this.d.hub, geocoder: activeGeocoder(this.d.db, this.d.geocoder), now: this.d.now, caps });
       this.step(l, "places", res.status, res.note, res.offices);
+      const problems: Problem[] = res.problems.map((raw) => {
+        const at = raw.indexOf(": ");
+        const company = at > 0 && !raw.startsWith("golem is not") ? raw.slice(0, at) : "";
+        const why = plainFailure(at > 0 ? raw.slice(at + 2) : raw);
+        return { text: company ? `The offices of ${company} were not read: ${why}.` : `Offices were not read: ${why}.`, action: "It is tried again next run; or run this step again", details: raw };
+      });
+      if (res.offices.refused) problems.unshift({ text: "golem's researcher may not use the web, so no offices were read.", action: "allow web use for the researcher in golem, then run this step again", details: res.note });
+      const usage = await this.usage(res.runs);
+      this.close(l, "places", res.status, {
+        counts: { companies: caps.companies, read: res.counts.read, offices: res.counts.found, looked: res.counts.asked, waiting: res.counts.waiting, placed: res.counts.pointed },
+        golemRuns: res.runs,
+        note: `${res.counts.read} companies read for offices, ${res.counts.found} offices found, ${res.counts.pointed} postings with a point`,
+        problems,
+        calls: usage.calls,
+        cost: usage.cost,
+      });
     } catch (e) {
       this.step(l, "places", "skipped", `places not done: ${reason(e)}`);
+      this.close(l, "places", "skipped", { note: "places were not done", problems: [{ text: `Places were not done: ${plainFailure(reason(e))}.`, action: "run this step again", details: reason(e) }] });
     }
   }
 
   private async scoutStep(l: Live, p: { runs: GolemRuns; rows: Pick[]; profile: Profile; version: number }): Promise<void> {
     const db = this.d.db;
+    this.open(l, "score");
     this.step(l, "scout", "running");
     const sent = new Map(p.rows.map((r) => [String(r.id), r]));
+    const named = (r: Pick): { id: number; title: string; company: string } => ({ id: r.id, title: r.title, company: r.company });
+    this.stage(l, "score", { counts: { total: p.rows.length, scored: 0 }, detail: { inWork: p.rows.map(named) } });
     let id: string;
     try {
       id = await p.runs.start(
@@ -476,18 +742,24 @@ export class NightShift {
       );
     } catch (e) {
       this.step(l, "scout", "failed", `golem did not start the run: ${reason(e)}`);
+      this.close(l, "score", "failed", { note: "golem could not be reached", problems: [{ text: "Scoring did not start: golem could not be reached.", action: "start golem, then run this step again", details: reason(e) }], detail: { inWork: [] } });
       return;
     }
     db.query("INSERT OR REPLACE INTO runs (golem_run_id, kind, person, status, started_at) VALUES (?, 'nightly_scout', ?, 'submitted', ?)").run(id, PERSON, this.d.now().toISOString());
     db.query("UPDATE nights SET run = ? WHERE id = ?").run(id, l.night.id);
+    this.stage(l, "score", { golemRuns: [id] });
+    const cancel = (): void => void p.runs.cancel(id).catch(() => false);
+    l.cancels.add(cancel);
     const fail = (raw: string) => {
       const why = scoutReason(raw);
       finishRun(db, id, "failed", why, null, this.d.now());
       this.step(l, "scout", "failed", why);
+      this.close(l, "score", "failed", { note: plainFailure(raw), problems: [{ text: `Scoring failed: ${plainFailure(raw)}.`, action: "run this step again", details: raw }], detail: { inWork: [] } });
     };
     try {
       let end: { state: string; error: string | null } | null = null;
       for await (const ev of p.runs.events(id)) {
+        if (ev.kind === "step") this.stage(l, "score", { detail: { inWork: p.rows.map(named), golemStep: ev.title } });
         if (ev.kind === "state" && ENDED.includes(ev.state)) {
           end = ev;
           break;
@@ -510,15 +782,41 @@ export class NightShift {
         for (const s of saved) saveMatch(db, s.posting, s.score, p.version, hadText.get(s.posting) ?? false, id, this.d.now());
       })();
       const ids = new Set(saved.map((s) => s.posting));
-      const named = (Array.isArray(out?.top) ? (out.top as unknown[]) : []).map((t) => Number(t)).filter((n, i, all) => ids.has(n) && all.indexOf(n) === i);
-      const top = (named.length ? named : [...saved].sort((a, b) => b.score.score - a.score.score).map((s) => s.posting)).slice(0, TOP);
+      const named3 = (Array.isArray(out?.top) ? (out.top as unknown[]) : []).map((t) => Number(t)).filter((n, i, all) => ids.has(n) && all.indexOf(n) === i);
+      const top = (named3.length ? named3 : [...saved].sort((a, b) => b.score.score - a.score.score).map((s) => s.posting)).slice(0, TOP);
       const brief = typeof out?.brief === "string" ? out.brief.trim().slice(0, MAX_BRIEF) : "";
       finishRun(db, id, "completed", null, { scores: saved.length }, this.d.now());
       this.save(l, { scored: saved.length, top, brief, headline: brief ? cleanHeadline(out?.headline) : "" });
       const unscored = p.rows.length - saved.length;
       this.step(l, "scout", "done", `${saved.length} of ${p.rows.length} scored${brief ? ", brief written" : ", golem wrote no brief"}${unscored > 0 ? `, ${unscoredLine(unscored)}` : ""}`, undefined, unscored);
+      const count = (v: string): number => saved.filter((s) => s.score.verdict === v).length;
+      const usage = await this.usage([id]);
+      this.close(l, "score", "done", {
+        counts: { total: p.rows.length, scored: saved.length, strong: count("strong"), maybe: count("maybe"), skip: count("skip"), couldNot: unscored },
+        detail: { inWork: [], unscored: p.rows.filter((r) => !ids.has(r.id)).map(named) },
+        note: `${saved.length} of ${p.rows.length} scored${unscored > 0 ? `, ${unscoredLine(unscored)}` : ""}`,
+        problems: unscored > 0 ? [{ text: `${unscoredLine(unscored)}.`, action: "they are picked again in the next run", details: "" }] : [],
+        calls: usage.calls,
+        cost: usage.cost,
+      });
     } catch (e) {
       fail(reason(e));
+    } finally {
+      l.cancels.delete(cancel);
     }
   }
+}
+
+/** What the job sites' search says to a person: a site that failed, was capped or could not be reached; a site switched off is no trouble. */
+export function siteProblems(sites: SiteRun[], cap: number): Problem[] {
+  const out: Problem[] = [];
+  for (const s of sites) {
+    if (s.status === "failed") out.push({ text: `${s.name}: ${plainFailure(s.reason)}.`, action: "search again later; it is tried again next run", details: s.reason });
+    else if (s.status === "skipped" && s.capped) out.push({ text: `${s.name}: today's limit of ${cap} searches is reached.`, action: "raise the limit here, or wait until tomorrow", details: s.reason });
+    else if (s.status === "skipped" && s.reason && !/switched off|stopped/.test(s.reason)) {
+      const profile = /no confirmed profile|names no role/.test(s.reason);
+      out.push({ text: `${s.name}: ${profile ? "it needs a confirmed profile with the roles you want" : plainFailure(s.reason)}.`, action: profile ? "save your profile first" : "start golem, then search again", details: s.reason });
+    }
+  }
+  return out;
 }

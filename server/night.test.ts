@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createApp } from "./app.ts";
 import { openDb } from "./db.ts";
-import { CATCH_UP_MS, NightShift, nextRunAt, REAL_TIMER, RETRY_MS, TOO_SOON_MS, type Timer } from "./night.ts";
+import { NightShift, nextRunAt, REAL_TIMER, RETRY_MS, TOO_SOON_MS, type Timer } from "./night.ts";
 import type { Adapter, FeedPosting, Http } from "./feeds/types.ts";
 import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import type { GolemRuns, RunEvent, WorkflowName } from "./golem/types.ts";
@@ -111,7 +111,21 @@ class ScoutRuns implements GolemRuns {
     const top = [...scores].sort((a, b) => b.score - a.score).slice(0, 3).map((s) => s.id);
     return { scores, top, headline: this.headline, brief: this.brief, unscored: left.map((p) => p.id) };
   }
+  /** The scoring run never ends until it is canceled; `canceled` lists the runs canceled. `report` makes golem say what a run used. */
+  hangScout = false;
+  canceled: string[] = [];
+  report = false;
+  private release = new Map<string, () => void>();
+  async usage(id: string) {
+    void id;
+    return this.report ? { calls: 4, costUsd: 0.01 } : { calls: null, costUsd: null };
+  }
   async *events(id: string): AsyncGenerator<RunEvent> {
+    if (this.hangScout && id.startsWith("run_")) {
+      await new Promise<void>((resolve) => this.release.set(id, resolve));
+      yield { kind: "state", state: "canceled", error: null };
+      return;
+    }
     const site = this.searched.find((s) => s.id === id)?.input.sites[0] as string | undefined;
     if (site && this.hang.has(site)) await new Promise(() => undefined);
     yield { kind: "step", key: "score", title: "Score", status: "done" };
@@ -119,7 +133,9 @@ class ScoutRuns implements GolemRuns {
     else yield { kind: "state", state: this.state, error: this.state === "failed" ? this.error : null };
     void id;
   }
-  async cancel() {
+  async cancel(id: string) {
+    this.canceled.push(id);
+    this.release.get(id)?.();
     return true;
   }
   async answer() {}
@@ -550,8 +566,7 @@ describe("the timer", () => {
     clock.t = at(2, 2);
     timer.fire();
     await shift.idle();
-    expect(shift.recent(9).some((n) => n.trigger === "timer")).toBe(true);
-    expect(shift.recent(9)).toHaveLength(2);
+    expect(shift.recent(9).map((n) => [n.trigger, n.startedBy])).toEqual([["timer", "night"]]);
     void runs;
     expect(timer.pending).toHaveLength(1);
     expect(timer.pending[0]!.ms).toBe(24 * 3600_000);
@@ -588,40 +603,40 @@ describe("the timer", () => {
   });
 });
 
-describe("the catch-up at start", () => {
-  test("runs one night when the last is older than 20 hours", async () => {
-    const { shift, clock } = setup({ start: at(1, 9) });
+describe("a server start", () => {
+  test("never starts a run, however old the last one is, and says the missed night", async () => {
+    const { shift, clock, timer } = setup({ start: at(1, 9) });
     await shift.runNow();
     await shift.idle();
-    clock.advance(CATCH_UP_MS + 60_000);
-    shift.start();
-    await shift.idle();
-    expect(shift.recent(5).map((n) => n.trigger)).toEqual(["catch-up", "manual"]);
-    shift.stop();
-  });
-
-  test("does nothing when the last night is newer than that", async () => {
-    const { shift, clock } = setup({ start: at(1, 9) });
-    await shift.runNow();
-    await shift.idle();
-    clock.advance(CATCH_UP_MS - 60_000);
+    expect(shift.missed()).toBeNull();
+    clock.t = at(3, 9);
     shift.start();
     await shift.idle();
     expect(shift.recent(5)).toHaveLength(1);
+    // The hour of day 3 (02:00) passed with no run after the one of day 1: the page says so.
+    expect(shift.missed()).toEqual({ at: at(3, 2).toISOString() });
+    // The timer is set for the next hour all the same; nothing is caught up.
+    expect(timer.pending).toHaveLength(1);
     shift.stop();
   });
 
-  test("on the very first start waits for a confirmed profile", async () => {
-    const a = setup({ confirm: false });
-    a.shift.start();
-    await a.shift.idle();
-    expect(a.shift.recent(5)).toHaveLength(0);
-    a.shift.stop();
-    const b = setup();
-    b.shift.start();
-    await b.shift.idle();
-    expect(b.shift.recent(5).map((n) => n.trigger)).toEqual(["catch-up"]);
-    b.shift.stop();
+  test("does not say a night is missed for a run since, for a night that is not due yet, or without a confirmed profile", async () => {
+    const a = setup({ start: at(1, 9) });
+    expect(a.shift.missed()).toBeNull();
+    a.clock.t = at(1, 11);
+    expect(a.shift.missed()).toBeNull();
+    const b = setup({ confirm: false, start: at(3, 9) });
+    expect(b.shift.missed()).toBeNull();
+  });
+
+  test("on the very first start, with a confirmed profile or without, starts nothing", async () => {
+    for (const confirm of [false, true]) {
+      const a = setup({ confirm });
+      a.shift.start();
+      await a.shift.idle();
+      expect(a.shift.recent(5)).toHaveLength(0);
+      a.shift.stop();
+    }
   });
 
   test("a night the server stopped in the middle of is marked failed, not left running", () => {
@@ -1260,5 +1275,363 @@ describe("remote searches", () => {
     // With one search a night a cap of 2 allows two nights, not one.
     saveProfile(off.db, { mcpSearches: 2 }, off.clock.now());
     expect(mcpView(off.db, off.clock.now()).sites[0]!.remainingToday).toBe(1);
+  });
+});
+
+describe("a run as six stages", () => {
+  const keys = ["feeds", "sites", "pick", "score", "places", "brief"];
+
+  test("stores each stage with its status, times, counts, golem's runs and what golem reports of calls and cost", async () => {
+    const { shift, runs } = setup({ budget: 3, adapters: [board(5)] });
+    runs.report = true;
+    await shift.runNow();
+    await shift.idle();
+    const n = shift.current()!;
+    expect(n.startedBy).toBe("person");
+    expect(n.only).toBeNull();
+    expect(n.stopped).toBe(false);
+    expect(n.stages.map((s) => s.key as string)).toEqual(keys);
+    expect(n.stages.map((s) => s.status)).toEqual(["done", "done", "done", "done", "done", "done"]);
+    for (const s of n.stages.filter((x) => x.status === "done")) {
+      expect(s.startedAt).not.toBeNull();
+      expect(s.finishedAt).not.toBeNull();
+      expect(s.note).not.toBe("");
+    }
+    const [feeds, , pick, score, , brief] = n.stages;
+    expect(feeds!.counts).toMatchObject({ feeds: 1, read: 1, failed: 0, seen: 5, new: 5, closed: 0 });
+    expect(pick!.counts).toMatchObject({ new: 5, inScope: 5, yourKind: 5, picked: 3, waiting: 2, limit: 3 });
+    expect(pick!.detail["notPicked"]).toEqual([{ key: "limit", text: "over the limit, they wait for another run", count: 2 }]);
+    expect(score!.counts).toMatchObject({ total: 3, scored: 3, strong: 3, maybe: 0, skip: 0, couldNot: 0 });
+    expect(score!.golemRuns).toEqual(["run_1"]);
+    expect(score!.calls).toBe(4);
+    expect(score!.cost).toBe(0.01);
+    // Every stage that started golem runs reports its own: the job sites' runs, the scoring run, the offices.
+    expect(n.calls).toBe(n.stages.reduce((a, s) => a + (s.calls ?? 0), 0));
+    expect(n.calls).toBeGreaterThanOrEqual(4);
+    expect(n.cost).toBeGreaterThanOrEqual(0.01);
+    expect(brief!.counts).toMatchObject({ brief: 1, top: 3 });
+    // The stages are stored: a new reader of the row sees them as they ended.
+    expect(shift.recent(1)[0]!.stages).toEqual(n.stages);
+  });
+
+  test("the picking stage says what was left out and why, biggest reason first", async () => {
+    const { db, shift } = setup({ budget: 2, adapters: [board(4)] });
+    await shift.runStage("feeds");
+    await shift.idle();
+    db.run("UPDATE postings SET scope_class = 'world' WHERE feed_id IN ('t1', 't2', 't3')");
+    await shift.runStage("score");
+    await shift.idle();
+    const pick = shift.current()!.stages.find((s) => s.key === "pick")!;
+    expect(pick.counts).toMatchObject({ new: 4, inScope: 1, yourKind: 1, picked: 1, waiting: 0 });
+    expect(pick.detail["notPicked"]).toEqual([{ key: "scope", text: "outside your scope", count: 3 }]);
+  });
+
+  test("a stage that fails says it in plain words with what to do, and keeps the raw text apart", async () => {
+    const { shift, runs } = setup();
+    runs.state = "failed";
+    runs.error = "1 validation error for Output: field required [type=missing]";
+    await shift.runNow();
+    await shift.idle();
+    const n = shift.current()!;
+    const score = n.stages.find((s) => s.key === "score")!;
+    expect(score.status).toBe("failed");
+    expect(n.status).toBe("failed");
+    expect(score.problems).toHaveLength(1);
+    expect(score.problems[0]!.text).toBe("Scoring failed: the model's answers could not be used.");
+    expect(score.problems[0]!.action).toBe("run this step again");
+    expect(score.problems[0]!.details).toContain("validation error");
+    expect(JSON.stringify([score.note, score.problems[0]!.text])).not.toContain("validation");
+    // The stages after it still ran.
+    expect(n.stages.find((s) => s.key === "places")!.status).toBe("done");
+  });
+
+  test("a feed that does not answer is a problem of the feeds stage in plain words", async () => {
+    const { shift } = setup({ adapters: [board(2, { fail: true })] });
+    await shift.runNow();
+    await shift.idle();
+    const feeds = shift.current()!.stages[0]!;
+    expect(feeds.status).toBe("failed");
+    expect(feeds.problems[0]!.text).not.toContain("the board did not answer");
+    expect(feeds.problems[0]!.details).toContain("the board did not answer");
+  });
+
+  test("the scoring stage shows the postings in work while golem works, and its counts as they change", async () => {
+    const { shift, runs } = setup({ budget: 2 });
+    runs.hangScout = true;
+    await shift.runNow();
+    const seen: { inWork: number; status: string }[] = [];
+    for await (const n of shift.watch()) {
+      const score = n.stages.find((s) => s.key === "score")!;
+      if (score.status === "running" && score.golemRuns.length) {
+        seen.push({ inWork: (score.detail["inWork"] as unknown[]).length, status: score.status });
+        expect(score.counts).toMatchObject({ total: 2, scored: 0 });
+        shift.stopRun("now");
+        break;
+      }
+    }
+    expect(seen).toEqual([{ inWork: 2, status: "running" }]);
+    await shift.idle();
+  });
+
+  test("a job-site search is counted live and its golem runs are kept", async () => {
+    const { shift, runs } = setup();
+    runs.sites.set("startupjobs", { postings: [], found: 0 });
+    await shift.runNow();
+    await shift.idle();
+    const sites = shift.current()!.stages[1]!;
+    expect(sites.golemRuns.length).toBe(runs.searched.length);
+    expect(sites.golemRuns.length).toBeGreaterThan(0);
+    expect(sites.counts).toMatchObject({ searches: expect.any(Number), searchesLeft: expect.any(Number) });
+    expect((sites.detail["sites"] as unknown[]).length).toBe(2);
+  });
+});
+
+describe("stopping a run", () => {
+  test("stop after this step ends the step in hand, skips the rest and keeps what was finished", async () => {
+    const { db, shift, runs } = setup();
+    await shift.runNow();
+    expect(shift.stopRun("after")).toMatchObject({ ok: true, note: "the run stops after this step" });
+    await shift.idle();
+    const n = shift.current()!;
+    expect(n.stopped).toBe(true);
+    expect(n.status).toBe("done");
+    expect(n.stages.map((s) => s.status)).toEqual(["done", "skipped", "skipped", "skipped", "skipped", "skipped"]);
+    expect(n.stages[1]!.note).toBe("you stopped the run before this step");
+    expect(count(db, "SELECT COUNT(*) AS n FROM postings")).toBe(5);
+    expect(runs.started).toHaveLength(0);
+  });
+
+  test("stop now cancels golem's run at once; what the run finished stays", async () => {
+    const { db, shift, runs } = setup();
+    runs.hangScout = true;
+    await shift.runNow();
+    for await (const n of shift.watch()) if (n.stages[3]!.golemRuns.length) break;
+    const out = shift.stopRun("now");
+    expect(out).toMatchObject({ ok: true, note: "stopping the run now" });
+    await shift.idle();
+    expect(runs.canceled).toEqual(["run_1"]);
+    const n = shift.current()!;
+    expect(n.stopped).toBe(true);
+    expect(n.stages.map((s) => s.status)).toEqual(["done", "done", "done", "stopped", "skipped", "skipped"]);
+    expect(count(db, "SELECT COUNT(*) AS n FROM postings")).toBe(5);
+    expect(count(db, "SELECT COUNT(*) AS n FROM matches")).toBe(0);
+    // A new run may start once the stopped one has ended.
+    runs.hangScout = false;
+    await shift.runNow();
+    await shift.idle();
+    expect(shift.current()!.status).toBe("done");
+  });
+
+  test("with no run going a stop says so and changes nothing; a stop that is not one is refused in words", () => {
+    const { shift } = setup();
+    expect(shift.stopRun("now")).toMatchObject({ ok: false, note: "no run is going now, so there is nothing to stop" });
+    expect(() => shift.stopRun("later")).toThrow('stop is "after" (after this step) or "now"');
+  });
+});
+
+describe("one stage alone", () => {
+  test("feeds alone reads the feeds and nothing else; the other stages are idle", async () => {
+    const { shift, runs } = setup();
+    await shift.runStage("feeds");
+    await shift.idle();
+    const n = shift.current()!;
+    expect(n.only).toBe("feeds");
+    expect(n.startedBy).toBe("person");
+    expect(n.stages.map((s) => s.status)).toEqual(["done", "idle", "idle", "idle", "idle", "idle"]);
+    expect(runs.started).toHaveLength(0);
+    expect(runs.searched).toHaveLength(0);
+  });
+
+  test("scoring alone picks and scores within the same limit as a whole run", async () => {
+    const { shift, runs } = setup({ budget: 2 });
+    await shift.runStage("feeds");
+    await shift.idle();
+    await shift.runStage("score");
+    await shift.idle();
+    const n = shift.current()!;
+    expect(n.stages.map((s) => s.status)).toEqual(["idle", "idle", "done", "done", "idle", "idle"]);
+    expect(runs.started).toHaveLength(1);
+    expect(runs.started[0]!.input.postings).toHaveLength(2);
+    expect(n.scored).toBe(2);
+  });
+
+  test("job sites alone, offices alone and the brief alone each run only themselves, with the caps", async () => {
+    const { shift, runs, db } = setup({ budget: 2 });
+    await shift.runStage("sites");
+    await shift.idle();
+    expect(shift.current()!.stages.map((s) => s.status)).toEqual(["idle", "done", "idle", "idle", "idle", "idle"]);
+    await shift.runNow();
+    await shift.idle();
+    const whole = runs.officed.length;
+    db.run("DELETE FROM company_offices");
+    await shift.runStage("places");
+    await shift.idle();
+    expect(shift.current()!.stages.map((s) => s.status)).toEqual(["idle", "idle", "idle", "idle", "done", "idle"]);
+    const first = runs.officed.length;
+    expect(first - whole).toBeGreaterThan(1);
+    expect(first - whole).toBeLessThanOrEqual(5);
+    db.run("UPDATE people SET offices_cap = 1");
+    db.run("DELETE FROM company_offices");
+    await shift.runStage("places");
+    await shift.idle();
+    expect(runs.officed.length - first).toBe(1);
+    expect(shift.current()!.stages[4]!.counts["companies"]).toBe(1);
+    // The brief alone takes the brief of the last run that had one.
+    await shift.runStage("brief");
+    await shift.idle();
+    const b = shift.current()!;
+    expect(b.stages.map((s) => s.status)).toEqual(["idle", "idle", "idle", "idle", "idle", "done"]);
+    expect(b.brief).toContain("Two roles stand out");
+    expect(b.top).toHaveLength(2);
+  });
+
+  test("a stage that is none is refused in words; one alone is refused while a run goes", async () => {
+    const { shift, runs } = setup();
+    await expect(shift.runStage("pick")).rejects.toMatchObject({ status: 404 });
+    runs.hangScout = true;
+    await shift.runStage("score");
+    await expect(shift.runStage("feeds")).rejects.toMatchObject({ status: 409, message: "a night is already running" });
+    shift.stopRun("now");
+    await shift.idle();
+  });
+});
+
+describe("who started a run and when", () => {
+  test("the timer's run is the night's, a button's is the person's, the first start's is the first", async () => {
+    const { shift, timer, clock } = setup({ start: at(1, 9) });
+    shift.start();
+    clock.t = at(2, 2);
+    timer.fire();
+    await shift.idle();
+    clock.advance(5 * 3600_000);
+    await shift.runNow();
+    await shift.idle();
+    clock.advance(5 * 3600_000);
+    await shift.runNow("first");
+    await shift.idle();
+    expect(shift.recent(5).map((n) => n.startedBy)).toEqual(["first", "person", "night"]);
+    shift.stop();
+  });
+
+  test("a run of an old night (no stages stored) shows its stages made from its steps, started by the night", async () => {
+    const { db, shift } = setup();
+    await shift.runNow();
+    await shift.idle();
+    db.run("UPDATE nights SET stages = '[]', started_by = '', trigger = 'catch-up'");
+    const n = shift.recent(1)[0]!;
+    expect(n.startedBy).toBe("night");
+    expect(n.stages.map((s) => s.status)).toEqual(["done", "done", "done", "done", "done", "idle"]);
+  });
+});
+
+describe("the run API", () => {
+  function make(o: { adapters?: Adapter[] } = {}) {
+    const db = openDb(":memory:");
+    const clock = new Clock(at(1, 9));
+    const runs = new ScoutRuns();
+    const app = createApp(db, "/nonexistent", { now: clock.now, golem: hubOf(runs), http: NO_HTTP, adapters: o.adapters ?? [board(3)], timer: new FakeTimer() });
+    const call = async (method: string, path: string, body?: unknown) => {
+      const res = await app(new Request(`http://x${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    return { db, clock, runs, app, call };
+  }
+
+  test("GET /api/run: before the first run nothing has run, and says when the next one is", async () => {
+    const { call } = make();
+    const r = await call("GET", "/api/run");
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ running: false, run: null, missed: null, next: { hour: 2 }, history: [] });
+    expect(r.body.stages.map((s: any) => [s.key, s.status, s.run])).toEqual(["feeds", "sites", "pick", "score", "places", "brief"].map((k) => [k, "idle", null]));
+    expect(r.body.settings).toEqual({ hour: 2, budget: 20, maxBudget: 60, searches: 6, maxSearches: 6, offices: 5, maxOffices: 10 });
+  });
+
+  test("POST /api/run starts a run by the person; GET shows its stages; a stage alone shows the last results of the others", async () => {
+    const { call, app } = make();
+    await call("PUT", "/api/profile", { home: "Prague, Czechia", profile: PROFILE });
+    const start = await call("POST", "/api/run");
+    expect(start.status).toBe(202);
+    expect(start.body.run).toMatchObject({ status: "running", startedBy: "person" });
+    expect((await call("POST", "/api/run")).status).toBe(409);
+    await app.night.idle();
+    const alone = await call("POST", "/api/run/stage/feeds");
+    expect(alone.status).toBe(202);
+    await app.night.idle();
+    const state = (await call("GET", "/api/run")).body;
+    expect(state.run.only).toBe("feeds");
+    // Feeds come from the run alone, the rest from the whole run before it.
+    expect(state.stages.map((s: any) => [s.key, s.run])).toEqual([["feeds", 2], ["sites", 1], ["pick", 1], ["score", 1], ["places", 1], ["brief", 1]]);
+    expect(state.history.map((n: any) => n.id)).toEqual([2, 1]);
+    expect((await call("GET", "/api/run/1")).body.run.stages).toHaveLength(6);
+    expect((await call("GET", "/api/run/99")).status).toBe(404);
+    expect((await call("GET", "/api/run/history?limit=1")).body.history).toHaveLength(1);
+    expect((await call("POST", "/api/run/stage/nonsense")).status).toBe(404);
+  });
+
+  test("POST /api/run/stop, with nothing going, says so with 200; with a bad mode, 400", async () => {
+    const { call } = make();
+    expect((await call("POST", "/api/run/stop", { mode: "now" })).body).toMatchObject({ ok: false });
+    expect((await call("POST", "/api/run/stop", { mode: "x" })).status).toBe(400);
+  });
+
+  test("the progress stream sends the stages as they change, ending with the run", async () => {
+    const { call, app } = make();
+    await call("PUT", "/api/profile", { home: "Prague, Czechia", profile: PROFILE });
+    await call("POST", "/api/run");
+    const res = await app(new Request("http://x/api/run/events"));
+    const text = await res.text();
+    const events = text.split("\n\n").filter((e) => e.startsWith("data: ")).map((e) => JSON.parse(e.slice(6)));
+    expect(events.length).toBeGreaterThan(2);
+    expect(events.every((e) => e.kind === "night" && e.night.stages.length === 6)).toBe(true);
+    expect(events.at(-1).night.status).toBe("done");
+    // The old stream is the same stream.
+    const old = await (await app(new Request("http://x/api/night/events"))).text();
+    expect(old).toContain('"stages"');
+  });
+
+  test("the hour and the limits are changed here, each checked in words", async () => {
+    const { call, db } = make();
+    const ok = await call("PUT", "/api/run/settings", { hour: 5, budget: 30, searches: 3, offices: 2 });
+    expect(ok.body.settings).toMatchObject({ hour: 5, budget: 30, searches: 3, offices: 2 });
+    expect(db.query("SELECT night_hour AS h, night_budget AS b, mcp_searches AS s, offices_cap AS o FROM people").get()).toEqual({ h: 5, b: 30, s: 3, o: 2 });
+    expect((await call("GET", "/api/run")).body.next.hour).toBe(5);
+    const bad = await call("PUT", "/api/run/settings", { offices: 11 });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toBe("the companies read for offices is a whole number from 0 to 10");
+    expect((await call("PUT", "/api/run/settings", { hour: 24 })).status).toBe(400);
+  });
+
+  test("saving the profile for the first time with the flag starts the first run, once", async () => {
+    const { call, app } = make();
+    const none = await call("PUT", "/api/profile", { home: "Prague, Czechia", profile: PROFILE });
+    expect(none.body.firstRun).toBeUndefined();
+    expect((await call("GET", "/api/run")).body.run).toBeNull();
+    const first = await call("PUT", "/api/profile", { profile: PROFILE, startFirstRun: true });
+    expect(first.body.firstRun).toMatchObject({ started: true });
+    expect(first.body.firstRun.run.startedBy).toBe("first");
+    await app.night.idle();
+    const again = await call("PUT", "/api/profile", { profile: PROFILE, startFirstRun: true });
+    expect(again.body.firstRun).toEqual({ started: false, why: "a search was started before, so the first one is not started again" });
+    expect((await call("GET", "/api/run")).body.history).toHaveLength(1);
+  });
+
+  test("the flag with no confirmed profile starts nothing and says why", async () => {
+    const { call } = make();
+    const r = await call("PUT", "/api/profile", { home: "Prague, Czechia", startFirstRun: true });
+    expect(r.body.firstRun).toEqual({ started: false, why: "the profile is not confirmed yet, so no search was started" });
+  });
+
+  test("a server start starts no run even with a confirmed profile and a stale last run", async () => {
+    const { call, app, db, clock } = make();
+    await call("PUT", "/api/profile", { home: "Prague, Czechia", profile: PROFILE });
+    app.night.start();
+    await app.night.idle();
+    expect((await call("GET", "/api/run")).body.run).toBeNull();
+    expect(count(db, "SELECT COUNT(*) AS n FROM nights")).toBe(0);
+    // Days pass: the page says the night was missed, and nothing runs for it.
+    clock.t = at(5, 9);
+    expect((await call("GET", "/api/run")).body.missed).toEqual({ at: at(5, 2).toISOString() });
+    expect(count(db, "SELECT COUNT(*) AS n FROM nights")).toBe(0);
+    app.night.stop();
   });
 });
