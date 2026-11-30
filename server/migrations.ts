@@ -595,6 +595,14 @@ ALTER TABLE matches ADD COLUMN scoring TEXT NOT NULL DEFAULT 'old';
 ALTER TABLE matches ADD COLUMN judged TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    // 22.26.1 (ids 22 and 23 are other changes'). The quick estimate (0 to 100) by code for every open posting; NULL until it is worked out (a new posting, or a changed profile).
+    id: 21,
+    sql: `
+ALTER TABLE postings ADD COLUMN estimate INTEGER;
+CREATE INDEX postings_estimate ON postings(closed_at, estimate);
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */
