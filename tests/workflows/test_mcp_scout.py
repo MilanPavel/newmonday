@@ -296,3 +296,19 @@ async def test_a_site_whose_tool_is_denied_is_named_and_the_other_still_answers(
 async def test_input_without_a_role_fails(rig: Rig) -> None:
     error = await rig.failure({"roles": [], "place": "Brno"})
     assert "roles" in error
+
+
+async def test_only_the_named_sites_are_searched(rig: Rig) -> None:
+    out = await rig.run({**ASK, "searches": 1, "reads": 1, "sites": ["hitprace"]})
+    assert [n for n, _ in rig.sites.got] == ["search_jobs", "get_job_public_content"]
+    assert list(out["found"]) == ["mcp:hitprace"]
+    assert [p["source"] for p in out["postings"]] == ["mcp:hitprace"]
+
+
+async def test_up_to_six_searches_a_site_are_planned(rig: Rig) -> None:
+    loaded = module("mcp_scout")
+    given = loaded.Input(roles=["a", "b", "c"], remote=True, searches=6)
+    assert len(loaded.plan(given)) == 6
+    out = await rig.run({"roles": ["a", "b", "c"], "place": "Brno", "remote": True, "searches": 6, "reads": 0})
+    assert [n for n, _ in rig.sites.got].count("search_offers") == 6
+    assert out["errors"] == []

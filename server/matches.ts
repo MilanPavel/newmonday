@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { Refused, create, dayOf } from "./applications.ts";
 import { resolveHome, scopeSql, type Scope } from "./feeds/home.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
+import { alsoFound, feedName } from "./mcp.ts";
 import { PERSON } from "./profile.ts";
 
 export const VERDICTS = ["strong", "maybe", "skip"] as const;
@@ -25,6 +26,11 @@ export type MatchRow = {
   postedAt: string | null;
   /** Whole days since the posting's date; null when the feed gave none. */
   ageDays: number | null;
+  /** Where the ad came from: a feed's id or a job site's ("mcp:startupjobs"), and its name. */
+  source: string;
+  sourceName: string;
+  /** Other sources that gave this person the same ad (the first row stays; the second source is added here). */
+  alsoOn: { feed: string; name: string }[];
   prescore: number;
   score: number;
   verdict: Verdict;
@@ -42,7 +48,10 @@ export type MatchRow = {
 
 export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string };
 
-export type Candidate = { posting: number; title: string; company: string; place: string; cls: string; url: string | null; postedAt: string | null; ageDays: number | null; prescore: number; stale: boolean };
+export type Candidate = { posting: number; title: string; company: string; place: string; cls: string; url: string | null; postedAt: string | null; ageDays: number | null; source: string; sourceName: string; alsoOn: { feed: string; name: string }[]; prescore: number; stale: boolean };
+
+/** What a person may see of a posting: the shared ones (feeds) and their own finds. Never another person's. */
+const VISIBLE = `(p.owner IS NULL OR p.owner = ${PERSON})`;
 
 const safeUrl = (u: string): string | null => (/^https?:\/\/\S+$/.test(u) ? u : null);
 
@@ -60,14 +69,14 @@ const list = (v: string): string[] => {
   }
 };
 
-const COLUMNS = `m.posting, p.title, p.company, p.place_label AS place, p.scope_class AS cls, p.url, p.posted_at AS postedAt, p.prescore, p.first_seen AS firstSeen,
+const COLUMNS = `m.posting, p.title, p.company, p.place_label AS place, p.scope_class AS cls, p.url, p.posted_at AS postedAt, p.feed AS source, p.prescore, p.first_seen AS firstSeen,
   m.score, m.verdict, m.state, m.had_text AS hadText, m.scored_at AS scoredAt,
   m.profile_version <> (SELECT profile_version FROM people WHERE id = m.person) AS stale`;
-const FROM = "FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND p.closed_at IS NULL";
+const FROM = "FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = m.person)";
 
-type Raw = Omit<MatchRow, "ageDays" | "url" | "stale" | "hadText" | "newToday"> & { url: string; stale: number; hadText: number };
+type Raw = Omit<MatchRow, "ageDays" | "url" | "stale" | "hadText" | "newToday" | "sourceName" | "alsoOn"> & { url: string; stale: number; hadText: number };
 
-const shape = (r: Raw, now: Date): MatchRow => ({ ...r, url: safeUrl(r.url), ageDays: ageOf(r.postedAt, now), stale: r.stale === 1, hadText: r.hadText === 1, newToday: dayOf(new Date(r.firstSeen)) === dayOf(now) });
+const shape = (r: Raw, now: Date, also: Map<number, { feed: string; name: string }[]>): MatchRow => ({ ...r, url: safeUrl(r.url), ageDays: ageOf(r.postedAt, now), stale: r.stale === 1, hadText: r.hadText === 1, newToday: dayOf(new Date(r.firstSeen)) === dayOf(now), sourceName: feedName(r.source), alsoOn: also.get(r.posting) ?? [] });
 
 export type Counts = { all: number; strong: number; maybe: number; skip: number; dismissed: number; stale: number; waiting: number };
 
@@ -98,14 +107,15 @@ export function listMatches(db: Database, q: { scope: Scope; verdict: Verdict | 
   const rows = db.query(`SELECT ${COLUMNS} ${FROM} ${inScope} AND ${where.join(" AND ")} ORDER BY ${q.sort === "new" ? "p.first_seen DESC, m.score DESC" : "m.score DESC, p.prescore DESC"}, m.posting DESC LIMIT 300`).all(PERSON, ...args) as Raw[];
   const waiting = candidates(db, { scope: q.scope, limit: MAX_BATCH });
   counts.waiting = waitingCount(db, q.scope);
-  return { scope: q.scope, matches: rows.map((r) => shape(r, now)), counts, candidates: waiting.map((c) => ({ posting: c.id, title: c.title, company: c.company, place: c.place, cls: c.cls, url: safeUrl(c.url), postedAt: c.postedAt, ageDays: ageOf(c.postedAt, now), prescore: c.prescore, stale: c.stale })) };
+  const also = alsoFound(db, [...rows.map((r) => r.posting), ...waiting.map((c) => c.id)]);
+  return { scope: q.scope, matches: rows.map((r) => shape(r, now, also)), counts, candidates: waiting.map((c) => ({ posting: c.id, title: c.title, company: c.company, place: c.place, cls: c.cls, url: safeUrl(c.url), postedAt: c.postedAt, ageDays: ageOf(c.postedAt, now), source: c.feed, sourceName: feedName(c.feed), alsoOn: also.get(c.id) ?? [], prescore: c.prescore, stale: c.stale })) };
 }
 
 export function matchDetail(db: Database, posting: number, now: Date): MatchDetail {
   const r = db.query(`SELECT ${COLUMNS}, m.reasons, m.gaps, p.text ${FROM} AND m.posting = ?`).get(PERSON, posting) as (Raw & { reasons: string; gaps: string; text: string }) | null;
   if (!r) throw new Refused("no such match", 404);
   const { reasons, gaps, text, ...row } = r;
-  return { ...shape(row, now), reasons: list(reasons), gaps: list(gaps), text };
+  return { ...shape(row, now, alsoFound(db, [posting])), reasons: list(reasons), gaps: list(gaps), text };
 }
 
 /** What a scoring run needs from a posting. */
@@ -126,7 +136,7 @@ export function candidates(db: Database, o: { scope: Scope; limit: number; only?
       `SELECT p.id, p.title, p.company, p.place_label AS place, p.scope_class AS cls, p.url, p.posted_at AS postedAt, p.prescore, p.feed, p.feed_id AS feedId, p.source, p.text,
          m.id IS NOT NULL AS stale
        FROM postings p LEFT JOIN matches m ON m.posting = p.id AND m.person = ${PERSON}
-       WHERE p.closed_at IS NULL AND ${where.join(" AND ")} AND ${NOT_YET}
+       WHERE p.closed_at IS NULL AND ${VISIBLE} AND ${where.join(" AND ")} AND ${NOT_YET}
        ORDER BY p.prescore DESC, p.id DESC LIMIT ?`,
     )
     .all(...(o.only === undefined ? [] : [o.only]), o.limit) as (Omit<Pick, "stale" | "feedId"> & { feedId: string | null; stale: number })[];
@@ -135,13 +145,13 @@ export function candidates(db: Database, o: { scope: Scope; limit: number; only?
 
 function waitingCount(db: Database, scope: Scope): number {
   const sql = `SELECT COUNT(*) AS n FROM postings p LEFT JOIN matches m ON m.posting = p.id AND m.person = ${PERSON}
-    WHERE p.closed_at IS NULL AND ${scopeSql(scope, "p.scope_class")} AND p.prescore >= ${KIND_MIN} AND ${NOT_YET}`;
+    WHERE p.closed_at IS NULL AND ${VISIBLE} AND ${scopeSql(scope, "p.scope_class")} AND p.prescore >= ${KIND_MIN} AND ${NOT_YET}`;
   return (db.query(sql).get() as { n: number }).n;
 }
 
 /** Matches with a strong verdict that are neither moved nor sent away: what NEEDS YOU counts. */
 export function strongWaiting(db: Database): number {
-  return (db.query("SELECT COUNT(*) AS n FROM matches m JOIN postings p ON p.id = m.posting WHERE m.verdict = 'strong' AND m.state = 'new' AND p.closed_at IS NULL").get() as { n: number }).n;
+  return (db.query("SELECT COUNT(*) AS n FROM matches m JOIN postings p ON p.id = m.posting WHERE m.verdict = 'strong' AND m.state = 'new' AND p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = m.person)").get() as { n: number }).n;
 }
 
 /** Put the match on the board at "saved" and take it off the list. A posting already on the board is not added twice. */

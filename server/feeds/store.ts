@@ -35,11 +35,13 @@ export function validatorStore(db: Database): ValidatorStore {
 
 export const lastRunId = (db: Database): number => (db.query("SELECT COALESCE(MAX(id), 0) AS n FROM ingest_runs").get() as { n: number }).n;
 
-const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
+export const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
 /** Company + title + place, lower-cased and stripped of punctuation: two feeds carrying one job give one key. */
 export const dedupKey = (company: string, title: string, place: string): string => `${norm(company)}|${norm(title)}|${norm(place)}`;
+/** The key's company and title part, for a `LIKE` over every place: a search may spell the place another way than the feed. It holds only letters, digits, spaces and "|", so nothing in it is a wildcard. */
+export const dedupPrefix = (company: string, title: string): string => `${norm(company)}|${norm(title)}|%`;
 
-const stored = (p: FeedPosting): { sp: StoredPlace; unread: string[] } => {
+export const stored = (p: Pick<FeedPosting, "place">): { sp: StoredPlace; unread: string[] } => {
   const read = readPlaces(p.place);
   return {
     sp: { text: p.place.text, places: read.places, remote: p.place.remote, scopeHint: scopeHintOf(p.place), ccHint: p.place.ccHint ?? null },
@@ -68,7 +70,7 @@ export function upsertPosting(db: Database, p: FeedPosting, source: string, run:
     ).run(p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, prescore(p.title, person.roles), key, refresh.now, refresh.run, p.text ?? "", p.text ?? "", p.text ?? "", byId.id);
     return "seen";
   }
-  const twin = db.query("SELECT id FROM postings WHERE dedup_key = ? AND feed <> ? LIMIT 1").get(key, p.feed) as { id: number } | null;
+  const twin = db.query("SELECT id FROM postings WHERE dedup_key = ? AND feed <> ? AND owner IS NULL LIMIT 1").get(key, p.feed) as { id: number } | null;
   if (twin) {
     db.query("UPDATE postings SET last_seen = ?, last_run = ?, closed_at = NULL, missed = 0 WHERE id = ?").run(refresh.now, refresh.run, twin.id);
     return "duplicate";
@@ -82,7 +84,7 @@ export function upsertPosting(db: Database, p: FeedPosting, source: string, run:
   return "added";
 }
 
-const flag = (b: boolean | null): number | null => (b === null ? null : b ? 1 : 0);
+export const flag = (b: boolean | null): number | null => (b === null ? null : b ? 1 : 0);
 
 /** A 304 says nothing changed: what we hold from that source is still open. */
 export function touchSource(db: Database, feed: string, source: string, run: number, now: string): void {

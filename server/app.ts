@@ -18,6 +18,7 @@ import { resolveHome, scopeSql } from "./feeds/home.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
 import { companies, postings, scopeOf, sources } from "./feeds/queries.ts";
 import { seedCompanies, syncHome } from "./feeds/store.ts";
+import { mcpView, setSiteEnabled } from "./mcp.ts";
 import type { Adapter, Http } from "./feeds/types.ts";
 
 export type Stats = {
@@ -44,7 +45,7 @@ const one = (db: Database, sql: string): number => (db.query(sql).get() as { n: 
 export function stats(db: Database, now: Date = new Date()): Stats {
   const person = resolveHome(db);
   const scope = person.scope;
-  const open = "closed_at IS NULL";
+  const open = "closed_at IS NULL AND owner IS NULL";
   const hour = (db.query("SELECT night_hour AS h FROM people ORDER BY id LIMIT 1").get() as { h: number } | null)?.h ?? DEFAULT_HOUR;
   return {
     read: one(db, `SELECT COUNT(*) AS n FROM postings WHERE ${open}`),
@@ -379,6 +380,35 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       throw err;
     }
   };
+  /**
+   * The job sites searched over MCP: the state of the sites, "Search more sources", its events, and a site's switch.
+   * A search that cannot run for a site says so in that site's row; only a second search at once is refused.
+   */
+  const jobSites = async (req: Request, path: string): Promise<Response | null> => {
+    const m = /^\/api\/mcp(?:\/(search|events|sites\/([a-z]{1,30})))?$/.exec(path);
+    if (!m) return null;
+    const sub = m[1] ?? "";
+    try {
+      if (sub === "" && req.method === "GET") return json({ mcp: mcpView(db, now()), search: night.mcp.view() });
+      if (sub === "search" && req.method === "GET") return json({ search: night.mcp.view() });
+      if (sub === "search" && req.method === "POST") {
+        const search = night.mcp.start("manual");
+        return json({ search }, 202);
+      }
+      if (sub === "events" && req.method === "GET") return eventStream((async function* () {
+        for await (const search of night.mcp.watch()) yield { kind: "search", search };
+      })());
+      if (m[2] && (req.method === "POST" || req.method === "PATCH")) {
+        const b = await body(req);
+        setSiteEnabled(db, m[2], typeof b === "object" && b !== null ? (b as Record<string, unknown>)["enabled"] : undefined);
+        return json({ mcp: mcpView(db, now()) });
+      }
+      return json({ error: "method not allowed" }, 405);
+    } catch (err) {
+      if (err instanceof Refused) return json({ error: err.message }, err.status);
+      throw err;
+    }
+  };
   const api = async (req: Request, url: URL): Promise<Response> => {
     const path = url.pathname;
     const q = url.searchParams;
@@ -394,6 +424,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (rehearse) return rehearse;
     const tonight = await nights(req, path);
     if (tonight) return tonight;
+    const sites = await jobSites(req, path);
+    if (sites) return sites;
     if (path === "/api/companies" && req.method === "POST") {
       const body = (await req.json().catch(() => null)) as { name?: unknown } | null;
       const name = typeof body?.name === "string" ? body.name.trim() : "";

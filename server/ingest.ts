@@ -28,9 +28,9 @@ const result = await ingest(db, {
   log: (l) => console.error(l),
 });
 
-const open = (db.query("SELECT COUNT(*) AS n FROM postings WHERE closed_at IS NULL").get() as { n: number }).n;
-const area = (db.query("SELECT COUNT(*) AS n FROM postings WHERE closed_at IS NULL AND scope_class IN ('near','rok')").get() as { n: number }).n;
-const unread = (db.query("SELECT COUNT(DISTINCT j.value) AS n FROM postings p, json_each(p.unread) j WHERE p.closed_at IS NULL").get() as { n: number }).n;
+const open = (db.query("SELECT COUNT(*) AS n FROM postings WHERE closed_at IS NULL AND owner IS NULL").get() as { n: number }).n;
+const area = (db.query("SELECT COUNT(*) AS n FROM postings WHERE closed_at IS NULL AND owner IS NULL AND scope_class IN ('near','rok')").get() as { n: number }).n;
+const unread = (db.query("SELECT COUNT(DISTINCT j.value) AS n FROM postings p, json_each(p.unread) j WHERE p.closed_at IS NULL AND p.owner IS NULL").get() as { n: number }).n;
 console.log(`run ${result.run} in ${Math.round((Date.now() - started) / 1000)} s, data ${file}, home ${result.person.place}${result.person.isDefault ? " (the default home)" : ""}`);
 for (const f of result.feeds) console.log(`${f.feed.padEnd(16)} asked ${String(f.asked).padStart(3)}  answered ${String(f.answered).padStart(3)}  postings ${String(f.postings).padStart(6)}  new ${String(f.added).padStart(6)}  duplicates ${String(f.duplicates).padStart(4)}${f.error ? `  first error: ${f.error}` : ""}`);
 console.log(`open postings ${open}, near or remote you can take ${area}, place strings not read ${unread}`);

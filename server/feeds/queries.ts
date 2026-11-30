@@ -4,10 +4,12 @@ import { freshLine, health } from "./fresh.ts";
 import { isScope, resolveHome, scopeSql, type Scope } from "./home.ts";
 import { NEAR_KM } from "./places.ts";
 import { KIND_MIN, STRONG_MIN } from "./prescore.ts";
+import { mcpView } from "../mcp.ts";
 import type { FeedId } from "./types.ts";
 
 const n = (db: Database, sql: string, ...args: (string | number)[]): number => (db.query(sql).get(...args) as { n: number }).n;
-const OPEN = "closed_at IS NULL";
+/** The feeds' own postings: a person's finds (owner set) are not part of what the feeds hold. */
+const OPEN = "closed_at IS NULL AND owner IS NULL";
 
 /** The scope asked for, else the person's own. */
 export const scopeOf = (db: Database, asked: string | null): Scope => (isScope(asked) ? asked : resolveHome(db).scope);
@@ -76,6 +78,7 @@ export function sources(db: Database, asked: string | null, now: Date = new Date
     lastRun,
     fresh: freshLine(db, now),
     companies: n(db, "SELECT COUNT(*) AS n FROM companies"),
+    mcp: mcpView(db, now),
   };
 }
 

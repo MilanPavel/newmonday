@@ -3,6 +3,7 @@ import { Refused } from "./applications.ts";
 import { isScope, resolveHome, SCOPES } from "./feeds/home.ts";
 import { gazetteer, NEAR_KM, readText } from "./feeds/places.ts";
 import { syncHome } from "./feeds/store.ts";
+import { DEFAULT_SEARCHES, MAX_SEARCHES } from "./mcp.ts";
 
 /** What golem's `intake` returns and what the person confirms: the lists are free text, one short phrase each. */
 export type Profile = { roles: string[]; skills: string[]; years: number; languages: string[]; wishes: string[]; avoid: string[] };
@@ -52,10 +53,10 @@ export function readProfile(raw: unknown, strict: boolean): Profile | null {
   return out;
 }
 
-function stored(db: Database): { profile: Profile; place: string; scope: string; radius: number; cv: string; cvName: string; wishes: string; confirmedAt: string | null; nightBudget: number; nightHour: number } | null {
+function stored(db: Database): { profile: Profile; place: string; scope: string; radius: number; cv: string; cvName: string; wishes: string; confirmedAt: string | null; nightBudget: number; nightHour: number; mcpSearches: number } | null {
   const row = db
-    .query("SELECT profile, home_place AS place, scope, radius_km AS radius, cv, cv_name AS cvName, wishes, confirmed_at AS confirmedAt, night_budget AS nightBudget, night_hour AS nightHour FROM people ORDER BY id LIMIT 1")
-    .get() as { profile: string; place: string; scope: string; radius: number; cv: string; cvName: string; wishes: string; confirmedAt: string | null; nightBudget: number; nightHour: number } | null;
+    .query("SELECT profile, home_place AS place, scope, radius_km AS radius, cv, cv_name AS cvName, wishes, confirmed_at AS confirmedAt, night_budget AS nightBudget, night_hour AS nightHour, mcp_searches AS mcpSearches FROM people ORDER BY id LIMIT 1")
+    .get() as { profile: string; place: string; scope: string; radius: number; cv: string; cvName: string; wishes: string; confirmedAt: string | null; nightBudget: number; nightHour: number; mcpSearches: number } | null;
   if (!row) return null;
   let profile = EMPTY_PROFILE;
   try {
@@ -73,13 +74,13 @@ export type ProfileView = {
   profile: Profile;
   cv: { name: string; chars: number } | null;
   wishes: string;
-  /** The night shift: how many postings golem may score a night (0 is off) and the hour it starts, local time. */
-  night: { budget: number; hour: number };
+  /** The night shift: how many postings golem may score a night (0 is off), the hour it starts (local time) and how many searches a day each job site is asked (0 is off). */
+  night: { budget: number; hour: number; mcpSearches: number };
 };
 
 export function profileView(db: Database): ProfileView {
   const row = stored(db);
-  if (!row) return { onboarded: false, home: { place: "", scope: "near", radiusKm: NEAR_KM, readable: false }, profile: EMPTY_PROFILE, cv: null, wishes: "", night: { budget: DEFAULT_BUDGET, hour: DEFAULT_HOUR } };
+  if (!row) return { onboarded: false, home: { place: "", scope: "near", radiusKm: NEAR_KM, readable: false }, profile: EMPTY_PROFILE, cv: null, wishes: "", night: { budget: DEFAULT_BUDGET, hour: DEFAULT_HOUR, mcpSearches: DEFAULT_SEARCHES } };
   const readable = readText(row.place, gazetteer()).places.some((p) => p.lat !== null);
   return {
     onboarded: row.confirmedAt !== null,
@@ -87,7 +88,7 @@ export function profileView(db: Database): ProfileView {
     profile: row.profile,
     cv: row.cv ? { name: row.cvName, chars: row.cv.length } : null,
     wishes: row.wishes,
-    night: { budget: row.nightBudget, hour: row.nightHour },
+    night: { budget: row.nightBudget, hour: row.nightHour, mcpSearches: row.mcpSearches },
   };
 }
 
@@ -128,6 +129,12 @@ export function saveProfile(db: Database, body: unknown, now: Date): Saved {
     const n = body["nightBudget"];
     if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > MAX_BUDGET) throw new Refused(`the night's budget is a whole number from 0 to ${MAX_BUDGET}`);
     sets.push("night_budget = ?");
+    args.push(n);
+  }
+  if (body["mcpSearches"] !== undefined) {
+    const n = body["mcpSearches"];
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > MAX_SEARCHES) throw new Refused(`the searches a day on each job site are a whole number from 0 to ${MAX_SEARCHES}`);
+    sets.push("mcp_searches = ?");
     args.push(n);
   }
   if (body["nightHour"] !== undefined) {
