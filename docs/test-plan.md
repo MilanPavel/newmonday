@@ -156,7 +156,7 @@ After the five steps the night also refreshes prep packs for interviews on the d
 
 | Check | Where | Expected |
 | --- | --- | --- |
-| The night is in the history | The night line in the brief card > **history** | The nights before the last one, with their facts; a failed one in red with its failed step. |
+| The night is in the history | The night line in the brief card > **history** | The nights before the last one, with their facts; a failed one in red with its failed step (one plain sentence and what to do; the raw text is behind "technical details"). |
 | Numbers add up | Night line vs Sources overview funnel (scenario 7) | "N new" equals the day's "new" bar; "X of Y scored" equals the rise in "Scored by golem". |
 | Brief | The first card of the list column | Shown whole, with the night line under it. The headline has no score numbers. A company the brief names that is one of the best matches is a link that opens its match. In map-only view a one-line headline over the map opens the brief. |
 | Cost | Provider usage page | About Y+1 scoring calls, plus the office and pack calls. The app shows a cost only if golem reports one. |
@@ -197,7 +197,7 @@ Set up: at least a dozen scored matches (run a night at budget 20, or **Score th
 
 | Part | What it is |
 | --- | --- |
-| Brief card | The first card of the list column, above the filters' rows: golem's brief shown whole, with the night line under it. Date line "Monday 30 November"; "brief of 29 Nov" when the brief is older than today. In map-only view a one-line headline over the map opens it. |
+| Brief card | The first card of the list column: golem's brief shown whole, with the night line under it. Date line "Monday 30 November"; "brief of 29 Nov" when the brief is older than today. In map-only view a one-line headline over the map opens it. |
 | Night line | Inside the brief card. See scenario 3. A failed step is one plain sentence plus what to do; golem's raw text is behind "technical details". |
 | **Needs you** | Under the brief card, hidden when empty. Drafts waiting for your review ("draft", "golem's draft waits for your review") and cards whose next date has come ("due", with the next step and "due today" or "was due 28 Nov"). Each links to its place. The header count on **Today** is the same number. |
 | The list | One row for each match: score, title, company, place, how it is placed, age, "new today", source. A blue dot marks a strong match you have not opened. |
