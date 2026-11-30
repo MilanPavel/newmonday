@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
+import { setGoto } from "./map-goto.ts";
 import { state } from "./map-fake.ts";
 import { cityOnly, detail, GENT, mcpState, post, row, search, serve, site, type Fake } from "./test-server.ts";
 
@@ -171,6 +172,13 @@ describe("the list follows the map", () => {
     expect(await screen.findByRole("heading", { name: "Remote · not on the map" })).toBeTruthy();
     expect(screen.getByRole("list", { name: "Remote postings" }).textContent).toContain("Remote Engineer");
     expect(reads().at(-1)!.get("remote")).toBe("1");
+  });
+
+  test("the Places tab can send the person to one city: the map opens there", async () => {
+    setGoto({ lat: 50.0755, lon: 14.4378, zoom: 11 });
+    render(<App />);
+    await waitFor(() => expect(state.map).not.toBeNull());
+    await waitFor(() => expect(state.map!.calls.some((c) => c.startsWith("cameraForBounds") && JSON.parse(c.slice(16))[0][0] > 14)).toBe(true));
   });
 
   test("the jump chips only move the map: they name the home city and country, and nothing is filtered", async () => {
