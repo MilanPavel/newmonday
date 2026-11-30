@@ -72,7 +72,7 @@ export const countryOf = (home: string): string | null => {
   return parts.length > 1 ? parts[parts.length - 1]! : null;
 };
 
-const STEP_FAILED: Record<NightStep["key"], string> = { ingest: "reading the feeds failed", mcp: "searching the job sites failed", pick: "picking failed", scout: "scoring failed" };
+const STEP_FAILED: Record<NightStep["key"], string> = { ingest: "reading the feeds failed", mcp: "searching the job sites failed", pick: "picking failed", scout: "scoring failed", places: "placing the postings failed" };
 
 /** Why a night is red, in a few words: the failed step and what it said, else the night's own error. */
 export function failure(n: Night): string {
