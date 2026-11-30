@@ -119,6 +119,17 @@ describe("the Pipeline screen", () => {
     expect(screen.getByText("2", { selector: ".stat b" })).toBeTruthy();
   });
 
+  test("a card whose ad closed stays on the board and says so", async () => {
+    apps = START().map((a) => (a.id === 3 ? { ...a, adClosed: true } : a));
+    render(<App />);
+    await ready();
+    expect(screen.getByRole("button", { name: /Platform Engineer/ }).textContent).toContain("ad closed");
+    expect(screen.getByRole("button", { name: /Data Engineer/ }).textContent).not.toContain("ad closed");
+    fireEvent.click(screen.getByRole("button", { name: /Platform Engineer/ }));
+    const side = screen.getByRole("complementary", { name: /Platform Engineer at Co 3/ });
+    expect(within(side).getByText("the feed no longer lists it")).toBeTruthy();
+  });
+
   test("an empty board says so, in the tone of the mock", async () => {
     apps = [];
     render(<App />);

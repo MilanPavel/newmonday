@@ -79,6 +79,8 @@ export type NightDeps = {
   timer?: Timer;
   /** The feed adapters `ingest` reads; all of them by default. */
   adapters?: Adapter[];
+  /** True while the hourly read runs: a night does not start then. */
+  readRunning?: () => boolean;
 };
 
 type Row = {
@@ -159,6 +161,7 @@ export class NightShift {
   /** Why a night cannot start now, or null. */
   blocked(): string | null {
     if (this.running()) return "a night is already running";
+    if (this.d.readRunning?.()) return "the hourly read of the feeds is running; the night shift waits until it ends";
     if (this.d.batchRunning()) return "a batch is running in Matches; the night shift waits until it ends";
     return null;
   }

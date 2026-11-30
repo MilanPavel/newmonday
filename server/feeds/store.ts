@@ -63,21 +63,21 @@ export function upsertPosting(db: Database, p: FeedPosting, source: string, run:
   if (byId) {
     db.query(
       `UPDATE postings SET title = ?, url = ?, posted_at = ?, place_raw = ?, places = ?, remote = ?, scope_hint = ?, cc_hint = ?, unread = ?,
-         place_label = ?, scope_class = ?, prescore = ?, dedup_key = ?, last_seen = ?, last_run = ?, closed_at = NULL,
+         place_label = ?, scope_class = ?, prescore = ?, dedup_key = ?, last_seen = ?, last_run = ?, closed_at = NULL, missed = 0,
          text = CASE WHEN ? <> '' THEN ? ELSE text END, text_from = CASE WHEN ? <> '' THEN 'list' ELSE text_from END WHERE id = ?`,
     ).run(p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, prescore(p.title, person.roles), key, refresh.now, refresh.run, p.text ?? "", p.text ?? "", p.text ?? "", byId.id);
     return "seen";
   }
   const twin = db.query("SELECT id FROM postings WHERE dedup_key = ? AND feed <> ? LIMIT 1").get(key, p.feed) as { id: number } | null;
   if (twin) {
-    db.query("UPDATE postings SET last_seen = ?, last_run = ?, closed_at = NULL WHERE id = ?").run(refresh.now, refresh.run, twin.id);
+    db.query("UPDATE postings SET last_seen = ?, last_run = ?, closed_at = NULL, missed = 0 WHERE id = ?").run(refresh.now, refresh.run, twin.id);
     return "duplicate";
   }
   db.query(
     `INSERT INTO postings (feed, feed_id, source, company, title, url, posted_at, place_raw, places, remote, scope_hint, cc_hint, unread, place_label,
        scope_class, prescore, dedup_key, raw, first_seen, last_seen, last_run, text, text_from)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?, ?, ?, ?)
-     ON CONFLICT (feed, url) DO UPDATE SET last_seen = excluded.last_seen, last_run = excluded.last_run, closed_at = NULL`,
+     ON CONFLICT (feed, url) DO UPDATE SET last_seen = excluded.last_seen, last_run = excluded.last_run, closed_at = NULL, missed = 0`,
   ).run(p.feed, p.feedId, source, p.company, p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, prescore(p.title, person.roles), key, now, now, run, p.text ?? "", p.text ? "list" : "");
   return "added";
 }
@@ -86,14 +86,34 @@ const flag = (b: boolean | null): number | null => (b === null ? null : b ? 1 : 
 
 /** A 304 says nothing changed: what we hold from that source is still open. */
 export function touchSource(db: Database, feed: string, source: string, run: number, now: string): void {
-  db.query("UPDATE postings SET last_seen = ?, last_run = ? WHERE feed = ? AND source = ? AND closed_at IS NULL").run(now, run, feed, source);
+  db.query("UPDATE postings SET last_seen = ?, last_run = ?, missed = 0 WHERE feed = ? AND source = ? AND closed_at IS NULL").run(now, run, feed, source);
 }
 
-/** Close postings of a source not seen for 3 runs. Closed, never deleted. Source "" is the whole feed (a board). */
-export function closeStale(db: Database, feed: string, source: string | null, run: number, now: string): number {
+/** An ad closes after this many reads in a row that answered without it. One missing read can be a feed error. */
+export const CLOSE_AFTER = 2;
+/** A source that holds this many open ads and answers with none is doubted: the read does not count against its ads. */
+export const EMPTY_DOUBT = 10;
+
+/** How many open postings a source holds. Source null is the whole feed (a board). */
+export function openCount(db: Database, feed: string, source: string | null): number {
   const where = source === null ? "feed = ?" : "feed = ? AND source = ?";
   const args = source === null ? [feed] : [feed, source];
-  return db.query(`UPDATE postings SET closed_at = ? WHERE ${where} AND closed_at IS NULL AND last_run <= ?`).run(now, ...args, run - 3).changes;
+  return (db.query(`SELECT COUNT(*) AS n FROM postings WHERE ${where} AND closed_at IS NULL`).get(...args) as { n: number }).n;
+}
+
+/**
+ * A read of a source that answered in full (not a 304, not cut at a page cap, not an error): every open
+ * posting it did not list in this run misses once, and one that missed twice in a row is closed. Closed,
+ * never deleted. A posting seen resets its count in `upsertPosting`. Source null is the whole feed (a board).
+ * Returns how many closed.
+ */
+export function markMissing(db: Database, feed: string, source: string | null, run: number, now: string): number {
+  const where = source === null ? "feed = ?" : "feed = ? AND source = ?";
+  const args = source === null ? [feed] : [feed, source];
+  return db.transaction(() => {
+    db.query(`UPDATE postings SET missed = missed + 1 WHERE ${where} AND closed_at IS NULL AND last_run <> ?`).run(...args, run);
+    return db.query(`UPDATE postings SET closed_at = ? WHERE ${where} AND closed_at IS NULL AND missed >= ?`).run(now, ...args, CLOSE_AFTER).changes;
+  })();
 }
 
 const signature = (p: Person) => `${p.cc}|${p.lat}|${p.lon}|${p.roles.join(",")}|${p.radiusKm ?? ""}`;

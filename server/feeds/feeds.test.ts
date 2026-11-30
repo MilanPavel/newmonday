@@ -8,7 +8,7 @@ import { createHttp, USER_AGENT } from "./http.ts";
 import { follow, ingest } from "./ingest.ts";
 import { classify, readPlaces, remoteScope, type PlaceClass } from "./places.ts";
 import { prescore } from "./prescore.ts";
-import { closeStale, dedupKey, reclassifyAll, seedCompanies, syncHome, upsertPosting, validatorStore } from "./store.ts";
+import { dedupKey, markMissing, reclassifyAll, seedCompanies, syncHome, upsertPosting, validatorStore } from "./store.ts";
 import { HttpError, type FeedId, type FeedPosting, type Http } from "./types.ts";
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"));
@@ -344,17 +344,19 @@ describe("the table of postings", () => {
     expect(db.query("SELECT first_seen AS f, last_seen AS l FROM postings").get()).toEqual({ f: "2026-11-01T00:00:00Z", l: "2026-11-02T00:00:00Z" });
   });
 
-  test("not seen for 3 runs closes a posting, never deletes it; seeing it again opens it", () => {
+  test("missing from two reads in a row closes a posting, never deletes it; seeing it again opens it", () => {
     const db = openDb(":memory:");
     upsertPosting(db, posting({ feedId: "1" }), "acme", 1, "t1", person());
     upsertPosting(db, posting({ feedId: "2" }), "acme", 1, "t1", person());
-    upsertPosting(db, posting({ feedId: "2" }), "acme", 4, "t4", person());
-    expect(closeStale(db, "greenhouse", "acme", 3, "t3")).toBe(0);
-    expect(closeStale(db, "greenhouse", "acme", 4, "t4")).toBe(1);
+    upsertPosting(db, posting({ feedId: "2" }), "acme", 2, "t2", person());
+    expect(markMissing(db, "greenhouse", "acme", 2, "t2")).toBe(0);
+    upsertPosting(db, posting({ feedId: "2" }), "acme", 3, "t3", person());
+    expect(markMissing(db, "greenhouse", "acme", 3, "t3")).toBe(1);
     expect(count(db)).toBe(2);
     expect(count(db, "closed_at IS NOT NULL")).toBe(1);
-    upsertPosting(db, posting({ feedId: "1" }), "acme", 5, "t5", person());
+    upsertPosting(db, posting({ feedId: "1" }), "acme", 4, "t4", person());
     expect(count(db, "closed_at IS NOT NULL")).toBe(0);
+    expect(db.query("SELECT missed, first_seen AS f FROM postings WHERE feed_id = '1'").get()).toEqual({ missed: 0, f: "t1" });
   });
 
   test("the scope filter: four fixed sets of classes", () => {
@@ -424,29 +426,35 @@ describe("ingest", () => {
     expect(count(db, "scope_class = 'near'")).toBeGreaterThanOrEqual(2);
   });
 
-  test("runs again: nothing is added twice, and a vanished posting closes after 3 runs", async () => {
+  test("runs again: nothing is added twice, and a vanished posting closes after 2 reads in a row", async () => {
     const db = openDb(":memory:");
     db.run("INSERT INTO companies (name, feed, slug) VALUES ('Wolt', 'greenhouse', 'wolt')");
     const only = ADAPTERS.filter((a) => a.feed === "greenhouse");
     const full = fixture("greenhouse-wolt") as { jobs: unknown[] };
     await ingest(db, { http: fake({ "boards/wolt": full }), adapters: only });
     const smaller = { jobs: full.jobs.slice(1) };
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       const r = await ingest(db, { http: fake({ "boards/wolt": smaller }), adapters: only });
       expect(r.feeds[0]?.added).toBe(0);
-      expect(count(db, "closed_at IS NOT NULL")).toBe(i === 2 ? 1 : 0);
+      expect(count(db, "closed_at IS NOT NULL")).toBe(i === 1 ? 1 : 0);
     }
     expect(count(db)).toBe(3);
   });
 
-  test("a feed that stops at its page cap closes nothing", async () => {
+  test("a board read at its page cap closes nothing: ads past the pages read are not gone", async () => {
     const db = openDb(":memory:");
     const only = ADAPTERS.filter((a) => a.feed === "himalayas");
-    const http = fake({ "jobs/api": fixture("himalayas-0") });
-    await ingest(db, { http, adapters: only, maxPages: 1 });
-    db.run("UPDATE postings SET last_run = -10");
-    await ingest(db, { http, adapters: only, maxPages: 1 });
+    const both = fake({ "cursor=CUR1": fixture("himalayas-1"), "jobs/api": fixture("himalayas-0") });
+    await ingest(db, { http: both, adapters: only });
+    expect(count(db, "closed_at IS NULL")).toBe(4);
+    for (let i = 0; i < 5; i++) await ingest(db, { http: both, adapters: only, maxPages: 1 });
     expect(count(db, "closed_at IS NOT NULL")).toBe(0);
+    expect(count(db, "missed > 0")).toBe(0);
+    // The same board read in full, now without the ad on page two, counts a miss for it alone.
+    const shorter = fake({ "cursor=CUR1": { jobs: [] }, "jobs/api": fixture("himalayas-0") });
+    await ingest(db, { http: shorter, adapters: only });
+    await ingest(db, { http: shorter, adapters: only });
+    expect(count(db, "closed_at IS NOT NULL")).toBe(1);
   });
 
   test("a 304 keeps what we hold open", async () => {

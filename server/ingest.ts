@@ -5,7 +5,7 @@ import { ingest } from "./feeds/ingest.ts";
 import { validatorStore } from "./feeds/store.ts";
 import type { FeedId } from "./feeds/types.ts";
 
-// bun server/ingest.ts [--companies N] [--feeds greenhouse,remotive] [--pages N]
+// bun server/ingest.ts [--companies N] [--feeds greenhouse,remotive] [--pages N] [--hourly]
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
   const i = args.indexOf(`--${name}`);
@@ -24,6 +24,7 @@ const result = await ingest(db, {
   maxCompanies: companies ? Number(companies) : undefined,
   maxPages: pages ? Number(pages) : undefined,
   only: feeds,
+  kind: args.includes("--hourly") ? "hourly" : "full",
   log: (l) => console.error(l),
 });
 

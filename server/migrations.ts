@@ -256,6 +256,14 @@ CREATE TABLE rehearsal_messages (
 CREATE INDEX rehearsal_messages_rehearsal ON rehearsal_messages(rehearsal, id);
 `,
   },
+  {
+    id: 9,
+    sql: `
+ALTER TABLE postings ADD COLUMN missed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE ingest_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'full';
+ALTER TABLE feed_runs ADD COLUMN unchanged INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

@@ -52,6 +52,11 @@ export function createHttp(o: HttpOptions = {}): Http {
   };
 
   return {
+    async check(url) {
+      const res = await once(url, { "User-Agent": o.userAgent ?? USER_AGENT, Accept: "text/html,application/json;q=0.9,*/*;q=0.5" });
+      await res.body?.cancel();
+      return { status: res.status, url: res.url || url };
+    },
     async getJson(url, opts) {
       const headers: Record<string, string> = { "User-Agent": o.userAgent ?? USER_AGENT, Accept: "application/json" };
       const known = opts?.conditional ? o.validators?.get(url) : undefined;

@@ -42,6 +42,14 @@ export type FeedRow = {
   cz: number;
   run: number;
   lastRun: { asked: number; answered: number; postings: number; error: string | null } | null;
+  /** The end of the last read that was answered, and its age in whole hours. */
+  lastGoodAt: string | null;
+  ageHours: number | null;
+  /** Ads first seen and ads closed since the last night read began. */
+  added: number;
+  closed: number;
+  /** One line when the source failed three nights in a row or came back empty; else null. */
+  warning: string | null;
 };
 
 export type Counted = { text: string; n: number };
@@ -54,6 +62,8 @@ export type Sources = {
   unread: { distinct: number; postings: number; examples: Counted[] };
   unclear: { postings: number; examples: Counted[] };
   lastRun: { id: number; startedAt: string; finishedAt: string | null } | null;
+  /** One line on how old the data is. */
+  fresh: string;
   companies: number;
 };
 
@@ -102,6 +112,8 @@ export type Application = {
   history: { from: Stage | null; to: Stage; at: string }[];
   /** The latest application draft golem prepared for the posting. */
   studio?: { id: number; status: PrepStatus } | null;
+  /** The feed no longer lists the ad. The card stays. */
+  adClosed?: boolean;
 };
 export type Board = { today: string; applications: Application[] };
 
@@ -225,6 +237,9 @@ export type MatchRow = {
   state: "new" | "moved" | "dismissed";
   hadText: boolean;
   scoredAt: string;
+  /** When newmonday first saw the ad, and whether that was today. */
+  firstSeen: string;
+  newToday: boolean;
 };
 export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string };
 export type Candidate = { posting: number; title: string; company: string; place: string; cls: string; url: string | null; postedAt: string | null; ageDays: number | null; prescore: number; stale: boolean };
@@ -244,11 +259,14 @@ export type MatchList = {
 
 const isMatchList = (v: unknown): v is MatchList => isObj(v) && Array.isArray(v["matches"]) && Array.isArray(v["candidates"]) && isObj(v["counts"]) && isObj(v["golem"]);
 
-export async function fetchMatches(q: { scope: Scope | null; verdict: Verdict | null; dismissed: boolean }): Promise<MatchList> {
+export type MatchSort = "score" | "new";
+
+export async function fetchMatches(q: { scope: Scope | null; verdict: Verdict | null; dismissed: boolean; sort?: MatchSort }): Promise<MatchList> {
   const params = new URLSearchParams();
   if (q.scope) params.set("scope", q.scope);
   if (q.verdict) params.set("verdict", q.verdict);
   if (q.dismissed) params.set("show", "dismissed");
+  if (q.sort && q.sort !== "score") params.set("sort", q.sort);
   const v = await call<unknown>("GET", `/api/matches?${params}`);
   if (!isMatchList(v)) throw new ApiError("/api/matches: not the answer expected");
   return v;
@@ -315,10 +333,12 @@ export type PrepView = {
   changedCv: { text: string; unplaced: number[] } | null;
   startedAt: string;
   finishedAt: string | null;
+  /** Only in the answer that starts a preparation: what one look at the ad's link found. */
+  adCheck?: { state: "open" | "closed" | "unknown"; notice: string | null };
 };
 
 export type StudioInfo = {
-  posting: { id: number; title: string; company: string; place: string; url: string | null; hasText: boolean };
+  posting: { id: number; title: string; company: string; place: string; url: string | null; hasText: boolean; closed?: boolean };
   hasCv: boolean;
   confirmed: boolean;
   preparation: PrepView | null;
@@ -401,6 +421,8 @@ export type Today = {
   hour: number;
   nextAt: string;
   night: Night | null;
+  /** One line on how old the feed data is. */
+  fresh?: string;
   brief: { text: string; at: string; night: number } | null;
   top: TodayMatch[];
   needs: {

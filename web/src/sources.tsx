@@ -111,6 +111,9 @@ function Unread({ s }: { s: Sources }) {
   );
 }
 
+/** "5 h ago", "2 days ago". */
+const ago = (hours: number): string => (hours < 1 ? "under an hour ago" : hours < 48 ? `${hours} h ago` : `${Math.floor(hours / 24)} days ago`);
+
 function status(f: FeedRow): string {
   if (!f.lastRun) return "not read yet";
   if (f.lastRun.error && f.lastRun.answered === 0) return `failed: ${f.lastRun.error}`;
@@ -132,6 +135,8 @@ function FeedTable({ s }: { s: Sources }) {
             <th className="n">remote, open to you</th>
             <th className="n">rest of country</th>
             <th className="n">remote, unclear</th>
+            <th title="the last read the feed answered">last good read</th>
+            <th className="n" title="ads first seen and ads closed since the last night read">added / closed</th>
             <th>last run</th>
           </tr>
         </thead>
@@ -141,7 +146,7 @@ function FeedTable({ s }: { s: Sources }) {
             if (f.group !== s.feeds[i - 1]?.group) {
               rows.push(
                 <tr className="grp" key={`g-${f.group}`}>
-                  <td colSpan={8}>{GROUPS[f.group] ?? f.group}</td>
+                  <td colSpan={10}>{GROUPS[f.group] ?? f.group}</td>
                 </tr>,
               );
             }
@@ -154,7 +159,18 @@ function FeedTable({ s }: { s: Sources }) {
                 <td className="n k">{fmt(f.rok)}</td>
                 <td className="n">{fmt(f.cz)}</td>
                 <td className="n">{fmt(f.run)}</td>
-                <td className={f.lastRun?.error ? "faint err" : "faint"}>{status(f)}</td>
+                <td className="faint" title={f.lastGoodAt ?? undefined}>
+                  {f.ageHours === null ? "never" : ago(f.ageHours)}
+                </td>
+                <td className="n">{f.lastGoodAt ? `+${fmt(f.added)} / −${fmt(f.closed)}` : "–"}</td>
+                <td className={f.lastRun?.error ? "faint err" : "faint"}>
+                  {status(f)}
+                  {f.warning ? (
+                    <span className="tag warn" role="status">
+                      {f.warning}
+                    </span>
+                  ) : null}
+                </td>
               </tr>,
             );
             return rows;
@@ -285,6 +301,7 @@ export function SourcesScreen() {
           </button>
         ))}
       </div>
+      {s.lastRun ? <p className="cmt">{s.fresh}</p> : null}
       {!s.lastRun ? <p className="hidnote">No run yet. Run `just ingest` to read the feeds; this page then shows what each gave.</p> : null}
       <div className="pgrid">
         <Funnel s={s} />

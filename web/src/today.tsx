@@ -262,6 +262,7 @@ export function TodayScreen({ onChange }: { onChange: () => void }) {
             <h2 className="ptitle" id="brief-h">
               The brief
             </h2>
+            {today.fresh ? <p className="faint">{today.fresh}</p> : null}
             {today.brief ? (
               <>
                 <p className="brief">{today.brief.text}</p>

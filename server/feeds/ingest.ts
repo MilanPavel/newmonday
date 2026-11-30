@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { ADAPTERS, adapterOf, isCompanyFeed } from "./adapters.ts";
 import { resolveHome, type Person } from "./home.ts";
-import { closeStale, lastRunId, seedCompanies, syncHome, touchSource, upsertPosting } from "./store.ts";
+import { EMPTY_DOUBT, lastRunId, markMissing, openCount, seedCompanies, syncHome, touchSource, upsertPosting } from "./store.ts";
 import { COMPANY_FEEDS, type Adapter, type FeedId, type FetchResult, type Http } from "./types.ts";
 
 export type IngestOptions = {
@@ -13,11 +13,14 @@ export type IngestOptions = {
   /** Page cap for the feeds with pages. */
   maxPages?: number;
   adapters?: Adapter[];
+  /** "hourly" reads only the feeds that give validators (an ETag or a change date), so most answers are a 304. Default "full". */
+  kind?: ReadKind;
   now?: () => Date;
   log?: (line: string) => void;
 };
 
-export type FeedSummary = { feed: FeedId; asked: number; answered: number; postings: number; added: number; duplicates: number; error: string | null };
+export type ReadKind = "full" | "hourly";
+export type FeedSummary = { feed: FeedId; asked: number; answered: number; unchanged: number; postings: number; added: number; duplicates: number; error: string | null };
 export type IngestResult = { run: number; feeds: FeedSummary[]; person: Person };
 
 type CompanyRow = { id: number; name: string; feed: string; slug: string };
@@ -48,12 +51,13 @@ function pickCompanies(rows: CompanyRow[], max: number | undefined): CompanyRow[
 export async function ingest(db: Database, o: IngestOptions): Promise<IngestResult> {
   const log = o.log ?? (() => undefined);
   const now = () => (o.now?.() ?? new Date()).toISOString();
-  const adapters = (o.adapters ?? ADAPTERS).filter((a) => !o.only || o.only.includes(a.feed));
+  const kind = o.kind ?? "full";
+  const adapters = (o.adapters ?? ADAPTERS).filter((a) => (!o.only || o.only.includes(a.feed)) && (kind === "full" || a.validators));
   seedCompanies(db);
   const person = resolveHome(db);
   syncHome(db, person);
 
-  const run = Number(db.query("INSERT INTO ingest_runs (started_at) VALUES (?)").run(now()).lastInsertRowid);
+  const run = Number(db.query("INSERT INTO ingest_runs (started_at, kind) VALUES (?, ?)").run(now(), kind).lastInsertRowid);
 
   const wanted = adapters.filter((a) => isCompanyFeed(a.feed)).map((a) => a.feed);
   const rows = db
@@ -65,7 +69,7 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
   ];
 
   const sums = new Map<FeedId, FeedSummary>();
-  for (const a of adapters) sums.set(a.feed, { feed: a.feed, asked: 0, answered: 0, postings: 0, added: 0, duplicates: 0, error: null });
+  for (const a of adapters) sums.set(a.feed, { feed: a.feed, asked: 0, answered: 0, unchanged: 0, postings: 0, added: 0, duplicates: 0, error: null });
 
   // Every task goes through the one request limiter inside `http`, so this is as polite as one at a time per slot.
   await Promise.all(
@@ -86,8 +90,10 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
       }
       const at = now();
       sum.answered++;
-      if (res.notModified) touchSource(db, adapter.feed, source, run, at);
-      else {
+      if (res.notModified) {
+        sum.unchanged++;
+        touchSource(db, adapter.feed, source, run, at);
+      } else {
         db.transaction(() => {
           for (const p of res.postings) {
             const r = upsertPosting(db, p, source, run, at, person);
@@ -96,16 +102,19 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
           }
         })();
         sum.postings += res.postings.length;
-        // A feed that gave only part of its list (a page cap) cannot tell us what closed.
-        if (!res.truncated) closeStale(db, adapter.feed, company ? source : null, run, at);
+        // Only a read that gave the whole list can say what is gone. A read cut at a page cap cannot, and an
+        // answer with no ads from a source that holds many is more likely a broken feed than a closed company.
+        const scope = company ? source : null;
+        const doubted = res.postings.length === 0 && openCount(db, adapter.feed, scope) >= EMPTY_DOUBT;
+        if (!res.truncated && !doubted) markMissing(db, adapter.feed, scope, run, at);
       }
       if (company) db.query("UPDATE companies SET last_ok = ?, last_error = NULL WHERE id = ?").run(at, company.id);
       log(`${label}: ${res.notModified ? "not modified" : `${res.postings.length} postings`}`);
     }),
   );
 
-  const ins = db.query("INSERT INTO feed_runs (run, feed, asked, answered, postings, added, duplicates, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-  for (const s of sums.values()) ins.run(run, s.feed, s.asked, s.answered, s.postings, s.added, s.duplicates, s.error);
+  const ins = db.query("INSERT INTO feed_runs (run, feed, asked, answered, unchanged, postings, added, duplicates, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  for (const s of sums.values()) ins.run(run, s.feed, s.asked, s.answered, s.unchanged, s.postings, s.added, s.duplicates, s.error);
   db.query("UPDATE ingest_runs SET finished_at = ? WHERE id = ?").run(now(), run);
   return { run, feeds: [...sums.values()], person };
 }

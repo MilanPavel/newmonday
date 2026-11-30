@@ -56,6 +56,8 @@ export type Followed = { name: string; slug: string };
 /** What an adapter may do with the network. */
 export type Http = {
   getJson(url: string, opts?: { conditional?: boolean }): Promise<{ json: unknown } | { notModified: true }>;
+  /** One request to a page, redirects followed, the body not read: its status and where it ended. Throws when nothing answers. */
+  check?(url: string): Promise<{ status: number; url: string }>;
 };
 
 /** What a detail call needs to find one posting again. */
@@ -66,6 +68,8 @@ export type Adapter = {
   /** Shown on the Sources screen. */
   name: string;
   group: "boards" | "remote";
+  /** The feed answers a conditional request (ETag or Last-Modified), so the hourly read may ask it at no cost. */
+  validators?: true;
   /** (company or nothing) → postings: a company feed takes the company, a board feed takes nothing. */
   fetch(company: Followed | undefined, http: Http, opts?: { maxPages?: number }): Promise<FetchResult>;
   /**
