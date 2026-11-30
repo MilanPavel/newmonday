@@ -298,3 +298,21 @@ describe("the Pipeline screen", () => {
     expect(result.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });
 });
+
+describe("the interview of a card", () => {
+  test("a card with a date links to its pack, and the panel saves the interview fields", async () => {
+    apps = [card(1, "Data Engineer", "interview", 0, { interview: { date: "2026-12-03", time: "10:00", minutes: 60, round: 2, rounds: 3, kind: "technical", place: "online" } }), card(2, "Analyst", "applied", 0)];
+    const { container } = render(<App />);
+    await ready();
+    const prep = screen.getAllByRole("link", { name: /^prep/ });
+    expect(prep).toHaveLength(1);
+    expect(prep[0]?.getAttribute("href")).toBe("#prep/a/1");
+    fireEvent.click(screen.getByRole("button", { name: /Analyst/ }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-12-09" } });
+    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "technical" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the interview" }));
+    await waitFor(() => expect(calls.some((c) => c.startsWith("PATCH /api/applications/2") && c.includes('"interviewDate":"2026-12-09"') && c.includes('"interviewKind":"technical"'))).toBe(true));
+    const result = await axe.run(container, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
+    expect(result.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+});

@@ -5,20 +5,21 @@ import { Mark, Wordmark } from "./logo.tsx";
 import { PipelineScreen } from "./pipeline.tsx";
 import { ProfileScreen } from "./profile.tsx";
 import { PrepScreen } from "./rehearsal.tsx";
-import { NAV, NAV_OF, prepOf, ROUTES, routeOf, SIDE, START, STUDIO, studioOf, type RouteKey } from "./routes.ts";
+import { InterviewPrep } from "./prep.tsx";
+import { NAV, NAV_OF, prepOf, prepRouteOf, ROUTES, routeOf, SIDE, START, STUDIO, studioOf, type RouteKey } from "./routes.ts";
 import { SourcesScreen } from "./sources.tsx";
 import { StartScreen } from "./start.tsx";
 import { StudioScreen } from "./studio.tsx";
 import { TodayScreen } from "./today.tsx";
 
-function useRoute(): { route: RouteKey; posting: number | null; card: number | null } {
+function useRoute(): { route: RouteKey; posting: number | null; card: number | null; hash: string } {
   const [hash, setHash] = useState(() => window.location.hash);
   useEffect(() => {
     const on = () => setHash(window.location.hash);
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  return { route: routeOf(hash), posting: studioOf(hash), card: prepOf(hash) };
+  return { route: routeOf(hash), posting: studioOf(hash), card: prepOf(hash), hash };
 }
 
 function useStats(): { stats: Stats; live: boolean; tick: number; refresh: () => void } {
@@ -131,7 +132,8 @@ function Header({ route, stats, trouble }: { route: RouteKey; stats: Stats; trou
 }
 
 export function App() {
-  const { route, posting, card } = useRoute();
+  const { route, posting, card, hash } = useRoute();
+  const prep = route === "prep" ? prepRouteOf(hash) : null;
   const { stats, live, tick, refresh } = useStats();
   const trouble = useFeedTrouble(tick);
   const profile = useFirstRun(tick);
@@ -147,6 +149,13 @@ export function App() {
             <TodayScreen stats={stats} onChange={refresh} />
           </section>
         </main>
+      ) : prep && prep.kind !== "rehearse" ? (
+        // Interview prep runs edge to edge as well: the list and a pack each scroll on their own.
+        <main className="main fill">
+          <section className="view" data-route="prep" aria-label="Interview prep">
+            <InterviewPrep route={prep} onChange={refresh} />
+          </section>
+        </main>
       ) : (
         <main className="main">
           <section className="view" data-route={route} aria-labelledby="view-title">
@@ -160,7 +169,12 @@ export function App() {
             ) : route === "profile" ? (
               <ProfileScreen onChange={refresh} stats={stats} live={live} />
             ) : route === "prep" ? (
-              <PrepScreen posting={card} onChange={refresh} />
+              <>
+                <a className="pr-lnk-back" href="#prep">
+                  ← All interviews
+                </a>
+                <PrepScreen posting={card} onChange={refresh} />
+              </>
             ) : route === "studio" && posting !== null ? (
               <StudioScreen key={posting} posting={posting} onChange={refresh} />
             ) : (
