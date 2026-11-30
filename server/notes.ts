@@ -33,9 +33,23 @@ export function siteShort(s: SiteRun): string {
   return `${s.name}: ${s.reason ? plainReason(s.reason) : s.status === "failed" ? "failed" : "not reached"}`;
 }
 
+/** What golem says when the model's answer does not fit the schema (pydantic text, field names): never shown as it is. */
+const SCHEMA_MISS = /does not fit the schema|validation errors? for|field required|input should be|json_invalid/i;
+
+/** Why a scoring run failed, in plain words: a schema miss is said plainly, any other reason as it is. */
+export function scoutReason(raw: string): string {
+  return SCHEMA_MISS.test(raw) ? "the model's answers could not be used" : raw;
+}
+
+/** "2 postings could not be scored", or "" when every posting was scored. */
+export function unscoredLine(n: number | undefined): string {
+  return n && n > 0 ? `${n} ${n === 1 ? "posting" : "postings"} could not be scored` : "";
+}
+
 /** The short form of a step's note: the first sentence; for the job-site search a few words per site. */
 export function shortNote(key: string, note: string, sites: SiteRun[]): string {
   if (key === "mcp" && sites.length > 0) return firstSentence(sites.map(siteShort).join("; "), 400);
+  if (key === "scout") return firstSentence(scoutReason(note));
   return firstSentence(note);
 }
 

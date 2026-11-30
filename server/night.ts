@@ -10,7 +10,7 @@ import { candidates, personScope, type Pick } from "./matches.ts";
 import type { NightPrep, PrepBuilder } from "./prep.ts";
 import { correctRefusedRuns, purgeFinds, type SiteRun } from "./mcp.ts";
 import { McpScout, scoutLine } from "./scout.ts";
-import { cleanHeadline, officesLine, shortNote, stripSkippedSites } from "./notes.ts";
+import { cleanHeadline, officesLine, scoutReason, shortNote, stripSkippedSites, unscoredLine } from "./notes.ts";
 import { activeGeocoder, type Geocoder } from "./geocode.ts";
 import { placesStep, type OfficesTally, type PlacesCaps } from "./placesStep.ts";
 import { DEFAULT_BUDGET, DEFAULT_HOUR, MAX_BUDGET, ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
@@ -29,7 +29,7 @@ const MAX_BRIEF = 4000;
 export type StepKey = "ingest" | "mcp" | "pick" | "scout" | "places";
 export type StepStatus = "waiting" | "running" | "done" | "failed" | "skipped";
 /** `note` is the full text; `short` is the first sentence (at most 160 characters), made when the night is read, so older nights have it too. */
-export type NightStep = { key: StepKey; title: string; status: StepStatus; note: string; short: string; /** Only the places step: what its offices reading did. */ offices?: OfficesTally };
+export type NightStep = { key: StepKey; title: string; status: StepStatus; note: string; short: string; /** Only the places step: what its offices reading did. */ offices?: OfficesTally; /** Only the scout step: how many picked postings got no score. */ unscored?: number };
 export type Trigger = "timer" | "manual" | "catch-up";
 export type NightState = "running" | "done" | "failed";
 
@@ -55,6 +55,8 @@ export type NightView = {
   mcp: SiteRun[];
   /** What the offices reading of the night adds to its one-line summary ("2 offices found", "offices not read: …"); "" when there is nothing to say. */
   officesLine: string;
+  /** "2 postings could not be scored"; "" when every picked posting was scored. Those are picked again the next night. */
+  unscoredLine: string;
   /** The packs refreshed before the interview day, with their own cap (the person's `prep_cap`). It never fails the night. */
   prep: NightPrep | null;
   error: string | null;
@@ -167,6 +169,7 @@ function view(r: Row): NightView {
     top: json<number[]>(r.top, []),
     mcp,
     officesLine: officesLine(steps.find((s) => s.key === "places")?.offices),
+    unscoredLine: unscoredLine(steps.find((s) => s.key === "scout")?.unscored),
     prep: ((p) => (p && "packs" in p ? p : null))(json<NightPrep | null>(r.prep, null)),
     error: r.error,
   };
@@ -319,9 +322,10 @@ export class NightShift {
     for (const w of waiting) w();
   }
 
-  private step(l: Live, key: StepKey, status: StepStatus, note = "", offices?: OfficesTally): void {
-    this.save(l, { steps: l.night.steps.map((s) => (s.key === key ? { ...s, status, note, ...(offices ? { offices } : {}) } : s)) });
+  private step(l: Live, key: StepKey, status: StepStatus, note = "", offices?: OfficesTally, unscored?: number): void {
+    this.save(l, { steps: l.night.steps.map((s) => (s.key === key ? { ...s, status, note, ...(offices ? { offices } : {}), ...(unscored ? { unscored } : {}) } : s)) });
     if (offices) l.night.officesLine = officesLine(offices);
+    if (unscored) l.night.unscoredLine = unscoredLine(unscored);
   }
 
   /** The night as it changes: a snapshot now, one after each change, ending with the night. Nothing when there was none. */
@@ -476,7 +480,8 @@ export class NightShift {
     }
     db.query("INSERT OR REPLACE INTO runs (golem_run_id, kind, person, status, started_at) VALUES (?, 'nightly_scout', ?, 'submitted', ?)").run(id, PERSON, this.d.now().toISOString());
     db.query("UPDATE nights SET run = ? WHERE id = ?").run(id, l.night.id);
-    const fail = (why: string) => {
+    const fail = (raw: string) => {
+      const why = scoutReason(raw);
       finishRun(db, id, "failed", why, null, this.d.now());
       this.step(l, "scout", "failed", why);
     };
@@ -510,7 +515,8 @@ export class NightShift {
       const brief = typeof out?.brief === "string" ? out.brief.trim().slice(0, MAX_BRIEF) : "";
       finishRun(db, id, "completed", null, { scores: saved.length }, this.d.now());
       this.save(l, { scored: saved.length, top, brief, headline: brief ? cleanHeadline(out?.headline) : "" });
-      this.step(l, "scout", "done", `${saved.length} of ${p.rows.length} scored${brief ? ", brief written" : ", golem wrote no brief"}`);
+      const unscored = p.rows.length - saved.length;
+      this.step(l, "scout", "done", `${saved.length} of ${p.rows.length} scored${brief ? ", brief written" : ", golem wrote no brief"}${unscored > 0 ? `, ${unscoredLine(unscored)}` : ""}`, undefined, unscored);
     } catch (e) {
       fail(reason(e));
     }

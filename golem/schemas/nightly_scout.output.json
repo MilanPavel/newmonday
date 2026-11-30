@@ -22,6 +22,10 @@
           "title": "Gaps",
           "type": "array"
         },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
         "verdict": {
           "enum": [
             "strong",
@@ -30,18 +34,14 @@
           ],
           "title": "Verdict",
           "type": "string"
-        },
-        "id": {
-          "title": "Id",
-          "type": "string"
         }
       },
       "required": [
         "score",
         "reasons",
         "gaps",
-        "verdict",
-        "id"
+        "id",
+        "verdict"
       ],
       "title": "Scored",
       "type": "object"
@@ -70,6 +70,14 @@
       "description": "Plain text, at most 60 words.",
       "title": "Brief",
       "type": "string"
+    },
+    "unscored": {
+      "description": "Ids of postings that could not be scored.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Unscored",
+      "type": "array"
     }
   },
   "required": [
