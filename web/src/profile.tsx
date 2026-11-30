@@ -363,6 +363,9 @@ const PROFILE_FIELDS = [
 function Night({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) => void }) {
   return (
     <Section id="p-night" title="Night shift" lead="Each night newMonday reads the feeds, then golem scores the best new postings and writes the brief.">
+      <p className="pf-aside">
+        What the run is doing now, its steps and these limits: <a href="#sources">Sources, Run</a>.
+      </p>
       <Row label="Runs at" htmlFor="pf-hour">
         <select id="pf-hour" className="pf-in short" value={draft.hour} onChange={(e) => set({ hour: Number(e.target.value) })}>
           {Array.from({ length: 24 }, (_, h) => (

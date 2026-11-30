@@ -88,7 +88,7 @@ const audit = async (container: HTMLElement) => {
 
 describe("Sources, the overview", () => {
   test("the line, the funnel with its blue and black steps, the nights, the map and last night feed by feed, problems first", async () => {
-    const { container } = open("#sources");
+    const { container } = open("#sources/overview");
     expect(await screen.findByText("From every ad to the few that matter")).toBeTruthy();
     expect(document.querySelector(".src-sub")?.textContent).toContain("3 feeds · 3 companies followed · 38 open postings");
     expect(document.querySelector(".src-sub")?.textContent).toContain("1 failed · 1 need a look");
@@ -102,17 +102,17 @@ describe("Sources, the overview", () => {
   });
 
   test("the scope switch asks for that scope and keeps it in the address", async () => {
-    open("#sources");
+    open("#sources/overview");
     await screen.findByText("From every ad to the few that matter");
     fireEvent.click(screen.getByRole("button", { name: "Europe" }));
     await waitFor(() => expect(calls).toContain("GET /api/sources/overview?scope=europe"));
-    expect(window.location.hash).toBe("#sources?scope=europe");
+    expect(window.location.hash).toBe("#sources/overview?scope=europe");
     expect(screen.getByRole("button", { name: "Europe" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   test("when the overview fails it says so and offers to try again", async () => {
     failing.add("/api/sources/overview");
-    open("#sources");
+    open("#sources/overview");
     expect(await screen.findByText(/The overview did not load/)).toBeTruthy();
     failing.clear();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -172,7 +172,7 @@ describe("Sources, the researcher", () => {
     expect(within(note.closest("p")!).getByRole("button", { name: "copy the rules" })).toBeTruthy();
     await audit(container);
     unmount();
-    open("#sources");
+    open("#sources/overview");
     expect(await screen.findByText(WORDS)).toBeTruthy();
   });
 

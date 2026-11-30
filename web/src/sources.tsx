@@ -3,6 +3,7 @@ import "./sources.css";
 import { getFeeds, getOverview, getPlaces, getSites, SCOPE_KEYS, type McpView, type Overview, type Scope } from "./sources-api.ts";
 import { FeedsTab, SitesTab } from "./sources-feeds.tsx";
 import { CompaniesTab, PlacesTab, PostingsTab, type PostingFilter } from "./sources-lists.tsx";
+import { RunTab } from "./sources-run.tsx";
 import { OverviewTab } from "./sources-overview.tsx";
 import { hashOf, parseRoute, TABS, type SourcesRoute, type TabKey } from "./sources-route.ts";
 import { Empty, Failed, fmt, readWords, scopeLabel, Skeleton, TipLayer, useLoad } from "./sources-ui.tsx";
@@ -53,13 +54,13 @@ export function SourcesScreen() {
   return (
     <TipLayer>
       <Sub data={data} error={ov.error} />
-      <div className="src-scope seg" role="group" aria-label="Scope: which postings count">
+      {route.tab === "run" ? null : <div className="src-scope seg" role="group" aria-label="Scope: which postings count">
         {SCOPE_KEYS.map((k) => (
           <button key={k} type="button" className={k === scope ? "on" : undefined} aria-pressed={k === scope} onClick={() => go({ scope: k }, true)}>
             {data || k !== "country" ? scopeLabel(k, cc) : "my country"}
           </button>
         ))}
-      </div>
+      </div>}
       <nav className="subtabs" aria-label="Sources sections">
         {TABS.map((t) => (
           <a key={t.key} href={tabHref(t.key)} className={route.tab === t.key ? "on" : undefined} aria-current={route.tab === t.key ? "true" : undefined}>
@@ -69,7 +70,9 @@ export function SourcesScreen() {
         ))}
       </nav>
       <div className="src-body" data-tab={route.tab}>
-        {route.tab === "overview" ? (
+        {route.tab === "run" ? (
+          <RunTab runId={route.id ? Number(route.id) : null} hrefOfRun={(id) => hashOf({ ...route, tab: "run", id: id === null ? null : String(id), ...NO_FILTERS })} />
+        ) : route.tab === "overview" ? (
           ov.error && !data ? (
             <Failed what="The overview" error={ov.error} onRetry={ov.reload} />
           ) : !data || !scope ? (
