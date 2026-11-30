@@ -1,4 +1,4 @@
-import { HttpError, type Http } from "./types.ts";
+import { HttpError, type Http, type RequestOptions } from "./types.ts";
 
 /** A generic agent string: it names no person and no product beyond the kind of job. */
 export const USER_AGENT = "job-feed-check/0.1";
@@ -54,15 +54,30 @@ export function createHttp(o: HttpOptions = {}): Http {
   };
 
   /** One polite GET: validators sent and kept when asked, 429 and 503 tried again, other errors thrown. */
-  const get = async (url: string, accept: string, opts?: { conditional?: boolean }): Promise<{ res: Response } | { notModified: true }> => {
+  const get = async (url: string, accept: string, opts?: RequestOptions): Promise<{ res: Response } | { notModified: true }> => {
+    const began = performance.now();
+    const out = { url, status: 0, retries: 0, notModified: false };
+    try {
+      return await tries(url, accept, opts, out);
+    } finally {
+      opts?.report?.({ ...out, ms: Math.round(performance.now() - began) });
+    }
+  };
+
+  const tries = async (url: string, accept: string, opts: RequestOptions | undefined, out: { status: number; retries: number; notModified: boolean }): Promise<{ res: Response } | { notModified: true }> => {
     const headers: Record<string, string> = { "User-Agent": o.userAgent ?? USER_AGENT, Accept: accept };
     const known = opts?.conditional ? o.validators?.get(url) : undefined;
     if (known?.etag) headers["If-None-Match"] = known.etag;
     if (known?.lastModified) headers["If-Modified-Since"] = known.lastModified;
     for (let attempt = 0; ; attempt++) {
       const res = await once(url, headers);
-      if (res.status === 304) return { notModified: true };
+      out.status = res.status;
+      if (res.status === 304) {
+        out.notModified = true;
+        return { notModified: true };
+      }
       if ((res.status === 429 || res.status === 503) && attempt < retries) {
+        out.retries++;
         // Honour Retry-After, else back off 2s, 4s, 8s; never wait more than a minute.
         const after = Number(res.headers.get("retry-after"));
         await res.body?.cancel();

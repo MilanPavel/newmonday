@@ -54,11 +54,17 @@ export type FetchResult = {
 
 export type Followed = { name: string; slug: string };
 
+/** How one request ended: the last status (0 when nothing answered), how many times a 429 or 503 made it try again, and the time from the first try to the end. */
+export type RequestOutcome = { url: string; status: number; retries: number; ms: number; notModified: boolean };
+
+/** Options of one request. `report` hears how it ended; ingest passes it, so adapters call the client as before. */
+export type RequestOptions = { conditional?: boolean; report?: (o: RequestOutcome) => void };
+
 /** What an adapter may do with the network. */
 export type Http = {
-  getJson(url: string, opts?: { conditional?: boolean }): Promise<{ json: unknown } | { notModified: true }>;
+  getJson(url: string, opts?: RequestOptions): Promise<{ json: unknown } | { notModified: true }>;
   /** The same for a text answer (the XML of Personio), with the same limiter, validators and back-off. */
-  getText?(url: string, opts?: { conditional?: boolean }): Promise<{ text: string } | { notModified: true }>;
+  getText?(url: string, opts?: RequestOptions): Promise<{ text: string } | { notModified: true }>;
   /** One request to a page, redirects followed, the body not read: its status and where it ended. Throws when nothing answers. */
   /** True when a validator (ETag or Last-Modified) is stored for the url, so a conditional request can end in a 304. */
   known?(url: string): boolean;

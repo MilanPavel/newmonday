@@ -2,9 +2,8 @@ import type { Database } from "bun:sqlite";
 import { dayOf, Refused } from "./applications.ts";
 import { ADAPTERS } from "./feeds/adapters.ts";
 import { SCOPE_CLASSES, type Person } from "./feeds/home.ts";
-import { classify } from "./feeds/places.ts";
 import { KIND_MIN, prescore } from "./feeds/prescore.ts";
-import { dedupKey, dedupPrefix, flag, stored } from "./feeds/store.ts";
+import { classified, dedupKey, dedupPrefix, flag, stored } from "./feeds/store.ts";
 import { MAX_TEXT, toPlainText } from "./feeds/text.ts";
 import { stripContacts } from "./golem/strip.ts";
 import { ensurePerson, PERSON } from "./profile.ts";
@@ -105,8 +104,8 @@ export function storeFinds(db: Database, owner: number, person: Person, finds: F
   const inScope = classes.map((c) => `'${c}'`).join(",");
   const insert = db.query(
     `INSERT INTO postings (feed, feed_id, source, company, title, url, posted_at, place_raw, places, remote, scope_hint, cc_hint, unread, place_label,
-       scope_class, prescore, dedup_key, raw, first_seen, last_seen, last_run, text, text_from, owner)
-     VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, '[]', NULL, ?, ?, ?, ?, ?, '{}', ?, ?, 0, ?, 'mcp', ?)`,
+       scope_class, place_step, prescore, dedup_key, raw, first_seen, last_seen, last_run, text, text_from, owner)
+     VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, '[]', NULL, ?, ?, ?, ?, ?, ?, '{}', ?, ?, 0, ?, 'mcp', ?)`,
   );
   db.transaction(() => {
     for (const f of finds) {
@@ -121,8 +120,8 @@ export function storeFinds(db: Database, owner: number, person: Person, finds: F
         res.seen++;
         continue;
       }
-      const { sp, unread } = stored({ place: { text: f.place, remote: null } });
-      const { cls, label } = classify(sp, person);
+      const { sp, unread, fromFeed } = stored({ place: { text: f.place, remote: null } });
+      const { cls, label, step } = classified(sp, person, fromFeed);
       const score = prescore(f.title, person.roles);
       if (!classes.includes(cls) || score < KIND_MIN) {
         res.dropped++;
@@ -142,7 +141,7 @@ export function storeFinds(db: Database, owner: number, person: Person, finds: F
         res.duplicates++;
         continue;
       }
-      insert.run(f.source, f.id, f.company, f.title, f.link, f.posted, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(unread), label, cls, score, dedupKey(f.company, f.title, f.place), at, at, f.text, owner);
+      insert.run(f.source, f.id, f.company, f.title, f.link, f.posted, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(unread), label, cls, step, score, dedupKey(f.company, f.title, f.place), at, at, f.text, owner);
       res.added++;
     }
   })();

@@ -32,7 +32,7 @@ describe("migration 3", () => {
     db.run("INSERT INTO people (id, name) VALUES (1, 'me')");
     for (const n of [1, 2, 3]) db.run(`INSERT INTO postings (id, feed, company, title, url, first_seen, last_seen) VALUES (${n}, 'f', 'c', 't${n}', 'u${n}', 'x', 'x')`);
     db.run("INSERT INTO applications (person, posting, stage, updated_at) VALUES (1, 1, 'draft', '2026-11-01T00:00:00Z'), (1, 2, 'draft', '2026-11-02T00:00:00Z'), (1, 3, 'applied', '2026-11-03T00:00:00Z')");
-    expect(migrate(db)).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(migrate(db)).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11]);
     const rows = db.query("SELECT posting, stage, position, stage_since FROM applications ORDER BY posting").all();
     expect(rows).toEqual([
       { posting: 1, stage: "drafting", position: 0, stage_since: "2026-11-01T00:00:00Z" },

@@ -17,6 +17,7 @@ import { searchPlaces } from "./feeds/places.ts";
 import { resolveHome, scopeSql } from "./feeds/home.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
 import { companies, postings, scopeOf, sources } from "./feeds/queries.ts";
+import { companyRows, feedDetail, feedRows, overview, placesNotRead, postingReasoning, sourcePostings } from "./feeds/pipeline.ts";
 import { seedCompanies, syncHome } from "./feeds/store.ts";
 import { mcpView, setSiteEnabled } from "./mcp.ts";
 import type { Adapter, Http } from "./feeds/types.ts";
@@ -409,6 +410,28 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       throw err;
     }
   };
+  /** The Sources screen's data beyond `/api/sources`: the overview, the feeds, the companies, the postings and one posting's reasoning, the places not read. */
+  const sourcesApi = (rest: string, q: URLSearchParams): Response => {
+    const limitOf = (max: number, fallback: number): number => Math.min(max, Math.max(1, Number(q.get("limit")) || fallback));
+    if (rest === "overview") return json(overview(db, q.get("scope"), now()));
+    if (rest === "feeds") return json({ feeds: feedRows(db, now()) });
+    const feed = rest.match(/^feeds\/([a-z]+)$/);
+    if (feed) {
+      const detail = feedDetail(db, feed[1] as string, now());
+      return detail ? json(detail) : json({ error: "no such feed" }, 404);
+    }
+    if (rest === "companies") return json({ companies: companyRows(db, scopeOf(db, q.get("scope")), q.get("feed") ?? undefined, q.get("q") ?? "") });
+    if (rest === "postings") {
+      return json(sourcePostings(db, { q: q.get("q") ?? "", scope: scopeOf(db, q.get("scope")), feed: q.get("feed"), cls: q.get("class"), place: q.get("place"), after: q.get("after"), limit: limitOf(200, 80) }));
+    }
+    const posting = rest.match(/^postings\/(\d+)$/);
+    if (posting) {
+      const one = postingReasoning(db, Number(posting[1]), now());
+      return one ? json(one) : json({ error: "no such posting" }, 404);
+    }
+    if (rest === "places") return json(placesNotRead(db, { q: q.get("q") ?? "", limit: limitOf(500, 50) }));
+    return json({ error: "not found" }, 404);
+  };
   const api = async (req: Request, url: URL): Promise<Response> => {
     const path = url.pathname;
     const q = url.searchParams;
@@ -441,6 +464,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     }
     if (path === "/api/stats") return json(stats(db, now()));
     if (path === "/api/sources") return json(sources(db, q.get("scope"), now()));
+    if (path.startsWith("/api/sources/")) return sourcesApi(path.slice("/api/sources/".length), q);
     if (path === "/api/companies") return json({ companies: companies(db) });
     if (path === "/api/postings") {
       const limit = Math.min(200, Math.max(1, Number(q.get("limit")) || 80));

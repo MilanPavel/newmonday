@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { scopeHintOf } from "./adapters.ts";
 import seed from "./data/companies.json";
 import type { Person } from "./home.ts";
-import { classify, readPlaces, type Place, type StoredPlace } from "./places.ts";
+import { classifyVia, readPlaces, readText, stepOf, type Place, type PlaceStep, type StoredPlace } from "./places.ts";
 import { prescore } from "./prescore.ts";
 import type { FeedPosting, Followed } from "./types.ts";
 import type { ValidatorStore } from "./http.ts";
@@ -41,13 +41,20 @@ export const dedupKey = (company: string, title: string, place: string): string 
 /** The key's company and title part, for a `LIKE` over every place: a search may spell the place another way than the feed. It holds only letters, digits, spaces and "|", so nothing in it is a wildcard. */
 export const dedupPrefix = (company: string, title: string): string => `${norm(company)}|${norm(title)}|%`;
 
-export const stored = (p: Pick<FeedPosting, "place">): { sp: StoredPlace; unread: string[] } => {
+export const stored = (p: Pick<FeedPosting, "place">): { sp: StoredPlace; unread: string[]; fromFeed: boolean } => {
   const read = readPlaces(p.place);
   return {
     sp: { text: p.place.text, places: read.places, remote: p.place.remote, scopeHint: scopeHintOf(p.place), ccHint: p.place.ccHint ?? null },
     unread: read.unread,
+    fromFeed: read.fromFeed === true,
   };
 };
+
+/** Classify a place and name the reader step that decided it. */
+export function classified(sp: StoredPlace, person: Person, fromFeed: boolean): { cls: string; label: string; step: PlaceStep } {
+  const { cls, label, via } = classifyVia(sp, person);
+  return { cls, label, step: stepOf(via, fromFeed) };
+}
 
 export type UpsertResult = "added" | "seen" | "duplicate";
 
@@ -56,8 +63,8 @@ export type UpsertResult = "added" | "seen" | "duplicate";
  * A posting seen again gets its last_seen and run, and opens again if it had been closed.
  */
 export function upsertPosting(db: Database, p: FeedPosting, source: string, run: number, now: string, person: Person): UpsertResult {
-  const { sp, unread } = stored(p);
-  const { cls, label } = classify(sp, person);
+  const { sp, unread, fromFeed } = stored(p);
+  const { cls, label, step } = classified(sp, person, fromFeed);
   const key = dedupKey(p.company, p.title, p.place.text);
   const refresh = { now, run };
 
@@ -65,22 +72,26 @@ export function upsertPosting(db: Database, p: FeedPosting, source: string, run:
   if (byId) {
     db.query(
       `UPDATE postings SET title = ?, url = ?, posted_at = ?, place_raw = ?, places = ?, remote = ?, scope_hint = ?, cc_hint = ?, unread = ?,
-         place_label = ?, scope_class = ?, prescore = ?, dedup_key = ?, last_seen = ?, last_run = ?, closed_at = NULL, missed = 0,
+         place_label = ?, scope_class = ?, place_step = ?, prescore = ?, dedup_key = ?, last_seen = ?, last_run = ?, closed_at = NULL, missed = 0,
          text = CASE WHEN ? <> '' THEN ? ELSE text END, text_from = CASE WHEN ? <> '' THEN 'list' ELSE text_from END WHERE id = ?`,
-    ).run(p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, prescore(p.title, person.roles), key, refresh.now, refresh.run, p.text ?? "", p.text ?? "", p.text ?? "", byId.id);
+    ).run(p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, step, prescore(p.title, person.roles), key, refresh.now, refresh.run, p.text ?? "", p.text ?? "", p.text ?? "", byId.id);
     return "seen";
   }
   const twin = db.query("SELECT id FROM postings WHERE dedup_key = ? AND feed <> ? AND owner IS NULL LIMIT 1").get(key, p.feed) as { id: number } | null;
   if (twin) {
     db.query("UPDATE postings SET last_seen = ?, last_run = ?, closed_at = NULL, missed = 0 WHERE id = ?").run(refresh.now, refresh.run, twin.id);
+    db.query(
+      `INSERT INTO posting_dupes (posting, feed, feed_id, url, first_seen, last_seen) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (posting, feed, feed_id) DO UPDATE SET url = excluded.url, last_seen = excluded.last_seen`,
+    ).run(twin.id, p.feed, p.feedId, p.url, now, now);
     return "duplicate";
   }
   db.query(
     `INSERT INTO postings (feed, feed_id, source, company, title, url, posted_at, place_raw, places, remote, scope_hint, cc_hint, unread, place_label,
-       scope_class, prescore, dedup_key, raw, first_seen, last_seen, last_run, text, text_from)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?, ?, ?, ?)
+       scope_class, place_step, prescore, dedup_key, raw, first_seen, last_seen, last_run, text, text_from)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?, ?, ?, ?)
      ON CONFLICT (feed, url) DO UPDATE SET last_seen = excluded.last_seen, last_run = excluded.last_run, closed_at = NULL, missed = 0`,
-  ).run(p.feed, p.feedId, source, p.company, p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, prescore(p.title, person.roles), key, now, now, run, p.text ?? "", p.text ? "list" : "");
+  ).run(p.feed, p.feedId, source, p.company, p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, step, prescore(p.title, person.roles), key, now, now, run, p.text ?? "", p.text ? "list" : "");
   return "added";
 }
 
@@ -124,7 +135,7 @@ const signature = (p: Person) => `${p.cc}|${p.lat}|${p.lon}|${p.roles.join(",")}
 export function reclassifyAll(db: Database, person: Person): number {
   type Row = { id: number; title: string; place_raw: string; places: string; remote: number | null; scope_hint: string; cc_hint: string | null };
   const rows = db.query("SELECT id, title, place_raw, places, remote, scope_hint, cc_hint FROM postings").all() as Row[];
-  const upd = db.query("UPDATE postings SET place_label = ?, scope_class = ?, prescore = ? WHERE id = ?");
+  const upd = db.query("UPDATE postings SET place_label = ?, scope_class = ?, place_step = ?, prescore = ? WHERE id = ?");
   db.transaction(() => {
     for (const r of rows) {
       const sp: StoredPlace = {
@@ -134,8 +145,10 @@ export function reclassifyAll(db: Database, person: Person): number {
         scopeHint: JSON.parse(r.scope_hint) as string[],
         ccHint: r.cc_hint,
       };
-      const { cls, label } = classify(sp, person);
-      upd.run(label, cls, prescore(r.title, person.roles), r.id);
+      // Whether the feed's own fields gave the places is not kept; places that its text does not read to the same result came from them.
+      const fromFeed = sp.places.length > 0 && JSON.stringify(readText(sp.text).places) !== JSON.stringify(sp.places);
+      const { cls, label, step } = classified(sp, person, fromFeed);
+      upd.run(label, cls, step, prescore(r.title, person.roles), r.id);
     }
   })();
   return rows.length;
