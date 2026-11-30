@@ -10,6 +10,7 @@ import { candidates, personScope, type Pick } from "./matches.ts";
 import type { NightPrep, PrepBuilder } from "./prep.ts";
 import { purgeFinds, type SiteRun } from "./mcp.ts";
 import { McpScout, scoutLine } from "./scout.ts";
+import { cleanHeadline, plainReason, shortNote } from "./notes.ts";
 import { activeGeocoder, type Geocoder } from "./geocode.ts";
 import { placesStep, type PlacesCaps } from "./placesStep.ts";
 import { DEFAULT_BUDGET, DEFAULT_HOUR, MAX_BUDGET, ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
@@ -27,7 +28,8 @@ const MAX_BRIEF = 4000;
 
 export type StepKey = "ingest" | "mcp" | "pick" | "scout" | "places";
 export type StepStatus = "waiting" | "running" | "done" | "failed" | "skipped";
-export type NightStep = { key: StepKey; title: string; status: StepStatus; note: string };
+/** `note` is the full text; `short` is the first sentence (at most 160 characters), made when the night is read, so older nights have it too. */
+export type NightStep = { key: StepKey; title: string; status: StepStatus; note: string; short: string };
 export type Trigger = "timer" | "manual" | "catch-up";
 export type NightState = "running" | "done" | "failed";
 
@@ -45,6 +47,8 @@ export type NightView = {
   scored: number;
   /** Null: golem does not say what a run cost. */
   cost: number | null;
+  /** golem's one-line headline when it gave a fit one (at most 60 characters), else "": the page makes one then. */
+  headline: string;
   brief: string;
   top: number[];
   /** What each job site did in the night's search (the `mcp` step): searched, skipped or failed, and why. It costs no model call. */
@@ -113,6 +117,7 @@ type Row = {
   scored: number;
   cost: number | null;
   brief: string;
+  headline: string;
   top: string;
   mcp: string;
   prep: string;
@@ -137,22 +142,27 @@ const STEPS: { key: StepKey; title: string }[] = [
   { key: "places", title: "Find offices and place the jobs" },
 ];
 
+/** The steps with their short notes made from the full ones. */
+const withShort = (steps: (Omit<NightStep, "short"> & { short?: string })[], sites: SiteRun[]): NightStep[] => steps.map((s) => ({ ...s, short: shortNote(s.key, s.note, sites) }));
+
 function view(r: Row): NightView {
+  const mcp = json<SiteRun[]>(r.mcp, []);
   return {
     id: r.id,
     trigger: r.trigger as Trigger,
     status: r.status as NightState,
     startedAt: r.started_at,
     finishedAt: r.finished_at,
-    steps: json<NightStep[]>(r.steps, []),
+    steps: withShort(json<NightStep[]>(r.steps, []), mcp),
     feeds: r.feeds,
     added: r.added,
     picked: r.picked,
     scored: r.scored,
     cost: r.cost,
+    headline: r.headline ?? "",
     brief: r.brief,
     top: json<number[]>(r.top, []),
-    mcp: json<SiteRun[]>(r.mcp, []),
+    mcp,
     prep: ((p) => (p && "packs" in p ? p : null))(json<NightPrep | null>(r.prep, null)),
     error: r.error,
   };
@@ -194,7 +204,7 @@ export class NightShift {
 
   /** The night under way, else the last one. */
   current(): NightView | null {
-    if (this.live) return { ...this.live.night, steps: this.live.night.steps.map((s) => ({ ...s })) };
+    if (this.live) return { ...this.live.night, steps: withShort(this.live.night.steps, this.live.night.mcp) };
     return this.recent(1)[0] ?? null;
   }
 
@@ -279,7 +289,7 @@ export class NightShift {
     const blocked = this.blocked();
     if (blocked) throw new Refused(blocked, 409);
     ensurePerson(this.d.db);
-    const steps: NightStep[] = STEPS.map((s) => ({ ...s, status: "waiting", note: "" }));
+    const steps: NightStep[] = STEPS.map((s) => ({ ...s, status: "waiting", note: "", short: "" }));
     const id = Number(this.d.db.query("INSERT INTO nights (person, trigger, status, started_at, steps) VALUES (?, ?, 'running', ?, ?)").run(PERSON, trigger, this.d.now().toISOString(), JSON.stringify(steps)).lastInsertRowid);
     const night = this.read(id);
     this.live = { night, rev: 0, waiters: new Set() };
@@ -295,8 +305,8 @@ export class NightShift {
   private save(l: Live, patch: Partial<Omit<NightView, "id" | "trigger" | "startedAt">>): void {
     const n = Object.assign(l.night, patch);
     this.d.db
-      .query("UPDATE nights SET status = ?, finished_at = ?, steps = ?, feeds = ?, added = ?, picked = ?, scored = ?, cost = ?, brief = ?, top = ?, mcp = ?, prep = ?, error = ? WHERE id = ?")
-      .run(n.status, n.finishedAt, JSON.stringify(n.steps), n.feeds, n.added, n.picked, n.scored, n.cost, n.brief, JSON.stringify(n.top), JSON.stringify(n.mcp), JSON.stringify(n.prep), n.error, n.id);
+      .query("UPDATE nights SET status = ?, finished_at = ?, steps = ?, feeds = ?, added = ?, picked = ?, scored = ?, cost = ?, headline = ?, brief = ?, top = ?, mcp = ?, prep = ?, error = ? WHERE id = ?")
+      .run(n.status, n.finishedAt, JSON.stringify(n.steps), n.feeds, n.added, n.picked, n.scored, n.cost, n.headline, n.brief, JSON.stringify(n.top), JSON.stringify(n.mcp), JSON.stringify(n.prep), n.error, n.id);
     l.rev++;
     const waiting = [...l.waiters];
     l.waiters.clear();
@@ -382,7 +392,7 @@ export class NightShift {
   /** One line for the brief naming the job sites that were not searched, and why. Null when every site that is on was searched. */
   private skippedLine(n: NightView): string | null {
     const out = n.mcp.filter((s) => s.status === "failed" || (s.status === "skipped" && s.reason !== "switched off on Sources"));
-    return out.length ? `Job sites not searched tonight: ${out.map((s) => `${s.name} (${s.reason || "not reached"})`).join("; ")}.` : null;
+    return out.length ? `Job sites not searched tonight: ${out.map((s) => `${s.name} (${s.reason ? plainReason(s.reason) : "not reached"})`).join("; ")}.` : null;
   }
 
   /**
@@ -482,7 +492,7 @@ export class NightShift {
       if (!end) return fail("golem stopped sending events before the run ended");
       if (end.state === "canceled") return fail("the run was canceled");
       if (end.state === "failed") return fail(end.error ?? "golem gave no reason");
-      const out = (await p.runs.output(id)) as { scores?: unknown; top?: unknown; brief?: unknown } | null;
+      const out = (await p.runs.output(id)) as { scores?: unknown; top?: unknown; headline?: unknown; brief?: unknown } | null;
       const saved: { posting: number; score: Score }[] = [];
       for (const item of Array.isArray(out?.scores) ? (out.scores as unknown[]) : []) {
         const key = typeof item === "object" && item !== null ? String((item as { id?: unknown }).id) : "";
@@ -500,7 +510,7 @@ export class NightShift {
       const top = (named.length ? named : [...saved].sort((a, b) => b.score.score - a.score.score).map((s) => s.posting)).slice(0, TOP);
       const brief = typeof out?.brief === "string" ? out.brief.trim().slice(0, MAX_BRIEF) : "";
       finishRun(db, id, "completed", null, { scores: saved.length }, this.d.now());
-      this.save(l, { scored: saved.length, top, brief });
+      this.save(l, { scored: saved.length, top, brief, headline: brief ? cleanHeadline(out?.headline) : "" });
       this.step(l, "scout", "done", `${saved.length} of ${p.rows.length} scored${brief ? ", brief written" : ", golem wrote no brief"}`);
     } catch (e) {
       fail(reason(e));

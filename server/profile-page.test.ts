@@ -64,8 +64,8 @@ describe("the profile's version", () => {
     expect(next.body.version).toMatchObject({ n: 2, old: 1 });
   });
 
-  test("migration 15 is the last one and adds the dates", () => {
-    expect(MIGRATIONS.at(-1)?.id).toBe(15);
+  test("migration 15 adds the dates", () => {
+    expect(MIGRATIONS.some((m) => m.id === 15)).toBe(true);
     const s = setup();
     const cols = (s.db.query("PRAGMA table_info(people)").all() as { name: string }[]).map((c) => c.name);
     expect(cols).toEqual(expect.arrayContaining(["profile_saved_at", "cv_stored_at", "cv_read_at"]));

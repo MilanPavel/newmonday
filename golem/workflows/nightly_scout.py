@@ -40,12 +40,20 @@ class Scored(Score):
 
 
 class Brief(BaseModel):
+    headline: str = Field(
+        default="",
+        description="One short sentence for the morning, at most 60 characters, no score numbers.",
+    )
     brief: str
+
+
+HEADLINE_MAX = 60
 
 
 class Output(BaseModel):
     scores: list[Scored]
     top: list[str]
+    headline: str
     brief: str
 
 
@@ -85,6 +93,7 @@ async def nightly_scout(run: Run) -> dict[str, Any]:
         for posting, one in zip(given.postings, found, strict=True)
     ]
     best = sorted(scores, key=lambda s: -s.score)[: given.top]
+    headline = ""
     brief = ""
     if best:
         posted = {p.id: p for p in given.postings}
@@ -93,12 +102,16 @@ async def nightly_scout(run: Run) -> dict[str, Any]:
             for s in best
         )
         got = await run.llm(
-            "Write a brief of at most 120 words for this person about their best postings tonight. "
-            "Say why each fits and what to watch for. Plain sentences.\n"
+            "Write two things for this person about their best postings tonight.\n"
+            f"headline: one short sentence, at most {HEADLINE_MAX} characters, that says how the "
+            'morning looks, like "Three roles stand out." No score numbers.\n'
+            "brief: at most 120 words. Say why each posting fits and what to watch for. "
+            "Plain sentences, no headline repeated.\n"
             f"<postings>\n{lines}\n</postings>",
             schema=Brief,
             key="brief",
             title="Write the brief",
         )
-        brief = Brief.model_validate(got).brief
-    return Output(scores=scores, top=[s.id for s in best], brief=brief).model_dump(mode="json")
+        written = Brief.model_validate(got)
+        headline, brief = written.headline.strip(), written.brief
+    return Output(scores=scores, top=[s.id for s in best], headline=headline, brief=brief).model_dump(mode="json")

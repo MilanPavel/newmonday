@@ -420,7 +420,7 @@ export async function followPreparation(id: number, on: (out: PrepOut) => void, 
 
 // ---- today and the night shift -----------------------------------------------------------------------------------------
 
-export type NightStep = { key: "ingest" | "mcp" | "pick" | "scout" | "places"; title: string; status: "waiting" | "running" | "done" | "failed" | "skipped"; note: string };
+export type NightStep = { key: "ingest" | "mcp" | "pick" | "scout" | "places"; title: string; status: "waiting" | "running" | "done" | "failed" | "skipped"; note: string; /** The first sentence of `note`, at most 160 characters; the job-site step says a few words per site. The server makes it. */ short?: string };
 export type Night = {
   id: number;
   trigger: "timer" | "manual" | "catch-up";
@@ -434,6 +434,8 @@ export type Night = {
   scored: number;
   /** Null when golem does not say what the run cost. */
   cost: number | null;
+  /** golem's headline for the brief, "" when it gave none. */
+  headline?: string;
   brief: string;
   top: number[];
   error: string | null;
@@ -447,7 +449,7 @@ export type Today = {
   night: Night | null;
   /** One line on how old the feed data is. */
   fresh?: string;
-  brief: { text: string; at: string; night: number } | null;
+  brief: { headline: string; text: string; at: string; night: number } | null;
   top: TodayMatch[];
   needs: {
     drafts: { id: number; posting: number; title: string; company: string }[];

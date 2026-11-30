@@ -519,6 +519,13 @@ UPDATE people SET profile_saved_at = confirmed_at WHERE profile_version > 0;
 UPDATE people SET cv_stored_at = confirmed_at WHERE cv <> '';
 `,
   },
+  {
+    id: 17,
+    sql: `
+-- B.99. The one-line headline golem wrote with the brief (at most 60 characters); empty when it gave none or an unfit one, then the page makes it.
+ALTER TABLE nights ADD COLUMN headline TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

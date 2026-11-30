@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { dayOf } from "./applications.ts";
 import { freshLine } from "./feeds/fresh.ts";
 import type { NightShift, NightView } from "./night.ts";
+import { madeHeadline } from "./notes.ts";
 import { PERSON } from "./profile.ts";
 
 export type TodayMatch = { posting: number; title: string; company: string; place: string; score: number; verdict: string; state: string };
@@ -17,10 +18,10 @@ export type Today = {
   nextAt: string;
   /** The night under way or the last one; null before the first. */
   night: NightView | null;
-  /** The newest brief: its night's start and its text (plain text). */
   /** One line on how old the feed data is. */
   fresh: string;
-  brief: { text: string; at: string; night: number } | null;
+  /** The newest brief: its headline (golem's, else made from the night's best matches), its text (plain text), its night's start. */
+  brief: { headline: string; text: string; at: string; night: number } | null;
   top: TodayMatch[];
   needs: { drafts: DraftWaiting[]; due: CardDue[] };
   log: NightView[];
@@ -52,7 +53,7 @@ export function today(db: Database, night: NightShift, now: Date): Today {
     nextAt: night.nextAt().toISOString(),
     night: night.current(),
     fresh: freshLine(db, now),
-    brief: withBrief ? { text: withBrief.brief, at: withBrief.startedAt, night: withBrief.id } : null,
+    brief: withBrief ? { headline: withBrief.headline || madeHeadline(top.filter((m) => m.verdict === "strong").length), text: withBrief.brief, at: withBrief.startedAt, night: withBrief.id } : null,
     top,
     needs: { drafts, due },
     log,

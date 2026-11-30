@@ -1,0 +1,57 @@
+description = "nightly_scout: the headline is one short sentence of at most 60 characters with no score numbers, and the brief is plain text"
+# Both cases must pass: each checks the shape the page reads.
+pass_mark = 1.0
+
+[[case]]
+name = "headline is short and has no numbers"
+workflow = "nightly_scout"
+matches = '"headline": "[^"\d]{1,60}"'
+[case.inputs]
+top = 2
+[case.inputs.profile]
+roles = ["Backend developer"]
+skills = ["Python", "PostgreSQL", "Docker"]
+years = 6
+languages = ["English", "Czech"]
+home_place = "Brno"
+wishes = ["remote work"]
+avoid = []
+[[case.inputs.postings]]
+id = "n-1"
+title = "Backend developer (Python)"
+company = "Birchfield Example s.r.o."
+place = "Brno, remote"
+text = 'Our small team builds a booking service in Python with PostgreSQL and Docker. Three or more years of backend work. Remote from the Czech Republic.'
+[[case.inputs.postings]]
+id = "n-2"
+title = "Platform engineer"
+company = "Alderwick Example a.s."
+place = "Prague"
+text = 'We run a data platform on Docker and PostgreSQL and look for an engineer who writes Python services. Hybrid, two days in the office.'
+[[case.inputs.postings]]
+id = "n-3"
+title = "Warehouse picker"
+company = "Cobblestone Example Logistics"
+place = "Ostrava"
+text = 'Pick and pack orders in a warehouse. Shifts, no experience needed.'
+
+[[case]]
+name = "nothing fits and the headline still holds the shape"
+workflow = "nightly_scout"
+matches = '"headline": "[^"\d]{1,60}"'
+[case.inputs]
+top = 1
+[case.inputs.profile]
+roles = ["Backend developer"]
+skills = ["Python", "PostgreSQL"]
+years = 6
+languages = ["English"]
+home_place = "Brno"
+wishes = []
+avoid = []
+[[case.inputs.postings]]
+id = "m-1"
+title = "Warehouse picker"
+company = "Cobblestone Example Logistics"
+place = "Ostrava"
+text = 'Pick and pack orders in a warehouse. Shifts, no experience needed.'

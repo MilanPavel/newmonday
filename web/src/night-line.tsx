@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import type { Night, NightStep } from "./api.ts";
-import { nightFacts, nightWhen, when } from "./words.ts";
+import { nightFacts, nightWhen, stepShort, when } from "./words.ts";
 
 const MARK: Record<NightStep["status"], string> = { waiting: "·", running: "…", done: "✓", failed: "✗", skipped: "–" };
 const TRIGGER: Record<Night["trigger"], string> = { timer: "", manual: "started by you", "catch-up": "at start, after a missed night" };
@@ -18,14 +18,41 @@ function Past({ n }: { n: Night }) {
   );
 }
 
-/** The night under way, step by step. */
-function Steps({ night }: { night: Night }) {
+/** A step's note in a few words; "more" opens golem's whole text when there is more than the short form says. */
+function StepNote({ step }: { step: NightStep }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const short = stepShort(step);
+  if (!short) return null;
+  const more = step.note.replace(/\s+/g, " ").trim() !== short;
   return (
-    <ul className="t-steps" aria-label="The night's steps">
-      {night.steps.map((s) => (
+    <span className="t-faint">
+      : {short}
+      {more ? (
+        <>
+          {" "}
+          <button type="button" className="t-tlink t-more" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+            {open ? "less" : "more"}
+          </button>
+          <span className="t-full" id={id} hidden={!open}>
+            {step.note}
+          </span>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+/** The steps of a night: all of them while it runs, the failed ones after it failed. */
+function Steps({ night, only }: { night: Night; only?: NightStep["status"] }) {
+  const steps = night.steps.filter((s) => only === undefined || s.status === only);
+  if (steps.length === 0) return null;
+  return (
+    <ul className="t-steps" aria-label={only === "failed" ? "What failed" : "The night's steps"}>
+      {steps.map((s) => (
         <li key={s.key} className={s.status === "failed" ? "bad" : s.status === "done" ? "ok" : s.status === "running" ? "now" : undefined}>
           <i aria-hidden="true">{MARK[s.status]}</i> <b>{s.title}</b>
-          {s.note ? <span className="t-faint">: {s.note}</span> : null}
+          <StepNote step={s} />
         </li>
       ))}
     </ul>
@@ -71,7 +98,7 @@ export function NightLine({ live, last, log, hour, first, now, onRun }: Props) {
             <span className={failed ? "mk bad" : "mk ok"} aria-hidden="true">
               {failed ? "✗" : "✓"}
             </span>
-            <span className="sr">{failed ? "Failed: " : "Done: "}</span> {nightWhen(last.startedAt, now)} · {nightFacts(last).join(" · ")}
+            <span className="sr">{failed ? "Failed: " : "Done: "}</span> {nightWhen(last.startedAt, now)} · {nightFacts(last, !failed).join(" · ")}
           </span>
         ) : null}
         {before.length > 0 ? (
@@ -84,6 +111,7 @@ export function NightLine({ live, last, log, hour, first, now, onRun }: Props) {
         </button>
       </div>
       {running && live ? <Steps night={live} /> : null}
+      {failed && last ? <Steps night={last} only="failed" /> : null}
       <div className="t-hist" id={id} hidden={!open}>
         <ul>
           {before.map((n) => (
