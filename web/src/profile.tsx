@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ApiError, SCOPES, type Profile, type Scope, type Stats } from "./api.ts";
 import { CvInput } from "./fields.tsx";
 import { RunSteps, useIntake } from "./intake.tsx";
+import { fetchMapInfo, mapTilesText, type MapInfo } from "./map-api.ts";
 import { deleteEverything, fetchCities, fetchCvSeen, fetchDataInfo, fetchExport, fetchImpact, fetchProfileFull, saveProfileFull, setGeocoder, type City, type CvSeen, type DataInfo, type Impact, type ProfileEdit, type ProfileFull } from "./profile-api.ts";
 import { bytesOf, ChipRow, fmt, hh, Modal, nextRun, PlaceBox, RadiusMap, Range, reading, Row, shortDate, useLeaveGuard } from "./profile-ui.tsx";
 import "./profile.css";
@@ -346,7 +347,7 @@ const PROFILE_FIELDS = [
 
 function Night({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) => void }) {
   return (
-    <Section id="p-night" title="Night shift" lead="Each night newmonday reads the feeds, then golem scores the best new postings and writes the brief.">
+    <Section id="p-night" title="Night shift" lead="Each night newMonday reads the feeds, then golem scores the best new postings and writes the brief.">
       <Row label="Runs at" htmlFor="pf-hour">
         <select id="pf-hour" className="pf-in short" value={draft.hour} onChange={(e) => set({ hour: Number(e.target.value) })}>
           {Array.from({ length: 24 }, (_, h) => (
@@ -465,6 +466,7 @@ function DeleteDialog({ info, onClose, onDone }: { info: DataInfo | null; onClos
 function Data({ stats, live, onDeleted }: { stats: Stats; live: boolean; onDeleted: () => void }) {
   const [info, setInfo] = useState<DataInfo | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [tiles, setTiles] = useState<MapInfo["tiles"] | "failed" | null>(null);
   const [geo, setGeo] = useState<{ busy: boolean; text: string | null; bad: boolean }>({ busy: false, text: null, bad: false });
   const [exp, setExp] = useState<{ busy: boolean; text: string | null; bad: boolean }>({ busy: false, text: null, bad: false });
   const [asking, setAsking] = useState(false);
@@ -473,6 +475,16 @@ function Data({ stats, live, onDeleted }: { stats: Stats; live: boolean; onDelet
     fetchDataInfo().then(
       (i) => alive && setInfo(i),
       (e: unknown) => alive && setFailed(msg(e)),
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    fetchMapInfo().then(
+      (m) => alive && setTiles(m.tiles),
+      () => alive && setTiles("failed"),
     );
     return () => {
       alive = false;
@@ -536,7 +548,7 @@ function Data({ stats, live, onDeleted }: { stats: Stats; live: boolean; onDelet
         ))}
       </ul>
       <Row label="Map tiles">
-        <p className="pf-line">Online, from OpenFreeMap. The small map on this page draws none.</p>
+        <p className="pf-line">{tiles === null ? "Reading which tiles this server uses…" : tiles === "failed" ? "Could not read which tiles this server uses. Nothing is sent to an employer." : mapTilesText(tiles)}</p>
       </Row>
       <Row label="Address lookup">
         <div className="pf-seg" role="group" aria-label="Address lookup">
@@ -732,7 +744,7 @@ export function ProfileScreen({ onChange, stats, live }: { onChange: () => void;
   if (!view || !draft || !saved) {
     return failed ? (
       <div className="pf-state" role="alert">
-        <p>{failed === "the newmonday server did not answer" ? "The server did not answer. Start it with `just run`." : `The profile could not be read: ${failed}`}</p>
+        <p>{failed === "the newMonday server did not answer" ? "The server did not answer. Start it with `just run`." : `The profile could not be read: ${failed}`}</p>
         <button type="button" className="pf-btn" onClick={() => {
             setFailed(null);
             load();

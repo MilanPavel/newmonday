@@ -86,5 +86,5 @@ Second try, same isolated served golem, `searches=1, reads=1` (2 calls per site)
 Not tried by the agent that wrote this: it needs the running daemon's `~/.golem/config.toml` changed. The steps:
 
 1. In `~/.golem/config.toml` add this folder to `trusted_projects` and `[agents] extra_dirs` (see `golem/README.md`). A trusted folder's `.golem/config.toml` may add the two `[mcp.*]` servers; nothing else is taken from it.
-2. Restart the daemon. `golem mcp list` should show `startupjobs` with 9 tools and `hitprace` with 7.
+2. Restart the daemon. `golem mcp list` should show 2 tools for each server, the ones in its `include` list (the servers have 9 and 7 tools; the rest are kept out of the registry).
 3. `just try-mcp`. The first run proves whether a project's `[mcp.*]` reaches a workflow run on the Mac.

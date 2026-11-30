@@ -15,6 +15,7 @@ let events: string[];
 let intakeStatus: number;
 let impacts: { roles: string[]; scope: string; radiusKm: number }[];
 let deleteStatus: number;
+let mapTiles: "online" | "offline" = "online";
 
 const sse = (outs: unknown[]) => new Response(new ReadableStream({ start: (c) => (outs.forEach((o) => c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(o)}\n\n`))), c.close()) }), { headers: { "content-type": "text/event-stream" } });
 
@@ -44,6 +45,7 @@ beforeEach(() => {
       }
       if (url === "/api/profile/cities") return Response.json({ cities: [{ city: "Blansko", cc: "CZ", lat: 49.36, lon: 16.64, open: 3, yourKind: 1 }], total: 3 });
       if (url === "/api/cv") return Response.json({ cv: { name: "cv.txt", chars: 40, bytes: 40, storedAt: null, readAt: null, seen: "Dana Example\n[removed] · [removed]\nData engineer.", removed: 2 } });
+      if (url === "/api/map") return Response.json({ tiles: mapTiles, file: mapTiles === "offline" ? "/api/map/tiles.pmtiles" : null, bytes: null, home: null });
       if (url === "/api/data" ) return Response.json({ path: "~/.newmonday/newmonday.db", bytes: 14_200_000, version: "0.2.0", geocoder: "nominatim", goes: { profile: true, cv: true, matches: 3, applications: 1, drafts: 0, prepPacks: 0, stories: 0, debriefs: 0, rehearsals: 2, finds: 0 } });
       if (url === "/api/geocoder" && method === "POST") return Response.json({ geocoder: (body as { geocoder: string }).geocoder });
       if (url === "/api/export") return new Response('{"app":{}}', { headers: { "content-disposition": 'attachment; filename="newmonday-export-2026-12-01.json"' } });
@@ -371,6 +373,18 @@ describe("privacy and data", () => {
     expect(data.textContent).toContain("never goes: your home place");
     expect(data.textContent).toContain("Online, from OpenFreeMap");
     await waitFor(() => expect(data.textContent).toContain("newMonday v0.2.0 · run by golem"));
+  });
+
+  test("the Map tiles line follows /api/map: offline says the file, not OpenFreeMap", async () => {
+    mapTiles = "offline";
+    try {
+      render(<App />);
+      const data = await screen.findByRole("region", { name: "Privacy and data" });
+      await waitFor(() => expect(data.textContent).toContain("Offline, from the file map.pmtiles"));
+      expect(data.textContent).not.toContain("Online, from OpenFreeMap");
+    } finally {
+      mapTiles = "online";
+    }
   });
 
   test("the geocoder switch saves at once", async () => {

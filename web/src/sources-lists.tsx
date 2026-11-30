@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { followByName, getCompanies, getPlaces, getPostings, getReasoning, unfollowCompany, type CompanyRow, type FeedRow, type FollowResult, type PostingRow, type Reasoning, type Scope } from "./sources-api.ts";
+import { todayMatchHash } from "./routes.ts";
 import { Panel } from "./sources-feeds.tsx";
 import { CLASS_ORDER, classLabel, dayLabel, Empty, Failed, fmt, Skeleton, useLoad, whenWords } from "./sources-ui.tsx";
 
@@ -106,7 +107,7 @@ export function CompaniesTab({ scope, q, setQ }: { scope: Scope | null; q: strin
       ) : !rows ? (
         <Skeleton rows={6} label="Reading the companies" />
       ) : rows.length === 0 ? (
-        <Empty>{q ? <>No followed company matches &ldquo;{q}&rdquo;.</> : <>No company is followed yet. Type a name above and newmonday finds its job board.</>}</Empty>
+        <Empty>{q ? <>No followed company matches &ldquo;{q}&rdquo;.</> : <>No company is followed yet. Type a name above and newMonday finds its job board.</>}</Empty>
       ) : (
         <>
           <table className="t stack companies">
@@ -283,7 +284,7 @@ export function PostingsTab({
                       <td data-label="Class"><span className={["near", "rok", "cz"].includes(p.cls) ? "cls hit" : "cls"}>{classLabel(p.cls, cc)}</span></td>
                       <td data-label="Feed" className="sm">{p.feedName}</td>
                       <td data-label="First seen" className="sm">{dayLabel(p.firstSeen)}</td>
-                      <td data-label="golem" className="num">{p.golem ? p.golem.score : <span className="sm">–</span>}</td>
+                      <td data-label="golem" className="num">{p.golem ? <a href={todayMatchHash(p.id)} aria-label={`golem scored ${p.golem.score}: open this match on Today`}>{p.golem.score}</a> : <span className="sm">–</span>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -433,7 +434,7 @@ function Reasons({ p, cc }: { p: Reasoning; cc: string }) {
       <p className="p">
         {p.golem ? (
           <>
-            Scored <b>{p.golem.score}</b> ({p.golem.verdict}){p.golem.stale ? ", on an older profile" : ""}. <a href="#today">Open Today</a>
+            Scored <b>{p.golem.score}</b> ({p.golem.verdict}){p.golem.stale ? ", on an older profile" : ""}. <a href={todayMatchHash(p.id)}>Open this match on Today</a>
           </>
         ) : pre.candidate ? (
           "Not scored yet: a candidate for tonight."

@@ -30,7 +30,17 @@ export function routeOf(hash: string): RouteKey {
   if (prepRouteOf(hash).kind !== "list") return "prep";
   if (studioOf(hash) !== null) return STUDIO.key;
   if (/^sources[/?]/.test(key)) return "sources";
+  if (matchOf(hash) !== null) return "today";
   return ROUTES.find((r) => r.key === key)?.key ?? DEFAULT_ROUTE;
+}
+
+/** Where one match opens on Today: `#today/match/12`. Today opens the drawer of that posting; the route is Today for any other part of the page. */
+export const todayMatchHash = (posting: number): string => `#today/match/${posting}`;
+
+/** The posting a `#today/match/12` hash names, or null for any other hash. */
+export function matchOf(hash: string): number | null {
+  const m = /^#\/?today\/match\/(\d{1,9})$/.exec(hash);
+  return m ? Number(m[1]) : null;
 }
 
 /** The posting a `#studio/12` hash names, or null for any other hash. */

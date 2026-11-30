@@ -62,7 +62,7 @@ export function StartScreen({ view, onSaved }: { view: ProfileView | null; onSav
         <p className="lede">Your profile is saved. The Sources screen now measures from your home, and the title filter looks for your roles.</p>
         <div className="row">
           <a className="btn" href="#sources">
-            See what newmonday reads
+            See what newMonday reads
           </a>
           <a className="lnk" href="#profile">
             Review the profile
@@ -74,7 +74,7 @@ export function StartScreen({ view, onSaved }: { view: ProfileView | null; onSav
 
   return (
     <>
-      <p className="sub">No fields to fill beyond three. newmonday has golem read your CV, you correct what it got wrong, and the night shift has something to work from.</p>
+      <p className="sub">No fields to fill beyond three. newMonday has golem read your CV, you correct what it got wrong, and the night shift has something to work from.</p>
       <form className="card startform" onSubmit={(e) => void read(e)}>
         <h2 className="ptitle">1 · Three questions</h2>
         <PlaceSearch value={place} onChange={setPlace} />
@@ -123,7 +123,7 @@ export function StartScreen({ view, onSaved }: { view: ProfileView | null; onSav
                 {state.golemDown ? "golem is not reachable. " : "The run failed. "}
                 {state.message}
               </p>
-              <p className="muted">Your form is kept. Try again, or fill the profile in by hand; the rest of newmonday works without golem.</p>
+              <p className="muted">Your form is kept. Try again, or fill the profile in by hand; the rest of newMonday works without golem.</p>
             </div>
           ) : null}
         </div>

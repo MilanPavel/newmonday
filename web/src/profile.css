@@ -777,6 +777,7 @@
   font-size: var(--t-small);
   flex: 1;
   min-width: 0;
+  white-space: nowrap;
 }
 .pf-bar .pf-btn {
   white-space: nowrap;
@@ -918,6 +919,7 @@
     animation: none;
   }
   .pf-bar small {
+    white-space: normal;
     order: 3;
     flex: 1 0 100%;
   }

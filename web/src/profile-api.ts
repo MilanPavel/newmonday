@@ -33,7 +33,7 @@ export async function fetchImpact(edit: { roles: string[]; scope: Scope; radiusK
     res = await fetch("/api/profile/impact", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(edit), ...(signal ? { signal } : {}) });
   } catch (e) {
     if (signal?.aborted) throw e;
-    throw new ApiError("the newmonday server did not answer");
+    throw new ApiError("the newMonday server did not answer");
   }
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(isObj(body) && typeof body["error"] === "string" ? body["error"] : `impact: ${res.status}`);
@@ -74,7 +74,7 @@ export async function fetchExport(): Promise<{ blob: Blob; name: string }> {
   try {
     res = await fetch("/api/export");
   } catch {
-    throw new ApiError("the newmonday server did not answer");
+    throw new ApiError("the newMonday server did not answer");
   }
   if (!res.ok) throw new ApiError(`the export failed (${res.status})`);
   const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "newmonday-export.json";

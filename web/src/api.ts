@@ -170,7 +170,7 @@ export async function call<T>(method: string, url: string, body?: unknown): Prom
   try {
     res = await fetch(url, { method, ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
   } catch {
-    throw new ApiError("the newmonday server did not answer");
+    throw new ApiError("the newMonday server did not answer");
   }
   const answer: unknown = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(isObj(answer) && typeof answer["error"] === "string" ? answer["error"] : `${url}: ${res.status}`, isObj(answer) && answer["golem"] === false ? false : null);
@@ -221,7 +221,7 @@ export async function followRun(id: string, on: (out: RunOut) => void, signal: A
     if (done) break;
   }
   if (buffer.trim()) take(buffer);
-  if (!ended && !signal.aborted) on({ kind: "error", message: "the connection to newmonday ended before the run did" });
+  if (!ended && !signal.aborted) on({ kind: "error", message: "the connection to newMonday ended before the run did" });
 }
 
 // ---- matches ---------------------------------------------------------------------------------------------------------
@@ -417,7 +417,7 @@ export async function followPreparation(id: number, on: (out: PrepOut) => void, 
     if (done) break;
   }
   if (buffer.trim()) take(buffer);
-  if (!ended && !signal.aborted) on({ kind: "error", message: "the connection to newmonday ended before the run did" });
+  if (!ended && !signal.aborted) on({ kind: "error", message: "the connection to newMonday ended before the run did" });
 }
 
 // ---- today and the night shift -----------------------------------------------------------------------------------------

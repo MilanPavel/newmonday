@@ -144,7 +144,12 @@ describe("the studio before a draft", () => {
     await shown();
     expect(screen.getByText(/No CV is stored/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "add it on the profile screen" }).getAttribute("href")).toBe("#profile");
-    expect((screen.getByRole("button", { name: "Prepare the application" }) as HTMLButtonElement).disabled).toBe(true);
+    const button = screen.getByRole("button", { name: "Prepare the application" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    server.startStatus = 409;
+    fireEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).toContain("daemon refused");
+    expect(calls.some((c) => c.method === "POST" && /prepare|studio/.test(c.url))).toBe(true);
   });
 
   test("without golem it says so and shows the reason when the start fails", async () => {

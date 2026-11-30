@@ -26,7 +26,7 @@ function Funnel({ steps, scope, cc }: { steps: FunnelStep[]; scope: Scope; cc: s
           );
         })}
       </ol>
-      <p className="note">Blue steps are newmonday&rsquo;s own reading, free and local. Black steps are golem&rsquo;s, and cost tokens.</p>
+      <p className="note">Blue steps are newMonday&rsquo;s own reading, free and local. Black steps are golem&rsquo;s, and cost tokens.</p>
     </>
   );
 }

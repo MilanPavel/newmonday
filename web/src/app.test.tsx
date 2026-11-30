@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
-import { ROUTES, routeOf } from "./routes.ts";
+import { ROUTES, matchOf, routeOf, todayMatchHash } from "./routes.ts";
 
 const STATS = { read: 1234, inArea: 56, yourKind: 21, matches: 7, needsYou: 3, applications: 0, feeds: 4, snapshot: "2026-11-29T10:00:00Z", scope: "near" };
 
@@ -17,6 +17,9 @@ afterEach(() => {
 describe("routes", () => {
   test("a hash names a route, anything else is today", () => {
     expect(routeOf("#profile")).toBe("profile");
+    expect(routeOf(todayMatchHash(12))).toBe("today");
+    expect(matchOf(todayMatchHash(12))).toBe(12);
+    expect(matchOf("#today")).toBeNull();
     expect(routeOf("#/profile")).toBe("profile");
     expect(routeOf("#today/matches")).toBe("today");
     expect(routeOf("#nope")).toBe("today");

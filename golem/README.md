@@ -37,7 +37,7 @@ extra_dirs = ["/Users/you/repos/newmonday/golem/agents"]
 
 - golem lists `<folder>/workflows/*.py` of every trusted project folder, and the app asks for this folder by name (`workflow.list` with `folders`). An untrusted folder is listed but never imported.
 - golem reads a project's agents from `<folder>/.golem/agents`, not `<folder>/agents`. This folder keeps the plain name, so `[agents] extra_dirs` points at it. The run's folder is this one, so `researcher` is found for `run.agent`.
-- Restart the daemon after editing the config. It rescans workflow files every few seconds. Check with `golem workflow list` or the Workflows page: eight newmonday workflows with state `ok` (the drill needs `rehearse_turn` and `drill_feedback`; without the trust, a turn of the drill says to trust the folder).
+- Restart the daemon after editing the config. It rescans workflow files every few seconds. Check with `golem workflow list` or the Workflows page: eleven newMonday workflows with state `ok`: `intake`, `nightly_scout`, `score_one`, `mcp_scout`, `find_offices`, `prepare_application`, `prep_pack`, `draft_stories`, `thank_you`, `rehearse_turn` and `drill_feedback` (the drill needs the last two; without the trust, a turn of the drill says to trust the folder).
 
 Gap: none that blocks step 0. The two settings above are the price of the folder being called `agents` and of the folder being trusted; a served golem (21.1) reads `/app` itself and needs neither.
 
