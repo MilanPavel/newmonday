@@ -124,6 +124,20 @@ describe("what the scoring call is sent", () => {
     expect((sent["cv"] as any).skills[0]).toEqual({ name: "Python", depth: "daily", last: 2026 });
   });
 
+  test("cv is sent only when it says more than the plain skills: dated work, a depth above basics, or a last year", () => {
+    const row = (depth: string, last: number | null) => ({ entries: [], skills: [{ name: "SQL", depth, last, edited: true }] });
+    const sentWith = (cv: unknown) => {
+      const db = setup();
+      db.query("UPDATE people SET cv_evidence = ? WHERE id = 1").run(JSON.stringify(cv));
+      return scoringProfile(db);
+    };
+    expect("cv" in sentWith(row("basics", null))).toBe(false); // typed by hand
+    expect("cv" in sentWith(row("worked", null))).toBe(true);
+    expect("cv" in sentWith(row("basics", 2019))).toBe(true);
+    expect("cv" in sentWith(CV)).toBe(true);
+    expect("cv" in sentWith({ entries: [], skills: [] })).toBe(false);
+  });
+
   test("a profile without the new fields sends no next text and no level, and shows roles below the level", () => {
     const db = setup();
     const sent = scoringProfile(db);

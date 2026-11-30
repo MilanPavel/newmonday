@@ -425,9 +425,8 @@ describe("what golem is sent", () => {
     expect(sent.name).toBe("score_one");
     expect(sent.user).toBe("person-1");
     expect(Object.keys(sent.input).sort()).toEqual(["posting", "profile"]);
-    expect(Object.keys(sent.input.profile).sort()).toEqual(["avoid", "below_level", "cv", "languages", "roles", "skills", "wishes"]);
-    // skills are one list: a skill the profile names is a row of the CV evidence (depth basics until changed), and the plain list is the rows' names
-    expect(sent.input.profile.cv.skills.map((r: { name: string }) => r.name)).toEqual(sent.input.profile.skills);
+    expect(Object.keys(sent.input.profile).sort()).toEqual(["avoid", "below_level", "languages", "roles", "skills", "wishes"]);
+    // skills typed by hand are basics rows that add nothing to the plain list: no cv
     expect(sent.input.posting).toMatchObject({ title: "Data Engineer", company: "Acme", place: "Brno", text: "Build pipelines." });
     const wire = JSON.stringify(sent.input);
     expect(wire).not.toMatch(/jana|example\.org|777|Vzorova|cv\.txt/i);
