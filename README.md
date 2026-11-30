@@ -71,7 +71,7 @@ just test-workflows   # Python workflow tests, see below
 just check            # typecheck, lint, test
 ```
 
-Data lives in one SQLite file, `$NEWMONDAY_DATA` (default `~/.newmonday/newmonday.db`). Numbered migrations run at start. `NEWMONDAY_PORT` changes the port.
+Data lives in one SQLite file, `$NEWMONDAY_DATA` (default `~/.newmonday/newmonday.db`). Numbered migrations run at start. `NEWMONDAY_PORT` changes the port. `NEWMONDAY_GOLEM=off` starts the server with no golem connection at all: golem reads as "not reachable: switched off for this server", nothing opens the daemon's socket or `GOLEM_URL`, and every page works without it. Use it for a development or screenshot server, so it never connects to your own daemon by accident. Without it, a server started while the daemon is not running still starts, says golem is not reachable, tries again in the background (0.5 s, doubling to 30 s) and connects when the socket appears.
 
 ## The header
 

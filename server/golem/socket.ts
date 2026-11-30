@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { connectGolem, resolveSocketPath, type GolemClient, type WorkflowNotice } from "@golem/client/node";
+import { connectGolem, resolveSocketPath, type ConnectionState, type GolemClient, type WorkflowNotice } from "@golem/client/node";
 import { withLimits } from "./hub.ts";
 import { chatByWorkflow } from "./turn.ts";
 import { ENDED, type GolemRuns, type Review, type RunEvent, type RunState, type RunStatus, type WorkflowName } from "./types.ts";
@@ -151,7 +151,7 @@ async function* events(client: WorkflowClient, id: string, status: (id: string) 
 }
 
 /** Connects to the daemon's socket (`GOLEM_HOME` or `~/.golem`) and returns the runs over it. */
-export function connectRuns(options: { socketPath?: string; folder?: string } = {}): { runs: GolemRuns; close: () => void } {
+export function connectRuns(options: { socketPath?: string; folder?: string } = {}): { runs: GolemRuns; close: () => void; state: () => ConnectionState } {
   const client = connectGolem({ socketPath: options.socketPath ?? resolveSocketPath(), clientName: "newmonday", reconnect: true });
-  return { runs: socketRuns(client, options.folder), close: () => client.close() };
+  return { runs: socketRuns(client, options.folder), close: () => client.close(), state: () => client.state };
 }
