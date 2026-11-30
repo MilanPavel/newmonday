@@ -116,7 +116,7 @@ describe("the Pipeline screen", () => {
     expect(screen.getByText("// champagne goes here")).toBeTruthy();
     expect(titles("saved")).toEqual(["Data Engineer", "Analytics Engineer"]);
     // the header counter is the server's
-    expect(screen.getByText("2", { selector: ".stat b" })).toBeTruthy();
+    expect(screen.getByTitle("2 need you").textContent).toBe("2");
   });
 
   test("a card whose ad closed stays on the board and says so", async () => {

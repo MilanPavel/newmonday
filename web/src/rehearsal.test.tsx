@@ -155,7 +155,7 @@ describe("the cards", () => {
   test("lists the cards from applied on, the others on request, and a card opens its rehearsal", async () => {
     window.location.hash = "#prep";
     render(<App />);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Say it out loud before they ask.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Interview prep");
     const list = await screen.findByRole("heading", { name: "Your cards" });
     const links = within(list.parentElement!).getAllByRole("link");
     expect(links.map((l) => l.getAttribute("href"))).toEqual(["#prep/7", "#prep/8"]);

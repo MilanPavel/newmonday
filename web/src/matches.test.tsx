@@ -103,7 +103,7 @@ beforeEach(() => {
       return Response.json(STATS);
     }),
   );
-  window.location.hash = "#matches";
+  window.location.hash = "#today/matches";
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -140,7 +140,7 @@ describe("the list", () => {
     expect(rows[1]?.textContent).toContain("maybe");
     expect(rows[2]?.textContent).toContain("old score");
     expect(rows[2]?.textContent).toContain("today");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("The roles worth reading, best fit first.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All matches");
   });
 
   test("the candidates wait below with their title match, and the button names the batch", async () => {

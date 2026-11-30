@@ -49,7 +49,7 @@ function Progress({ night }: { night: Night }) {
 function MatchLine({ m, note }: { m: TodayMatch; note?: string }) {
   return (
     <li>
-      <a className="mrow" href="#matches">
+      <a className="mrow" href="#today/matches">
         <span className="mscore">
           <b>{m.score}</b>
           <small>of 100</small>
@@ -285,7 +285,7 @@ export function TodayScreen({ onChange }: { onChange: () => void }) {
                 <h2 className="ptitle grow" id="top-h">
                   The top of the night
                 </h2>
-                <a className="lnk" href="#matches">
+                <a className="lnk" href="#today/matches">
                   All matches
                 </a>
               </div>

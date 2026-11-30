@@ -113,7 +113,7 @@ const axeOk = async () => {
 describe("the studio before a draft", () => {
   test("asks for the form's questions and starts the preparation", async () => {
     await shown();
-    expect(screen.getByRole("heading", { name: "A draft by golem, for you to check." })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Application studio" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/The form's questions/), { target: { value: "Why Acme?\nNotice period?" } });
     fireEvent.click(screen.getByRole("button", { name: "Prepare the application" }));
     await screen.findByText("golem is working on it");

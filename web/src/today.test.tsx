@@ -95,7 +95,7 @@ afterEach(() => {
 describe("the Today screen", () => {
   test("shows the brief, the top matches, what needs you and the last nights", async () => {
     render(<App />);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("What the night found.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Today");
     const brief = await screen.findByRole("region", { name: "The brief" });
     expect(within(brief).getByText(/Two roles stand out/).textContent).toContain("The platform one uses SQL every day.");
     expect(within(brief).getByText(/Last night: 4 feeds read, 37 new, 12 of 12 scored/)).toBeTruthy();
@@ -104,9 +104,9 @@ describe("the Today screen", () => {
     const top = screen.getByRole("region", { name: "The top of the night" });
     const rows = within(top).getAllByRole("link", { name: /Data Engineer/ });
     expect(rows).toHaveLength(2);
-    expect(rows[0]!.getAttribute("href")).toBe("#matches");
+    expect(rows[0]!.getAttribute("href")).toBe("#today/matches");
     expect(within(rows[0]!).getByText("90")).toBeTruthy();
-    expect(within(top).getByRole("link", { name: "All matches" }).getAttribute("href")).toBe("#matches");
+    expect(within(top).getByRole("link", { name: "All matches" }).getAttribute("href")).toBe("#today/matches");
 
     const needs = screen.getByRole("region", { name: "Needs you" });
     expect(within(needs).getByRole("link", { name: "Draft for Platform Engineer, Harbor Labs" }).getAttribute("href")).toBe("#studio/7");
@@ -251,11 +251,10 @@ describe("the Today screen", () => {
   });
 });
 
-describe("the header and the rail", () => {
-  test("next sweep counts down to the server's next night, and the box shows its hour", async () => {
+describe("the header", () => {
+  test("next sweep counts down to the server's next night", async () => {
     render(<App />);
-    await waitFor(() => expect(screen.getByText("05:00", { selector: ".kv b" })).toBeTruthy());
-    const sweep = screen.getByText("next sweep", { selector: ".stat small" }).parentElement!;
-    expect(within(sweep).getByText(/^[23]:\d\d:\d\d$/)).toBeTruthy();
+    const sweep = screen.getByText(/next sweep/, { selector: ".sweep" });
+    await waitFor(() => expect(within(sweep).getAllByText(/^[23]:\d\d$/)).toHaveLength(1));
   });
 });

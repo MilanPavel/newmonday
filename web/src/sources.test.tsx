@@ -57,6 +57,14 @@ describe("the Sources screen", () => {
     expect(screen.getAllByText("21").length).toBeGreaterThan(0);
   });
 
+  test("keeps the numbers that left the header: read, in area, your kind, feeds", async () => {
+    render(<App />);
+    const box = await screen.findByRole("region", { name: "What was read" });
+    const tiles = Object.fromEntries([...box.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]));
+    expect(tiles).toEqual({ read: "140", "in area": "21", "your kind": "8", feeds: "2" });
+    expect(within(box).getByText("140 ads from 2 feeds")).toBeTruthy();
+  });
+
   test("shows for every source the last good read, its age, what was added and closed, and a warning", async () => {
     render(<App />);
     await screen.findByText("postings open in all feeds");

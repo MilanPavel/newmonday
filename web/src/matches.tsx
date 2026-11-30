@@ -357,9 +357,6 @@ export function MatchesScreen({ onChange }: { onChange: () => void }) {
   const n = Math.min(30, Math.max(1, Math.floor(size) || 1));
   return (
     <>
-      <p className="lede">
-        Roles from the feeds, read by golem against your profile. Each one gets a score, the reasons it fits and what is missing. You decide what moves on; nothing is sent.
-      </p>
       <div className="mbar">
         <div className="scope" role="group" aria-label="Scope">
           {SCOPES.map((o) => (

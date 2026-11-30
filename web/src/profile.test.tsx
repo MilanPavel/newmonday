@@ -162,6 +162,16 @@ describe("the Profile screen", () => {
     expect((calls.filter((c) => c.method === "PUT").at(-1)?.body as { profile: typeof READ }).profile).toMatchObject({ skills: ["Python"], years: 11 });
   });
 
+  test("holds the night-shift box and the data lines that left the chrome", async () => {
+    render(<App />);
+    const night = await screen.findByRole("region", { name: "Night shift" });
+    expect(within(night).getByText("02:00")).toBeTruthy();
+    expect(within(night).getByText("near me")).toBeTruthy();
+    const data = screen.getByRole("region", { name: "Privacy and data" });
+    expect(within(data).getByText("this machine")).toBeTruthy();
+    expect(within(data).getByText("newmonday v0.1")).toBeTruthy();
+  });
+
   test("a new home and radius are saved and the postings sorted again", async () => {
     render(<App />);
     await screen.findByText("Data Engineer");

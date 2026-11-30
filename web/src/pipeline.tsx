@@ -338,7 +338,7 @@ export function PipelineScreen({ onChange }: { onChange: () => void }) {
 
   return (
     <>
-      <p className="lede">Drag a card when something changes. From the keyboard, press space on a card to pick it up, move it with the arrow keys, and press space again to drop it.</p>
+      <p className="sub">Drag a card, or press space on it, move it with the arrow keys and press space again to drop it.</p>
       <p id="kc-help" className="sr">
         Press enter to open the card, space to pick it up.
       </p>
