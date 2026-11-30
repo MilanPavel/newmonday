@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { dayOf } from "../applications.ts";
 import { feedName, mcpView, MCP_SITES } from "../mcp.ts";
+import { placeColumns, withPlace, type PlaceRaw } from "../placing.ts";
 import { PERSON } from "../profile.ts";
 import { ADAPTERS, isCompanyFeed } from "./adapters.ts";
 import { freshLine, health } from "./fresh.ts";
@@ -457,10 +458,10 @@ export function sourcePostings(db: Database, p: SourcePostingsQuery) {
   }
   const rows = db
     .query(
-      `SELECT id, title, company, feed, url, posted_at AS postedAt, place_label AS place, scope_class AS cls, place_step AS step, prescore, first_seen AS firstSeen, last_seen AS lastSeen FROM postings
+      `SELECT id, title, company, feed, url, posted_at AS postedAt, place_label AS place, scope_class AS cls, place_step AS step, prescore, first_seen AS firstSeen, last_seen AS lastSeen, ${placeColumns("postings")} FROM postings
        WHERE ${where.join(" AND ")} ORDER BY prescore DESC, id DESC LIMIT ?`,
     )
-    .all(...args, p.limit + 1) as { id: number; feed: string; url: string; prescore: number }[];
+    .all(...args, p.limit + 1) as ({ id: number; feed: string; url: string; prescore: number } & PlaceRaw)[];
   const page = rows.slice(0, p.limit);
   const scores = new Map<number, { score: number; verdict: string }>();
   if (page.length) {
@@ -469,7 +470,7 @@ export function sourcePostings(db: Database, p: SourcePostingsQuery) {
   const last = page[page.length - 1];
   return {
     total,
-    postings: page.map((r) => ({ ...r, url: safeUrl(r.url), feedName: feedName(r.feed), golem: scores.get(r.id) ?? null })),
+    postings: page.map((r) => ({ ...withPlace(r), url: safeUrl(r.url), feedName: feedName(r.feed), golem: scores.get(r.id) ?? null })),
     next: rows.length > p.limit && last ? `${last.prescore}:${last.id}` : null,
   };
 }

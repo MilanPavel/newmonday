@@ -3,6 +3,7 @@ import { scopeHintOf } from "./adapters.ts";
 import seed from "./data/companies.json";
 import type { Person } from "./home.ts";
 import { classifyVia, readPlaces, readText, stepOf, type Place, type PlaceStep, type StoredPlace } from "./places.ts";
+import { streetAddressIn } from "../placing.ts";
 import { prescore } from "./prescore.ts";
 import type { FeedPosting, Followed } from "./types.ts";
 import type { ValidatorStore } from "./http.ts";
@@ -66,15 +67,16 @@ export function upsertPosting(db: Database, p: FeedPosting, source: string, run:
   const { sp, unread, fromFeed } = stored(p);
   const { cls, label, step } = classified(sp, person, fromFeed);
   const key = dedupKey(p.company, p.title, p.place.text);
+  const address = (p.place.address?.trim() || streetAddressIn(p.place.text)).slice(0, 200);
   const refresh = { now, run };
 
   const byId = db.query("SELECT id FROM postings WHERE feed = ? AND feed_id = ?").get(p.feed, p.feedId) as { id: number } | null;
   if (byId) {
     db.query(
       `UPDATE postings SET title = ?, url = ?, posted_at = ?, place_raw = ?, places = ?, remote = ?, scope_hint = ?, cc_hint = ?, unread = ?,
-         place_label = ?, scope_class = ?, place_step = ?, prescore = ?, dedup_key = ?, last_seen = ?, last_run = ?, closed_at = NULL, missed = 0,
+         place_label = ?, scope_class = ?, place_step = ?, place_address = ?, prescore = ?, dedup_key = ?, last_seen = ?, last_run = ?, closed_at = NULL, missed = 0,
          text = CASE WHEN ? <> '' THEN ? ELSE text END, text_from = CASE WHEN ? <> '' THEN 'list' ELSE text_from END WHERE id = ?`,
-    ).run(p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, step, prescore(p.title, person.roles), key, refresh.now, refresh.run, p.text ?? "", p.text ?? "", p.text ?? "", byId.id);
+    ).run(p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, step, address, prescore(p.title, person.roles), key, refresh.now, refresh.run, p.text ?? "", p.text ?? "", p.text ?? "", byId.id);
     return "seen";
   }
   const twin = db.query("SELECT id FROM postings WHERE dedup_key = ? AND feed <> ? AND owner IS NULL LIMIT 1").get(key, p.feed) as { id: number } | null;
@@ -88,10 +90,10 @@ export function upsertPosting(db: Database, p: FeedPosting, source: string, run:
   }
   db.query(
     `INSERT INTO postings (feed, feed_id, source, company, title, url, posted_at, place_raw, places, remote, scope_hint, cc_hint, unread, place_label,
-       scope_class, place_step, prescore, dedup_key, raw, first_seen, last_seen, last_run, text, text_from)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?, ?, ?, ?)
+       scope_class, place_step, place_address, prescore, dedup_key, raw, first_seen, last_seen, last_run, text, text_from)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?, ?, ?, ?)
      ON CONFLICT (feed, url) DO UPDATE SET last_seen = excluded.last_seen, last_run = excluded.last_run, closed_at = NULL, missed = 0`,
-  ).run(p.feed, p.feedId, source, p.company, p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, step, prescore(p.title, person.roles), key, now, now, run, p.text ?? "", p.text ? "list" : "");
+  ).run(p.feed, p.feedId, source, p.company, p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, step, address, prescore(p.title, person.roles), key, now, now, run, p.text ?? "", p.text ? "list" : "");
   return "added";
 }
 

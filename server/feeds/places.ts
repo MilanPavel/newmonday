@@ -55,7 +55,7 @@ export type Gazetteer = Map<string, City>;
 
 // Names that are also ordinary words or much bigger places elsewhere.
 /** Lower case without accents: "Zürich", "Zurich" and "zuerich"'s ASCII cousin meet in one key. */
-const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+export const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 // Places feeds write that GeoNames names differently.
 const ALIASES: Record<string, City> = {

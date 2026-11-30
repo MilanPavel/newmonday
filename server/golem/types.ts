@@ -8,7 +8,7 @@ export type RunState = "submitted" | "working" | "input-required" | "completed" 
 
 export const ENDED: readonly RunState[] = ["completed", "failed", "canceled"];
 
-export type WorkflowName = "intake" | "score_one" | "nightly_scout" | "prepare_application" | "rehearse_turn" | "mcp_scout";
+export type WorkflowName = "intake" | "score_one" | "nightly_scout" | "prepare_application" | "rehearse_turn" | "mcp_scout" | "find_offices";
 
 export type Review = {
   /** What `answer` calls the interrupt. */

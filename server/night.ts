@@ -9,6 +9,8 @@ import { ENDED, type GolemRuns } from "./golem/types.ts";
 import { candidates, personScope, type Pick } from "./matches.ts";
 import { purgeFinds, type SiteRun } from "./mcp.ts";
 import { McpScout, scoutLine } from "./scout.ts";
+import { activeGeocoder, type Geocoder } from "./geocode.ts";
+import { placesStep, type PlacesCaps } from "./placesStep.ts";
 import { DEFAULT_BUDGET, DEFAULT_HOUR, MAX_BUDGET, ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
 import { finishRun, memo, postingText, profilePayload, readScore, saveMatch, type Score } from "./scoring.ts";
 
@@ -22,7 +24,7 @@ export const TOO_SOON_MS = 4 * 3600_000;
 export const RETRY_MS = 15 * 60_000;
 const MAX_BRIEF = 4000;
 
-export type StepKey = "ingest" | "mcp" | "pick" | "scout";
+export type StepKey = "ingest" | "mcp" | "pick" | "scout" | "places";
 export type StepStatus = "waiting" | "running" | "done" | "failed" | "skipped";
 export type NightStep = { key: StepKey; title: string; status: StepStatus; note: string };
 export type Trigger = "timer" | "manual" | "catch-up";
@@ -87,6 +89,10 @@ export type NightDeps = {
   readRunning?: () => boolean;
   /** The search of the job sites over MCP; one is made from `hub` and `now` when absent. */
   mcp?: McpScout;
+  /** The geocoder the places step uses (Nominatim); without one nothing is looked up. The setting "off" turns it off too. */
+  geocoder?: Geocoder;
+  /** What the places step may spend in a night: companies read for offices and geocoder requests. */
+  placesCaps?: PlacesCaps;
 };
 
 type Row = {
@@ -122,6 +128,7 @@ const STEPS: { key: StepKey; title: string }[] = [
   { key: "mcp", title: "Search the job sites" },
   { key: "pick", title: "Pick what to score" },
   { key: "scout", title: "golem scores and writes the brief" },
+  { key: "places", title: "Find offices and place the jobs" },
 ];
 
 function view(r: Row): NightView {
@@ -312,6 +319,7 @@ export class NightShift {
       await this.mcpStep(l);
       const picked = await this.pickStep(l);
       if (picked) await this.scoutStep(l, picked);
+      await this.placesStep(l);
     } catch (e) {
       l.night.error = `the night stopped: ${reason(e)}`;
     } finally {
@@ -408,6 +416,17 @@ export class NightShift {
     this.step(l, "pick", "done", `${rows.length} picked of at most ${budget}, ${texts.filter(Boolean).length} with their text`);
     const profile = readProfile(json<unknown>(row.profile, {}), false) ?? readProfile({}, false)!;
     return { runs, rows, profile, version: row.version };
+  }
+
+  /** After scoring: offices of a few companies, a few addresses looked up, every posting placed. It never fails the night: a problem is a line in the note. */
+  private async placesStep(l: Live): Promise<void> {
+    this.step(l, "places", "running");
+    try {
+      const res = await placesStep({ db: this.d.db, hub: this.d.hub, geocoder: activeGeocoder(this.d.db, this.d.geocoder), now: this.d.now, ...(this.d.placesCaps ? { caps: this.d.placesCaps } : {}) });
+      this.step(l, "places", res.status, res.note);
+    } catch (e) {
+      this.step(l, "places", "skipped", `places not done: ${reason(e)}`);
+    }
   }
 
   private async scoutStep(l: Live, p: { runs: GolemRuns; rows: Pick[]; profile: Profile; version: number }): Promise<void> {

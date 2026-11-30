@@ -1,0 +1,69 @@
+{
+  "$defs": {
+    "Office": {
+      "properties": {
+        "label": {
+          "description": "What the company calls it: Prague, HQ, Brno studio.",
+          "maxLength": 80,
+          "title": "Label",
+          "type": "string"
+        },
+        "address": {
+          "description": "Street and number, as written on the page.",
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Address",
+          "type": "string"
+        },
+        "city": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "City",
+          "type": "string"
+        },
+        "country": {
+          "default": "",
+          "maxLength": 80,
+          "title": "Country",
+          "type": "string"
+        },
+        "source_url": {
+          "default": "",
+          "description": "The page that gives this address.",
+          "maxLength": 300,
+          "title": "Source Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "address",
+        "city"
+      ],
+      "title": "Office",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "offices": {
+      "items": {
+        "$ref": "#/$defs/Office"
+      },
+      "maxItems": 10,
+      "title": "Offices",
+      "type": "array"
+    },
+    "note": {
+      "default": "",
+      "description": "Why the list is empty or short, in a sentence.",
+      "maxLength": 300,
+      "title": "Note",
+      "type": "string"
+    }
+  },
+  "required": [
+    "offices"
+  ],
+  "title": "Output",
+  "type": "object"
+}

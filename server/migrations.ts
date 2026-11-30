@@ -356,6 +356,54 @@ CREATE TABLE posting_dupes (
 );
 `,
   },
+  {
+    id: 12,
+    sql: `
+-- Places for the map (22.23.3). A posting is placed by the most exact place known: an address in the posting ("address"), the company's office in the posting's city ("office"), or only its city ("city", no point of its own). Empty: nothing to place.
+-- place_address is the street address the feed gave or the place text holds; place_step (migration 11) is something else: which reader step read the place.
+ALTER TABLE postings ADD COLUMN lat REAL;
+ALTER TABLE postings ADD COLUMN lon REAL;
+ALTER TABLE postings ADD COLUMN place_how TEXT NOT NULL DEFAULT '';
+ALTER TABLE postings ADD COLUMN place_address TEXT NOT NULL DEFAULT '';
+ALTER TABLE postings ADD COLUMN office_id INTEGER;
+-- The offices of a company, read once from its public pages by golem's find_offices. company_key is the company's name folded (norm), city_key its city as the gazetteer names it, folded.
+CREATE TABLE company_offices (
+  id INTEGER PRIMARY KEY,
+  company_key TEXT NOT NULL,
+  company TEXT NOT NULL,
+  label TEXT NOT NULL,
+  address TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL DEFAULT '',
+  city_key TEXT NOT NULL DEFAULT '',
+  country TEXT NOT NULL DEFAULT '',
+  source_url TEXT NOT NULL DEFAULT '',
+  lat REAL,
+  lon REAL,
+  found_at TEXT NOT NULL,
+  UNIQUE (company_key, address, city_key)
+);
+CREATE INDEX company_offices_company ON company_offices(company_key);
+-- One row per company that find_offices was asked about: when, how many offices it found, what went wrong, and whether the person asked for it again (requested_at).
+CREATE TABLE company_office_runs (
+  company_key TEXT PRIMARY KEY,
+  company TEXT NOT NULL,
+  ran_at TEXT,
+  found INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  requested_at TEXT
+);
+-- Every answer of the geocoder, kept for good: found = 0 is a negative answer, tried again after a retry age. query is the folded address string that was sent.
+CREATE TABLE geocode_cache (
+  query TEXT PRIMARY KEY,
+  found INTEGER NOT NULL,
+  lat REAL,
+  lon REAL,
+  place_rank INTEGER,
+  display TEXT NOT NULL DEFAULT '',
+  fetched_at TEXT NOT NULL
+);
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

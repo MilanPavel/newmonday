@@ -60,6 +60,9 @@ class ScoutRuns implements GolemRuns {
   /** Sites whose run never ends, and a reason golem gives for not starting an `mcp_scout` run. */
   hang = new Set<string>();
   mcpStartError: Error | null = null;
+  /** The `find_offices` runs (the places step): kept apart too. What each company's run returns is in `offices`; a company that is not there has none. */
+  officed: { id: string; input: any; user: string }[] = [];
+  offices = new Map<string, { offices: any[]; note?: string }>();
   state: "completed" | "failed" | "canceled" = "completed";
   error = "the model did not answer";
   garbage = false;
@@ -67,7 +70,12 @@ class ScoutRuns implements GolemRuns {
   brief = "Two roles stand out: the platform one for its SQL work, the analytics one for the team.";
   scores = new Map<string, number>();
   async start(name: WorkflowName, input: Record<string, unknown>, who: { user: string }) {
-    if (this.startError && name !== "mcp_scout") throw this.startError;
+    if (this.startError && name !== "mcp_scout" && name !== "find_offices") throw this.startError;
+    if (name === "find_offices") {
+      const oid = `off_${this.officed.length + 1}`;
+      this.officed.push({ id: oid, input, user: who.user });
+      return oid;
+    }
     if (name === "mcp_scout") {
       if (this.mcpStartError) throw this.mcpStartError;
       const mid = `mcp_${this.searched.length + 1}`;
@@ -82,6 +90,8 @@ class ScoutRuns implements GolemRuns {
     return { id, state: "working" as const, error: null, reviews: [] };
   }
   async output(id: string) {
+    const officed = this.officed.find((o) => o.id === id);
+    if (officed) return { note: "", ...(this.offices.get(officed.input.company) ?? { offices: [] }) };
     const searched = this.searched.find((s) => s.id === id);
     if (searched) {
       const site = searched.input.sites[0] as string;
@@ -101,7 +111,7 @@ class ScoutRuns implements GolemRuns {
     const site = this.searched.find((s) => s.id === id)?.input.sites[0] as string | undefined;
     if (site && this.hang.has(site)) await new Promise(() => undefined);
     yield { kind: "step", key: "score", title: "Score", status: "done" };
-    if (this.state === "completed" || id.startsWith("mcp_")) yield { kind: "state", state: "completed", error: null };
+    if (this.state === "completed" || id.startsWith("mcp_") || id.startsWith("off_")) yield { kind: "state", state: "completed", error: null };
     else yield { kind: "state", state: this.state, error: this.state === "failed" ? this.error : null };
     void id;
   }
@@ -164,14 +174,14 @@ function setup(o: { mcpTimeout?: number; confirm?: boolean; budget?: number; run
 const count = (db: Database, sql: string): number => (db.query(sql).get() as { n: number }).n;
 
 describe("a night", () => {
-  test("has four recorded steps: feeds read, job sites searched, candidates picked, golem scores and writes the brief", async () => {
+  test("has five recorded steps: feeds read, job sites searched, candidates picked, golem scores and writes the brief, places", async () => {
     const { db, shift, runs } = setup();
     const started = await shift.runNow();
     expect(started.status).toBe("running");
     await shift.idle();
     const n = shift.current()!;
     expect(n.status).toBe("done");
-    expect(n.steps.map((s) => [s.key, s.status])).toEqual([["ingest", "done"], ["mcp", "done"], ["pick", "done"], ["scout", "done"]]);
+    expect(n.steps.map((s) => [s.key, s.status])).toEqual([["ingest", "done"], ["mcp", "done"], ["pick", "done"], ["scout", "done"], ["places", "done"]]);
     expect(n.steps[0]!.note).toBe("1 of 1 feeds answered, 5 postings new");
     expect(n.feeds).toBe(1);
     expect(n.added).toBe(5);
@@ -222,7 +232,7 @@ describe("a night", () => {
     await shift.idle();
     expect(again.id).toBe(2);
     expect(shift.current()!.picked).toBe(0);
-    expect(shift.current()!.steps.map((s) => s.status)).toEqual(["done", "done", "done", "skipped"]);
+    expect(shift.current()!.steps.map((s) => s.status)).toEqual(["done", "done", "done", "skipped", "done"]);
     saveProfile(db, { profile: { ...PROFILE, skills: ["SQL", "Python"] } }, clock.now());
     await shift.runNow();
     await shift.idle();
@@ -268,7 +278,7 @@ describe("the budget", () => {
     const n = shift.current()!;
     expect(runs.started).toHaveLength(0);
     expect(n.status).toBe("done");
-    expect(n.steps.map((s) => s.status)).toEqual(["done", "done", "skipped", "skipped"]);
+    expect(n.steps.map((s) => s.status)).toEqual(["done", "done", "skipped", "skipped", "done"]);
     expect(n.steps[3]!.note).toContain("the night's budget is 0");
     expect(count(db, "SELECT COUNT(*) AS n FROM postings")).toBe(5);
     expect(count(db, "SELECT COUNT(*) AS n FROM matches")).toBe(0);
@@ -303,7 +313,7 @@ describe("without golem", () => {
     await shift.idle();
     const n = shift.current()!;
     expect(n.status).toBe("done");
-    expect(n.steps.map((s) => s.status)).toEqual(["done", "skipped", "skipped", "skipped"]);
+    expect(n.steps.map((s) => s.status)).toEqual(["done", "skipped", "skipped", "skipped", "done"]);
     expect(n.steps[3]!.note).toBe("scoring skipped: golem is not reachable (golem is not running here)");
     expect(n.added).toBe(5);
     expect(n.scored).toBe(0);
@@ -331,7 +341,7 @@ describe("a failure", () => {
     await shift.idle();
     const n = shift.current()!;
     expect(n.status).toBe("failed");
-    expect(n.steps.map((s) => s.status)).toEqual(["done", "done", "done", "failed"]);
+    expect(n.steps.map((s) => s.status)).toEqual(["done", "done", "done", "failed", "done"]);
     expect(n.steps[3]!.note).toBe("the model did not answer");
     expect(n.brief).toBe("");
     expect(count(db, "SELECT COUNT(*) AS n FROM matches")).toBe(0);
@@ -901,7 +911,7 @@ describe("a site that fails, is slow or is off", () => {
     const n = shift.current()!;
     expect(runs.searched.map((s) => s.input.sites)).toEqual([["startupjobs"]]);
     expect(n.mcp.map((s) => [s.site, s.status, s.reason])).toEqual([["startupjobs", "done", ""], ["hitprace", "skipped", "switched off on Sources"]]);
-    expect(n.steps.map((s) => s.status)).toEqual(["done", "done", "done", "done"]);
+    expect(n.steps.map((s) => s.status)).toEqual(["done", "done", "done", "done", "done"]);
     // Switched off is the person's choice, so the brief does not list it as trouble.
     expect(n.brief).not.toContain("not searched");
     expect(rows(db).map((r) => r.feed)).toEqual(["mcp:startupjobs"]);

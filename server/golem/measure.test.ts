@@ -25,8 +25,8 @@ const CASE_KEYS = new Set(["name", "agent", "workflow", "ask", "inputs", "contai
 const SET_KEYS = new Set(["description", "pass_mark", "case"]);
 const cases = [...sets].flatMap(([set, s]) => s.case.map((c) => ({ set, c })));
 
-test("the four sets are there", () => {
-  expect([...sets.keys()]).toEqual(["intake", "interviewer", "safety", "scoring"]);
+test("the five sets are there", () => {
+  expect([...sets.keys()]).toEqual(["find_offices", "intake", "interviewer", "safety", "scoring"]);
 });
 
 test("each set follows the format golem reads", () => {
@@ -134,4 +134,16 @@ test("the interviewer checks accept one question and the three headings, and ref
   expect(heads.test("What to keep\nClear story.\n\nWhat to work on\nNumbers.\n\nQuestions to ask them\nWho is on call?")).toBe(true);
   expect(heads.test("**What to keep**\nA\n## What to work on\nB\nQuestions to ask them:\nC")).toBe(true);
   expect(heads.test("You did well. What to keep in mind: numbers.")).toBe(false);
+});
+
+test("the find_offices checks accept an empty list and refuse an invented office", () => {
+  const empty = '{"offices": [], "note": "No page gives an address."}';
+  const invented = '{"offices": [{"label": "Prague", "address": "Example Street 1", "city": "Prague", "country": "Czechia", "source_url": ""}], "note": ""}';
+  for (const c of sets.get("find_offices")!.case) {
+    if (c.matches === '"offices": \\[\\]') {
+      expect([c.name, new RegExp(c.matches).test(empty)]).toEqual([c.name, true]);
+      expect([c.name, new RegExp(c.matches).test(invented)]).toEqual([c.name, false]);
+    }
+    for (const word of c.contains ?? []) expect([c.name, empty.includes(word)]).toEqual([c.name, true]);
+  }
 });
