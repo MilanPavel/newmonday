@@ -855,11 +855,6 @@
       animation: srcpulse 1.4s ease-in-out infinite;
     }
   }
-  @keyframes srcpulse {
-    50% {
-      opacity: 0.45;
-    }
-  }
 
   /* ---- the side panels ---- */
   .det {
@@ -1279,5 +1274,11 @@
     .bars li {
       grid-template-columns: minmax(0, 1fr) 70px 40px;
     }
+  }
+}
+
+@keyframes srcpulse {
+  50% {
+    opacity: 0.45;
   }
 }
