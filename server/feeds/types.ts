@@ -57,6 +57,8 @@ export type Followed = { name: string; slug: string };
 export type Http = {
   getJson(url: string, opts?: { conditional?: boolean }): Promise<{ json: unknown } | { notModified: true }>;
   /** One request to a page, redirects followed, the body not read: its status and where it ended. Throws when nothing answers. */
+  /** True when a validator (ETag or Last-Modified) is stored for the url, so a conditional request can end in a 304. */
+  known?(url: string): boolean;
   check?(url: string): Promise<{ status: number; url: string }>;
 };
 

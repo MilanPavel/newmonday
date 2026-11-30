@@ -439,3 +439,77 @@ describe("is the ad still there", () => {
     expect(seen).toEqual([{ url: "https://jobs.example.test/9", ua: USER_AGENT }]);
   });
 });
+
+describe("the hourly read asks only sources with a stored validator", () => {
+  const only = ADAPTERS.filter((a) => a.feed === "greenhouse");
+  const body = (url: string) => ({ jobs: [{ id: url.includes("acme") ? 1 : 2, title: url.includes("acme") ? "Data Engineer" : "Backend Developer", absolute_url: `https://jobs.example.test/${url.includes("acme") ? 1 : 2}`, location: { name: "Prague, Czechia" } }] });
+  const client = (known: Set<string>, seen: string[], answer: "304" | "list"): Http => ({
+    known: (url) => known.has(url),
+    getJson: async (url) => {
+      seen.push(url);
+      return answer === "304" ? { notModified: true } : { json: body(url) };
+    },
+  });
+  const setup = async () => {
+    const db = openDb(":memory:");
+    db.run("INSERT INTO companies (name, feed, slug) VALUES ('Acme', 'greenhouse', 'acme'), ('Beta', 'greenhouse', 'beta')");
+    await ingest(db, { http: client(new Set(), [], "list"), adapters: only });
+    return db;
+  };
+  const acme = "https://boards-api.greenhouse.io/v1/boards/acme/jobs";
+
+  test("a source with a stored validator is asked, and a 304 keeps its ads", async () => {
+    const db = await setup();
+    const seen: string[] = [];
+    await ingest(db, { http: client(new Set([acme]), seen, "304"), adapters: only, kind: "hourly" });
+    expect(seen).toEqual([acme]);
+    expect(ads(db, "closed_at IS NULL AND missed = 0")).toBe(2);
+    expect(db.query("SELECT asked, answered, unchanged FROM feed_runs ORDER BY run DESC LIMIT 1").get()).toEqual({ asked: 1, answered: 1, unchanged: 1 });
+  });
+
+  test("a source without one causes no request, and nothing about it moves", async () => {
+    const db = await setup();
+    const before = db.query("SELECT last_seen AS l, last_run AS r, missed FROM postings ORDER BY id").all();
+    const seen: string[] = [];
+    await ingest(db, { http: client(new Set(), seen, "304"), adapters: only, kind: "hourly", now: () => at(5, 12) });
+    await ingest(db, { http: { getJson: async (u) => (seen.push(u), { notModified: true }) }, adapters: only, kind: "hourly" });
+    expect(seen).toEqual([]);
+    expect(db.query("SELECT last_seen AS l, last_run AS r, missed FROM postings ORDER BY id").all()).toEqual(before);
+    expect(db.query("SELECT asked, answered, unchanged FROM feed_runs ORDER BY run DESC LIMIT 1").get()).toEqual({ asked: 0, answered: 0, unchanged: 0 });
+    expect(db.query("SELECT COUNT(*) AS n FROM companies WHERE last_error IS NOT NULL").get()).toEqual({ n: 0 });
+    expect(health(db, at(5, 12)).find((h) => h.feed === "greenhouse")?.lastGoodAt).not.toBe(at(5, 12).toISOString());
+  });
+
+  test("a full read still asks everything", async () => {
+    const db = await setup();
+    const seen: string[] = [];
+    await ingest(db, { http: client(new Set(), seen, "list"), adapters: only });
+    expect(seen).toHaveLength(2);
+  });
+
+  test("the HTTP client knows a validator once a read stored one", async () => {
+    const store = new Map<string, { etag?: string | null; lastModified?: string | null }>();
+    const c = createHttp({ validators: { get: (u) => store.get(u), set: (u, v) => void store.set(u, v) }, fetch: async () => new Response("{}", { headers: { etag: '"a"' } }) });
+    expect(c.known?.("https://x.test/a")).toBe(false);
+    await c.getJson("https://x.test/a", { conditional: true });
+    expect(c.known?.("https://x.test/a")).toBe(true);
+  });
+});
+
+describe("the link check has its own short timeout", () => {
+  test("a page that hangs gives unknown, with no notice, and no retry", async () => {
+    let calls = 0;
+    const hang = (_url: string, init?: RequestInit) =>
+      new Promise<Response>((_res, rej) => {
+        calls++;
+        init?.signal?.addEventListener("abort", () => rej(new Error("aborted")));
+      });
+    const client = createHttp({ fetch: hang, checkTimeoutMs: 20, timeoutMs: 30_000 });
+    const db = openDb(":memory:");
+    const id = Number(db.query("INSERT INTO postings (feed, feed_id, company, title, url, first_seen, last_seen) VALUES ('remotive', 'x', 'A', 'T', 'https://jobs.example.test/1', 't', 't')").run().lastInsertRowid);
+    const t = Date.now();
+    expect(await checkAd(db, client, id)).toEqual({ state: "unknown", notice: null });
+    expect(Date.now() - t).toBeLessThan(2000);
+    expect(calls).toBe(1);
+  });
+});

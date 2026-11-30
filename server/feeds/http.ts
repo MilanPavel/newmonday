@@ -14,6 +14,8 @@ export type HttpOptions = {
   /** At most this many requests at once, across all feeds. */
   concurrency?: number;
   timeoutMs?: number;
+  /** The link check has its own, shorter timeout. */
+  checkTimeoutMs?: number;
   /** How many times a 429 or 503 is tried again. */
   retries?: number;
   sleep?: (ms: number) => Promise<void>;
@@ -42,18 +44,19 @@ export function createHttp(o: HttpOptions = {}): Http {
     queue.shift()?.();
   };
 
-  const once = async (url: string, headers: Record<string, string>): Promise<Response> => {
+  const once = async (url: string, headers: Record<string, string>, ms = timeoutMs): Promise<Response> => {
     await acquire();
     try {
-      return await doFetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+      return await doFetch(url, { headers, signal: AbortSignal.timeout(ms) });
     } finally {
       release();
     }
   };
 
   return {
+    known: (url) => Boolean(o.validators?.get(url)?.etag || o.validators?.get(url)?.lastModified),
     async check(url) {
-      const res = await once(url, { "User-Agent": o.userAgent ?? USER_AGENT, Accept: "text/html,application/json;q=0.9,*/*;q=0.5" });
+      const res = await once(url, { "User-Agent": o.userAgent ?? USER_AGENT, Accept: "text/html,application/json;q=0.9,*/*;q=0.5" }, o.checkTimeoutMs ?? 5000);
       await res.body?.cancel();
       return { status: res.status, url: res.url || url };
     },

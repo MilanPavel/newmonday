@@ -25,6 +25,9 @@ export type IngestResult = { run: number; feeds: FeedSummary[]; person: Person }
 
 type CompanyRow = { id: number; name: string; feed: string; slug: string };
 
+/** Thrown by the hourly read's client for a source with no stored validator: no request is made. */
+class Skipped extends Error {}
+
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Take up to `max` companies round-robin over the feeds, so a small run still touches every company feed. */
@@ -68,6 +71,11 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
     ...adapters.filter((a) => !isCompanyFeed(a.feed)).map((adapter) => ({ adapter })),
   ];
 
+  // An hourly read asks a source only when a validator is stored for it, so every answer can be a 304. It never downloads a whole list.
+  const http: Http =
+    kind === "hourly"
+      ? { ...o.http, getJson: async (url, opts) => (opts?.conditional && o.http.known?.(url) ? o.http.getJson(url, opts) : Promise.reject(new Skipped())) }
+      : o.http;
   const sums = new Map<FeedId, FeedSummary>();
   for (const a of adapters) sums.set(a.feed, { feed: a.feed, asked: 0, answered: 0, unchanged: 0, postings: 0, added: 0, duplicates: 0, error: null });
 
@@ -80,8 +88,12 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
       const label = company ? `${adapter.feed}/${company.slug}` : adapter.feed;
       let res: FetchResult;
       try {
-        res = await adapter.fetch(company ? { name: company.name, slug: company.slug } : undefined, o.http, o.maxPages ? { maxPages: o.maxPages } : undefined);
+        res = await adapter.fetch(company ? { name: company.name, slug: company.slug } : undefined, http, o.maxPages ? { maxPages: o.maxPages } : undefined);
       } catch (e) {
+        if (e instanceof Skipped) {
+          sum.asked--;
+          return;
+        }
         const err = message(e);
         if (company) db.query("UPDATE companies SET last_error = ? WHERE id = ?").run(err, company.id);
         sum.error ??= company ? `${company.slug}: ${err}` : err;
