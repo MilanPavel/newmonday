@@ -145,8 +145,6 @@ export type Reasoning = {
 export type Counted = { text: string; n: number };
 export type Places = { unread: { distinct: number; postings: number; strings: Counted[] }; unclear: { distinct: number; postings: number; strings: Counted[] } };
 
-export type FollowResult = { found: boolean; steps: { ok: boolean; text: string }[]; open: number; near: number; rok: number };
-
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, { method, ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
   const answer: unknown = await res.json().catch(() => null);
@@ -174,5 +172,11 @@ export const getReasoning = (id: number) => request<Reasoning>("GET", `/api/sour
 export const getPlaces = (limit = 50) => request<Places>("GET", `/api/sources/places${qs({ limit })}`);
 export const getSites = () => request<{ mcp: McpView }>("GET", "/api/mcp").then((r) => r.mcp);
 export const setSite = (id: string, enabled: boolean) => request<{ mcp: McpView }>("POST", `/api/mcp/sites/${encodeURIComponent(id)}`, { enabled }).then((r) => r.mcp);
-export const followByName = (name: string) => request<FollowResult>("POST", "/api/companies", { name });
+export type BoardFound = { feed: string; slug: string; boardName: string; open: number; inCountry: number; truncated?: boolean; how: string; homeCountry: string };
+export type BoardNotFound = { notFound: true; tried: string[]; system?: string; url?: string; incomplete?: boolean };
+export type Resolved = BoardFound | BoardNotFound;
+/** Ask where a company hires, by name or by an address pasted in the same field; the second field adds a careers link. Follows nothing. */
+export const resolveCompany = (name: string, link?: string) => request<Resolved>("POST", "/api/companies/resolve", { name, ...(link ? { link } : {}) });
+/** Follow a board a resolve found. The server reads it at once, in the background, and says so. */
+export const followBoard = (name: string, feed: string, slug: string) => request<{ found: boolean; reading: boolean; note: string }>("POST", "/api/companies", { name, feed, slug });
 export const unfollowCompany = (id: number) => request<{ name: string; closed: number }>("DELETE", `/api/companies/${id}`);

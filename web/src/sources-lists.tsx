@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { followByName, getCompanies, getPlaces, getPostings, getReasoning, unfollowCompany, type CompanyRow, type FeedRow, type FollowResult, type PostingRow, type Reasoning, type Scope } from "./sources-api.ts";
+import { followBoard, getCompanies, getPlaces, getPostings, getReasoning, resolveCompany, unfollowCompany, type BoardFound, type CompanyRow, type FeedRow, type Resolved, type PostingRow, type Reasoning, type Scope } from "./sources-api.ts";
 import { todayMatchHash } from "./routes.ts";
 import { Panel } from "./sources-feeds.tsx";
 import { CLASS_ORDER, classLabel, dayLabel, Empty, Failed, fmt, Skeleton, useLoad, whenWords } from "./sources-ui.tsx";
@@ -8,57 +8,140 @@ const PAGE = 100;
 
 // ---- companies -----------------------------------------------------------------------------------------------------
 
-function Follow({ onFollowed, extra }: { onFollowed: () => void; extra?: ReactNode }) {
-  const [name, setName] = useState("");
+const SYSTEMS: Record<string, string> = {
+  workday: "Workday", eightfold: "Eightfold", successfactors: "SuccessFactors", oracle: "Oracle", taleo: "Taleo", icims: "iCIMS", teamtailor: "Teamtailor", recruitee: "Recruitee", bamboohr: "BambooHR",
+  greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", smartrecruiters: "SmartRecruiters", workable: "Workable", personio: "Personio",
+};
+
+const jobs = (n: number, more = false): string => `${more ? "at least " : ""}${fmt(n)} open ${n === 1 ? "job" : "jobs"}`;
+
+/** What was tried, short: the ids grouped by system ("Greenhouse (acme, acmehq)"), other notes as they are. */
+export function triedWords(tried: string[]): string[] {
+  const by = new Map<string, string[]>();
+  const out: string[] = [];
+  for (const t of tried) {
+    const m = /^(\w+) "(.+)"$/.exec(t);
+    if (!m) {
+      out.push(t);
+      continue;
+    }
+    const list = by.get(m[1] as string) ?? [];
+    list.push(m[2] as string);
+    by.set(m[1] as string, list);
+  }
+  return [...[...by].map(([sys, ids]) => `${sys} (${ids.join(", ")})`), ...out];
+}
+
+/** Add a company: one field takes a name or a careers address; the answer is in plain words, and following is one more click. */
+function AddCompany({ onFollowed, extra }: { onFollowed: () => void; extra?: ReactNode }) {
+  const [ask, setAsk] = useState("");
+  const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<FollowResult | { error: string } | null>(null);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
+  const [asked, setAsked] = useState("");
+  const [result, setResult] = useState<Resolved | { error: string } | null>(null);
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const look = (name: string, careers: string) => {
+    if (busy) return;
     if (!name.trim()) {
-      setResult({ error: "Type a company name first, for example Pure Storage." });
+      setResult({ error: "Type a company name or paste its careers link first, for example Pure Storage." });
       return;
     }
-    if (busy) return;
     setBusy(true);
     setResult(null);
-    followByName(name.trim()).then(
+    setSaid(null);
+    setAsked(name.trim());
+    resolveCompany(name.trim(), careers.trim()).then(
       (r) => {
         setResult(r);
         setBusy(false);
-        if (r.found) {
-          setName("");
-          onFollowed();
-        }
       },
       (err: unknown) => {
-        setResult({ error: err instanceof Error ? err.message : String(err) });
+        setResult({ error: `${err instanceof Error ? err.message : String(err)}. Nothing was changed; try again.` });
         setBusy(false);
       },
     );
   };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    look(ask, "");
+  };
+  const follow = (r: BoardFound) => {
+    // A typed name is the company's name; a pasted address has none, so the board's own name stands.
+    const typedLink = /^https?:\/\/|^[\w-]+(\.[\w-]+)+\//i.test(asked);
+    const name = (typedLink ? r.boardName || r.slug : asked).slice(0, 80);
+    setSaid(null);
+    followBoard(name, r.feed, r.slug).then(
+      (f) => {
+        setSaid({ ok: true, text: f.note });
+        setResult(null);
+        setAsk("");
+        onFollowed();
+      },
+      (err: unknown) => setSaid({ ok: false, text: `${name} was not followed: ${err instanceof Error ? err.message : String(err)}.` }),
+    );
+  };
+  const found = result && !("error" in result) && !("notFound" in result) ? result : null;
+  const lost = result && "notFound" in result ? result : null;
   return (
     <div className="followbox">
       <form className="tools" onSubmit={submit}>
-        <input className="in follow" aria-label="Follow a company by name" placeholder="Follow a company by name, e.g. Pure Storage" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="in follow" aria-label="Add a company" placeholder="Add a company: its name or its careers link" value={ask} onChange={(e) => setAsk(e.target.value)} />
         <button className="pbtn" type="submit" aria-busy={busy || undefined}>
-          {busy ? "Looking…" : "Follow"}
+          {busy ? "Looking…" : "Look"}
         </button>
-        <span className="note inline">tries the name on Greenhouse, Lever, Ashby, SmartRecruiters and Workable, and keeps the one that answers</span>
+        <span className="note inline">looks for its job board on Greenhouse, Lever, Ashby, SmartRecruiters, Workable and Personio, and on its careers page</span>
         {extra}
       </form>
+      {busy ? (
+        <p className="srcmsg" role="status">
+          Looking for {asked}. This asks one place every two seconds, so it can take a minute.
+        </p>
+      ) : null}
       {result && "error" in result ? (
         <p className="srcmsg bad" role="alert">
           {result.error}
         </p>
-      ) : result ? (
-        <div role="status"><ul className="steps">
-          {result.steps.map((st) => (
-            <li key={st.text} className={st.ok ? "ok" : "bad"}>
-              <i aria-hidden="true">{st.ok ? "✓" : "✗"}</i> {st.text}
-            </li>
-          ))}
-          {result.found ? <li className="ok"><i aria-hidden="true">✓</i> Followed. It is read tonight with the rest.</li> : null}
-        </ul></div>
+      ) : null}
+      {found ? (
+        <div className="srcmsg" role="status">
+          <p>
+            Found on {SYSTEMS[found.feed] ?? found.feed}: {jobs(found.open, found.truncated)}, {fmt(found.inCountry)} in {found.homeCountry || "your country"}.
+            {found.boardName ? ` The board calls itself ${found.boardName}.` : ""}
+          </p>
+          <button className="pbtn" type="button" onClick={() => follow(found)}>
+            Follow
+          </button>
+        </div>
+      ) : null}
+      {lost && lost.system ? (
+        <p className="srcmsg" role="status">
+          Not found on the systems newMonday reads. Its careers page uses {SYSTEMS[lost.system] ?? lost.system}, which is not read yet.
+        </p>
+      ) : null}
+      {lost && !lost.system ? (
+        <div className="srcmsg" role="status">
+          <p>
+            Nothing found: tried {triedWords(lost.tried).join("; ")}.
+            {lost.incomplete ? " Some places did not answer, so it may work if you try again later." : ""}
+          </p>
+          <form
+            className="tools"
+            onSubmit={(e) => {
+              e.preventDefault();
+              look(asked, link);
+            }}
+          >
+            <input className="in follow" aria-label="Its careers link" placeholder="Paste its careers link" value={link} onChange={(e) => setLink(e.target.value)} />
+            <button className="pbtn" type="submit">
+              Look again
+            </button>
+          </form>
+        </div>
+      ) : null}
+      {said ? (
+        <p className={said.ok ? "srcmsg ok" : "srcmsg bad"} role={said.ok ? "status" : "alert"}>
+          {said.text}
+        </p>
       ) : null}
     </div>
   );
@@ -88,7 +171,7 @@ export function CompaniesTab({ scope, q, setQ }: { scope: Scope | null; q: strin
   };
   return (
     <>
-      <Follow
+      <AddCompany
         onFollowed={load.reload}
         extra={
           <>

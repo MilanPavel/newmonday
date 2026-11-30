@@ -25,14 +25,15 @@ import { cancelRun, relayRun, runRow, startIntake, type RunOut } from "./intake.
 import { dismissedPostings, postingsInArea, readAreaQuery, refreshEstimates } from "./area.ts";
 import { DEFAULT_HOUR, profileView, saveProfile } from "./profile.ts";
 import { answerPreparation, cancelPreparation, preparation, relayPreparation, startPreparation, studioOf, waitingCount } from "./studio.ts";
-import { searchPlaces } from "./feeds/places.ts";
+import { countryName, searchPlaces } from "./feeds/places.ts";
 import { resolveHome, scopeSql } from "./feeds/home.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
 import { companies, postings, scopeOf, sources } from "./feeds/queries.ts";
 import { companyRows, feedDetail, feedRows, overview, placesNotRead, postingReasoning, sourcePostings } from "./feeds/pipeline.ts";
 import { seedCompanies, syncHome } from "./feeds/store.ts";
 import { capOf, mcpView, setSiteEnabled } from "./mcp.ts";
-import type { Adapter, Http } from "./feeds/types.ts";
+import { COMPANY_FEEDS, type Adapter, type Http } from "./feeds/types.ts";
+import { asLink, createResolver, followBoard, type CompanyFeed } from "./resolver.ts";
 import { activeGeocoder, GEOCODERS, geocoderSetting, setGeocoder, type Box, type Geocoder } from "./geocode.ts";
 import { clearByHand, companiesIn, PlacesQueue, placeStats, setByHand } from "./placesQueue.ts";
 import { listOffices, officesState, requestOffices } from "./offices.ts";
@@ -106,12 +107,16 @@ export type AppDeps = {
   /** The background worker's clock, and how long it waits after `start()` before it asks anyone. */
   bgClock?: import("./placeBackground.ts").Clock;
   bgStartDelayMs?: number;
+  /** What the company resolver asks the hiring systems and careers pages with. Without it "Add a company" says there is no network. */
+  resolveFetch?: Fetch;
+  /** The resolver's pace clock; a test hands in a fake. */
+  resolveClock?: import("./placeBackground.ts").Clock;
   /** Another Overpass server than the public one. */
   overpassUrl?: string;
 };
 
 /** The handler, and the night shift and the hourly read behind it: the caller starts their timers and stops them. */
-export type App = ((req: Request) => Response | Promise<Response>) & { night: NightShift; hourly: HourlyRead; prep: PrepBuilder; debriefs: Debriefs; drafter: StoryDrafter; background: PlacesBackground };
+export type App = ((req: Request) => Response | Promise<Response>) & { /** Settles when the boards just followed have been read (for tests). */ reading: () => Promise<void>; night: NightShift; hourly: HourlyRead; prep: PrepBuilder; debriefs: Debriefs; drafter: StoryDrafter; background: PlacesBackground };
 
 const NO_GOLEM: GolemHub = {
   get: () => Promise.reject(new GolemUnavailable("this server was started without golem")),
@@ -264,6 +269,9 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
   scorer.activity = activity;
   // Places in the background: made here, started by main.ts (a minute after the server is up), never by a test.
   const background = new PlacesBackground({ db, geocoder: () => activeGeocoder(db, deps.geocoder), activity, busy: (): boolean => placesQueue.progress().running || placesQueue.progress().pending > 0 || night.running(), ...(deps.outsideFetch ? { fetch: deps.outsideFetch } : {}), ...(deps.bgClock ? { clock: deps.bgClock } : {}), ...(deps.bgStartDelayMs !== undefined ? { startDelayMs: deps.bgStartDelayMs } : {}), ...(deps.overpassUrl ? { overpassUrl: deps.overpassUrl } : {}) });
+  // The company resolver: one pace for everyone who adds a company. Without a network handed in it is off.
+  const resolveCompany = deps.resolveFetch ? createResolver({ db, fetch: deps.resolveFetch, now, ...(deps.resolveClock ? { clock: deps.resolveClock } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) }) : null;
+  const pendingReads = new Set<Promise<void>>();
   const night = new NightShift({ activity, db, hub, http: deps.http, now, prep, places: placesQueue, batchRunning: () => scorer.running(), readRunning: (): boolean => hourly.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}), ...(deps.geocoder ? { geocoder: deps.geocoder } : {}), ...(deps.placesCaps ? { placesCaps: deps.placesCaps } : {}) });
   // The hourly read shares the night's HTTP client, so the one request limiter holds for both. It calls no model.
   const hourly = new HourlyRead({ db, http: deps.http, now, nightRunning: (): boolean => night.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) });
@@ -575,11 +583,34 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (sites) return sites;
     const placed = await placesApi(req, path, q);
     if (placed) return placed;
+    if (path === "/api/companies/resolve" && req.method === "POST") {
+      const b = (await req.json().catch(() => null)) as { name?: unknown; link?: unknown } | null;
+      let name = typeof b?.name === "string" ? b.name.trim() : "";
+      let link = typeof b?.link === "string" ? b.link.trim() : "";
+      // One field takes a name or a link: an address in the name field is the link.
+      if (!link && asLink(name)) [name, link] = ["", name];
+      if (!name && !link) return json({ error: "a company name or a link is needed" }, 400);
+      if (name.length > 80 || link.length > 300) return json({ error: "that is too long for a name or a link" }, 400);
+      if (!resolveCompany) return json({ error: "no network for this server" }, 503);
+      const got = await resolveCompany({ name, link });
+      // The words for "in your country" are the home country's name.
+      return json("notFound" in got ? got : { ...got, homeCountry: countryName(resolveHome(db).cc) ?? "" });
+    }
     if (path === "/api/companies" && req.method === "POST") {
-      const body = (await req.json().catch(() => null)) as { name?: unknown } | null;
+      const body = (await req.json().catch(() => null)) as { name?: unknown; feed?: unknown; slug?: unknown } | null;
       const name = typeof body?.name === "string" ? body.name.trim() : "";
       if (!name || name.length > 80) return json({ error: "a company name is needed" }, 400);
       if (!deps.http) return json({ error: "no network for this server" }, 503);
+      // From a resolver result: follow that board, and read it now in the background.
+      if (typeof body?.feed === "string" || typeof body?.slug === "string") {
+        const feed = body.feed as CompanyFeed;
+        const slug = typeof body.slug === "string" ? body.slug : "";
+        if (!(COMPANY_FEEDS as string[]).includes(feed) || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(slug)) return json({ error: "that is not a board newMonday reads" }, 400);
+        const c = followBoard(db, { name, feed, slug }, { http: deps.http, ...(deps.adapters ? { adapters: deps.adapters } : {}), now });
+        void c.done.then(() => pendingReads.delete(c.done));
+        pendingReads.add(c.done);
+        return json({ found: true, reading: true, company: { id: c.id, name: c.name, feed: c.feed, slug: c.slug }, note: "Followed. Its jobs are being read now; they show up here in a minute." });
+      }
       return json(await follow(db, deps.http, name));
     }
     const gone = /^\/api\/companies\/(\d{1,9})$/.exec(path);
@@ -645,5 +676,5 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (/\.[a-z0-9]+$/i.test(path)) return json({ error: "not found" }, 404);
     return serveFile("index.html") ?? json({ error: "the page is not built: run `just run`" }, 503);
   };
-  return Object.assign(handler, { night, hourly, prep, debriefs, drafter, background });
+  return Object.assign(handler, { reading: async (): Promise<void> => void (await Promise.all([...pendingReads])), night, hourly, prep, debriefs, drafter, background });
 }

@@ -768,6 +768,47 @@ CREATE TABLE places_bg_days (
 ALTER TABLE people ADD COLUMN places_bg_cap INTEGER NOT NULL DEFAULT 1500;
 `,
   },
+  {
+    // 22.29.1 (ids 29 and 30 are other changes'). The company resolver keeps everything it asked: per (system, slug) the board's answer, per company the
+    // result it came to, the careers pages it read and the robots.txt files, so nothing is asked twice within 30 days.
+    id: 28,
+    sql: `
+CREATE TABLE board_probes (
+  feed TEXT NOT NULL,
+  slug TEXT NOT NULL,
+  found INTEGER NOT NULL,
+  board_name TEXT NOT NULL DEFAULT '',
+  open INTEGER NOT NULL DEFAULT 0,
+  in_country INTEGER NOT NULL DEFAULT 0,
+  truncated INTEGER NOT NULL DEFAULT 0,
+  home_cc TEXT NOT NULL DEFAULT '',
+  sample TEXT NOT NULL DEFAULT '',
+  asked_at TEXT NOT NULL,
+  PRIMARY KEY (feed, slug)
+);
+CREATE TABLE company_resolutions (
+  company_key TEXT NOT NULL,
+  link TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  result TEXT NOT NULL,
+  found INTEGER NOT NULL,
+  system TEXT NOT NULL DEFAULT '',
+  resolved_at TEXT NOT NULL,
+  PRIMARY KEY (company_key, link)
+);
+CREATE TABLE careers_pages (
+  url TEXT PRIMARY KEY,
+  status INTEGER NOT NULL,
+  systems TEXT NOT NULL DEFAULT '[]',
+  fetched_at TEXT NOT NULL
+);
+CREATE TABLE robots_files (
+  origin TEXT PRIMARY KEY,
+  body TEXT NOT NULL DEFAULT '',
+  fetched_at TEXT NOT NULL
+);
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */
