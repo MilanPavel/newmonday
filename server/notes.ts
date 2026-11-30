@@ -18,10 +18,21 @@ export function firstSentence(text: string, max = SHORT_NOTE): string {
   return `${(at > max / 2 ? cut.slice(0, at) : cut).replace(/[\s,;:.]+$/, "")}…`;
 }
 
+/** golem has no tools for a site's MCP server: the server is not connected (an unknown tool, or golem's own "not connected" text). */
+export const NOT_CONNECTED = /unknown tool|no such tool|tool .{0,40}not (?:found|available|registered)|unknown mcp|mcp server .{0,60}is not connected/i;
+/** A site that rate-limits the calls. */
+export const SLOW_DOWN = /\b429\b|rate.?limit|too many requests|slow down/i;
+
+/** The id of the MCP server in golem's text ("mcp__startupjobs__search_offers", "MCP server 'startupjobs' is not connected"); `fallback` when it names none. */
+export function serverId(raw: string, fallback: string): string {
+  return /mcp__([a-z0-9-]+?)__/i.exec(raw)?.[1] ?? /mcp server ['"]([^'"]+)['"]/i.exec(raw)?.[1] ?? fallback;
+}
+
 /** What a known golem error says, in plain words; else the error's first sentence. */
 export function plainReason(raw: string): string {
   const t = raw.toLowerCase();
-  if (/unknown tool|no such tool|tool .{0,40}not (?:found|available|registered)|unknown mcp/.test(t)) return "golem does not have this site's tools (check the MCP servers in golem)";
+  if (NOT_CONNECTED.test(t)) return "golem is not connected to this site's server";
+  if (SLOW_DOWN.test(t)) return "the site asked to slow down";
   if (/denied|not allowed|permission|forbidden|refused/.test(t)) return "golem did not allow the call";
   if (/time(?:d)? ?out|deadline|no answer|did not answer/.test(t)) return "no answer in time";
   return firstSentence(raw, 100);
@@ -100,7 +111,23 @@ export function plainFailure(raw: string): string {
   if (SCHEMA_MISS.test(raw)) return "the model's answers could not be used";
   if (/time(?:d)? ?out|deadline|no answer|did not answer within|within \d+ seconds/.test(t)) return "no answer in time";
   if (/not reachable|econnrefused|could not connect|unavailable|no network|did not start the run|without golem/.test(t)) return "golem could not be reached";
-  if (/unknown tool|no such tool|denied|not allowed|permission|forbidden|refused/.test(t)) return "golem did not allow the call";
+  if (NOT_CONNECTED.test(t)) return "golem is not connected to the server";
+  if (SLOW_DOWN.test(t)) return "the site asked to slow down";
+  if (/denied|not allowed|permission|forbidden|refused/.test(t)) return "golem did not allow the call";
   if (/cancel/.test(t)) return "the run was stopped";
   return "something went wrong";
+}
+
+/** The neutral line for a site whose daily searches are used: no problem, only a note. */
+export const capNote = (name: string, cap: number): string => `${name}: today's ${cap} searches are used; the next ones run tomorrow. The limit is in the settings below.`;
+
+/** What a failed site says to a person: the sentence, what to do, golem's raw text apart. */
+export function siteTrouble(s: { site: string; name: string; reason: string }): { text: string; action: string; details: string } {
+  const t = s.reason.toLowerCase();
+  if (NOT_CONNECTED.test(t)) {
+    const id = serverId(s.reason, s.site);
+    return { text: `${s.name}: golem is not connected to this site's server right now.`, action: `golem reconnects by itself; search again in a minute. If it stays, open golem → Settings → MCP servers and check '${id}'`, details: s.reason };
+  }
+  if (SLOW_DOWN.test(t)) return { text: `${s.name} asked to slow down.`, action: "nothing; it is tried again next run", details: s.reason };
+  return { text: `${s.name}: ${plainFailure(s.reason)}.`, action: "search again later; it is tried again next run", details: s.reason };
 }

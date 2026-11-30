@@ -1006,7 +1006,7 @@ describe("a site that fails, is slow or is off", () => {
     await shift.runNow();
     await shift.idle();
     const step = shift.current()!.steps[1]!;
-    expect(step.short).toContain("Hitprace.cz: golem does not have this site's tools (check the MCP servers in golem)");
+    expect(step.short).toContain("Hitprace.cz: golem is not connected to this site's server");
     expect(step.short).not.toContain("tool_7");
     expect(step.note).toContain("tool_19");
     expect(shift.current()!.brief).not.toContain("Hitprace");
@@ -1120,6 +1120,33 @@ describe("the searches cap", () => {
     const view = await after(shift);
     expect(view.sites.every((s) => s.status === "skipped" && s.capped)).toBe(true);
     expect(shift.recent(1)).toHaveLength(0);
+  });
+
+  test("a night whose sites are all at the cap is skipped with neutral notes and no problem", async () => {
+    const { db, shift, clock } = setup();
+    saveProfile(db, { mcpSearches: 0 }, clock.now());
+    await shift.runNow();
+    await shift.idle();
+    const sites = shift.current()!.stages.find((x) => x.key === "sites")!;
+    expect(sites.status).toBe("skipped");
+    expect(sites.problems).toEqual([]);
+    expect(sites.notes).toEqual(["StartupJobs.cz: today's 0 searches are used; the next ones run tomorrow. The limit is in the settings below.", "Hitprace.cz: today's 0 searches are used; the next ones run tomorrow. The limit is in the settings below."]);
+    expect(sites.note).toBe(sites.notes.join(" "));
+  });
+
+  test("a site golem has no tools for is said as not connected; the other site makes the stage done", async () => {
+    const { shift, runs } = setup();
+    runs.sites.set("startupjobs", SJ);
+    runs.sites.set("hitprace", { postings: [], found: 0, errors: ["hp search 1: unknown tool 'mcp__hitprace__search_offers'; the tools are read_file, list_dir"] });
+    await shift.runNow();
+    await shift.idle();
+    const sites = shift.current()!.stages.find((x) => x.key === "sites")!;
+    expect(sites.status).toBe("done");
+    expect(sites.problems).toHaveLength(1);
+    expect(sites.problems[0]).toMatchObject({ text: "Hitprace.cz: golem is not connected to this site's server right now.", action: "golem reconnects by itself; search again in a minute. If it stays, open golem → Settings → MCP servers and check 'hitprace'" });
+    expect(sites.problems[0]!.details).toContain("unknown tool");
+    const row = (sites.detail["sites"] as { site: string; connection: string; used: number; cap: number }[]).find((r) => r.site === "hitprace")!;
+    expect(row).toMatchObject({ connection: "not connected", cap: 6 });
   });
 
   test("a second search while one runs is the only refusal", async () => {

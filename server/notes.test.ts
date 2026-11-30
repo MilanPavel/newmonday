@@ -14,7 +14,7 @@ test("the first sentence, on one line, cut at a word when it is longer than the 
 });
 
 test("known golem errors are said in plain words, an unknown one by its first sentence", () => {
-  expect(plainReason('unknown tool "x"; available tools: a, b, c')).toBe("golem does not have this site's tools (check the MCP servers in golem)");
+  expect(plainReason('unknown tool "x"; available tools: a, b, c')).toBe("golem is not connected to this site's server");
   expect(plainReason("the call was denied by policy")).toBe("golem did not allow the call");
   expect(plainReason("Hitprace.cz did not answer within 1 seconds")).toBe("no answer in time");
   expect(plainReason("request timed out")).toBe("no answer in time");
@@ -25,7 +25,7 @@ test("a site in a few words, and the job-site step as one line per site", () => 
   const [a, b] = MCP_SITES;
   const failed = { ...emptyRun(a!, "failed", "unknown tool x; available tools: y") };
   const done = { ...emptyRun(b!, "done"), added: 2 };
-  expect(siteShort(failed)).toBe(`${a!.name}: golem does not have this site's tools (check the MCP servers in golem)`);
+  expect(siteShort(failed)).toBe(`${a!.name}: golem is not connected to this site's server`);
   expect(siteShort(done)).toBe(`${b!.name}: 2 new finds`);
   expect(shortNote("mcp", "raw", [failed, done])).toBe(`${siteShort(failed)}; ${siteShort(done)}`);
   expect(shortNote("mcp", "Only the note. More.", [])).toBe("Only the note.");

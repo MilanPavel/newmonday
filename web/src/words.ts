@@ -141,7 +141,6 @@ function known(s: NightStep): (Pick<Problem, "what" | "todo" | "golem"> & { refu
   const note = s.note;
   if (/golem is not reachable/i.test(note)) return { what: "Nothing was scored: golem was not reachable.", todo: "Start golem, then run the night again.", golem: true };
   if (/may not use the web/i.test(note)) return { what: REFUSED_WHAT, todo: REFUSED_TODO, golem: false, refused: true };
-  if (s.key === "mcp" && /cap of \d+ searches/i.test(note)) return { what: "The job sites were not searched: today's cap of searches on a site is reached.", todo: "It starts again tomorrow. You can raise today's limit in Profile → Night shift.", golem: false };
   if (s.key === "scout" && s.status === "failed") return { what: "Scoring failed, so nothing new was scored.", todo: "Run the night again.", golem: false };
   return null;
 }
@@ -155,6 +154,7 @@ export function problems(n: Night): Problem[] {
   const seen = new Set<string>();
   for (const s of n.steps) {
     if (s.status !== "failed" && s.status !== "skipped") continue;
+    if (s.key === "mcp" && s.status === "skipped" && /cap of \d+ searches/i.test(s.note) && !/failed,/.test(s.note)) continue; // a reached cap is a note, not a problem
     if (s.status === "skipped" && (BENIGN.test(s.note.trim()) || s.note.trim() === "")) continue;
     const words = known(s);
     const why = stepShort(s);

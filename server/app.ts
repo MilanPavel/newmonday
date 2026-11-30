@@ -28,7 +28,7 @@ import { KIND_MIN } from "./feeds/prescore.ts";
 import { companies, postings, scopeOf, sources } from "./feeds/queries.ts";
 import { companyRows, feedDetail, feedRows, overview, placesNotRead, postingReasoning, sourcePostings } from "./feeds/pipeline.ts";
 import { seedCompanies, syncHome } from "./feeds/store.ts";
-import { mcpView, setSiteEnabled } from "./mcp.ts";
+import { capOf, mcpView, setSiteEnabled } from "./mcp.ts";
 import type { Adapter, Http } from "./feeds/types.ts";
 import { activeGeocoder, GEOCODERS, geocoderSetting, setGeocoder, type Box, type Geocoder } from "./geocode.ts";
 import { clearByHand, companiesIn, PlacesQueue, placeStats, setByHand } from "./placesQueue.ts";
@@ -425,7 +425,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       if (sub === "search" && req.method === "GET") return json({ search: night.mcp.view() });
       if (sub === "search" && req.method === "POST") {
         const search = night.mcp.start("manual");
-        trackSearch(activity, night.mcp);
+        trackSearch(activity, night.mcp, capOf(db));
         return json({ search }, 202);
       }
       if (sub === "events" && req.method === "GET") return eventStream((async function* () {

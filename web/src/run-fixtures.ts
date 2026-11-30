@@ -8,7 +8,7 @@ const TITLES: Record<StageKey, string> = {
   sites: "Search the job sites",
   pick: "Pick what is worth scoring",
   score: "golem scores the postings",
-  places: "Find offices, place the jobs",
+  places: "Place the jobs",
   brief: "Write the brief, refresh prep packs",
 };
 export const KEYS = Object.keys(TITLES) as StageKey[];
@@ -163,3 +163,28 @@ export const IDLE_WITH_JOBS: RunState = { ...FINISHED, run: { ...quiet, log: LOG
 /** Idle, and a smaller job runs (score N from Today). */
 export const JOB_RUNNING_NOW: Now = { kind: "job", id: 4, short: "scoring", step: null, of: null, title: "Score the best 10", line: "4 of 10 · Data Engineer, Larch Works → 64 maybe", done: 4, total: 10 };
 export const JOB_RUNNING: RunState = { ...IDLE_WITH_JOBS, now: JOB_RUNNING_NOW, jobs: [{ id: 4, kind: "score", title: "Score the best 10", status: "running", startedAt: at(5.5), finishedAt: null, result: "", line: JOB_RUNNING_NOW.line, done: 4, total: 10 }, ...JOBS] };
+
+/** The job-site search with one site not connected in golem and one at its daily cap: a note and one problem, the step done. */
+const NOT_CONNECTED_RAW = "sj search 1: unknown tool 'mcp__startupjobs__search_offers'; the tools are read_file, list_dir, glob, ... and 60 more";
+const mixed = run(13, {
+  stages: [
+    feedsDone(),
+    sitesDone({
+      counts: { sites: 1, searches: 0, found: 0, read: 0, new: 0, searchesLeft: 0 },
+      detail: {
+        sites: [
+          { site: "startupjobs", name: "StartupJobs.cz", status: "failed", searches: 0, found: 0, read: 0, added: 0, duplicates: 0, dropped: 0, reason: NOT_CONNECTED_RAW, capped: false, queries: [], used: 0, cap: 6, connection: "not connected", last: "failed", lastReason: "golem is not connected to this site's server" },
+          { site: "hitprace", name: "Hitprace.cz", status: "skipped", searches: 0, found: 0, read: 0, added: 0, duplicates: 0, dropped: 0, reason: "today's cap of 6 searches on this site is reached", capped: true, queries: [], used: 6, cap: 6, connection: "connected", last: "done", lastReason: "" },
+        ],
+      },
+      note: "0 searches, 0 found, 0 new to you",
+      notes: ["Hitprace.cz: today's 6 searches are used; the next ones run tomorrow. The limit is in the settings below."],
+      problems: [{ text: "StartupJobs.cz: golem is not connected to this site's server right now.", action: "golem reconnects by itself; search again in a minute. If it stays, open golem → Settings → MCP servers and check 'startupjobs'", details: NOT_CONNECTED_RAW }],
+    }),
+    pickDone(),
+    scoreDone({ problems: [] }),
+    placesDone({ problems: [] }),
+    briefDone(),
+  ],
+});
+export const SITES_MIXED: RunState = { running: false, run: mixed, stages: rows(mixed), next: NEXT, missed: null, settings: SETTINGS, searchesLeft: 0, history: [mixed, ...HISTORY] };

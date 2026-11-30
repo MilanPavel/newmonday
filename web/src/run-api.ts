@@ -15,6 +15,8 @@ export type RunStage = {
   detail: Record<string, unknown>;
   note: string;
   problems: RunProblem[];
+  /** Neutral lines, no problem (a site at its daily cap). Absent in an older run. */
+  notes?: string[];
   golemRuns: string[];
   /** Null unless golem reports them. */
   calls: number | null;
@@ -126,7 +128,7 @@ export type FeedLine = { feed: string; name: string; status: string; postings: n
 export const feedLines = (s: RunStage): FeedLine[] => list(s.detail["feeds"]).map((r) => ({ feed: str(r["feed"]), name: str(r["name"]) || str(r["feed"]), status: str(r["status"]), postings: num(r["postings"]), added: num(r["new"]), reason: str(r["reason"]), details: str(r["details"]) }));
 
 export type QueryLine = { query: string; place: string; remote: boolean; found: number; fresh: number };
-export type SiteLine = { site: string; name: string; status: string; searches: number; found: number; added: number; reason: string; capped: boolean; queries: QueryLine[] };
+export type SiteLine = { site: string; name: string; status: string; searches: number; found: number; added: number; reason: string; capped: boolean; queries: QueryLine[]; used: number | null; cap: number | null; connection: string; last: string; lastReason: string };
 export const siteLines = (s: RunStage): SiteLine[] =>
   list(s.detail["sites"]).map((r) => ({
     site: str(r["site"]),
@@ -137,6 +139,11 @@ export const siteLines = (s: RunStage): SiteLine[] =>
     added: num(r["added"]),
     reason: str(r["reason"]),
     capped: r["capped"] === true,
+    used: typeof r["used"] === "number" ? r["used"] : null,
+    cap: typeof r["cap"] === "number" ? r["cap"] : null,
+    connection: str(r["connection"]),
+    last: str(r["last"]),
+    lastReason: str(r["lastReason"]),
     queries: list(r["queries"]).map((q) => ({ query: str(q["query"]), place: str(q["place"]), remote: q["remote"] === true, found: num(q["found"]), fresh: num(q["fresh"]) })),
   }));
 

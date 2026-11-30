@@ -368,6 +368,7 @@ def test_golem_side_tells_a_refusal_from_a_site_error() -> None:
         "mcp__hitprace__search_jobs is denied by config",
         "mcp__hitprace__search_jobs needs the user's approval (default)",
         "mcp__hitprace__search_jobs was not approved: you said no",
+        "MCP server 'startupjobs' is not connected: the process exited",
     ):
         assert loaded.golem_side(text), text
     for text in ("mcp__startupjobs__search_offers: 503 service unavailable", "search_jobs: timed out", "the answer is not an object"):

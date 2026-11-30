@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { capNote } from "./notes.ts";
 
 /**
  * What is happening, in plain lines. A run (the night, "Run now") and a smaller job (score N from Today, "Search more sources",
@@ -176,7 +177,7 @@ export function saySites(prev: Map<string, string>, sites: { site: string; name:
 }
 
 /** "Search more sources" runs outside a night: record it as a smaller job, with a line for each site, and end it with the result. */
-export function trackSearch(activity: Activity, scout: { watch(): AsyncGenerator<{ sites: Parameters<typeof saySites>[1] }>; done(): Promise<{ sites: { status: string; found: number; added: number }[] }> }): void {
+export function trackSearch(activity: Activity, scout: { watch(): AsyncGenerator<{ sites: Parameters<typeof saySites>[1] }>; done(): Promise<{ sites: { name: string; status: string; found: number; added: number; capped: boolean }[] }> }, cap: number): void {
   const id = activity.startJob("search", "Search more sources", null);
   const say = activity.jobSay(id, "search");
   void (async () => {
@@ -186,7 +187,8 @@ export function trackSearch(activity: Activity, scout: { watch(): AsyncGenerator
       const end = await scout.done();
       const tried = end.sites.filter((s) => s.status === "done" || s.status === "failed");
       const failed = end.sites.filter((s) => s.status === "failed").length;
-      const text = tried.length === 0 ? "no site was searched" : `${end.sites.reduce((n, s) => n + s.found, 0)} found · ${end.sites.reduce((n, s) => n + s.added, 0)} new${failed ? ` · ${failed} could not be searched` : ""}`;
+      const capped = end.sites.filter((s) => s.capped);
+      const text = tried.length === 0 ? (capped.length ? capped.map((s) => capNote(s.name, cap)).join(" ") : "no site was searched") : `${end.sites.reduce((n, s) => n + s.found, 0)} found · ${end.sites.reduce((n, s) => n + s.added, 0)} new${failed ? ` · ${failed} could not be searched` : ""}`;
       activity.finishJob(id, tried.length > 0 && failed === tried.length ? "failed" : "done", text);
     } catch (e) {
       activity.finishJob(id, "failed", e instanceof Error ? e.message : String(e));

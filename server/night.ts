@@ -13,11 +13,11 @@ import { settingsOf } from "./run.ts";
 import type { NightPrep, PrepBuilder } from "./prep.ts";
 import { correctRefusedRuns, purgeFinds, type SiteRun } from "./mcp.ts";
 import { McpScout, scoutLine } from "./scout.ts";
-import { cleanHeadline, officesLine, plainFailure, scoutReason, shortNote, stripSkippedSites, unscoredLine } from "./notes.ts";
+import { capNote, cleanHeadline, officesLine, plainFailure, NOT_CONNECTED, plainReason, scoutReason, shortNote, siteTrouble, stripSkippedSites, unscoredLine } from "./notes.ts";
 import type { FeedProgress } from "./feeds/ingest.ts";
 import type { SearchRow } from "./scout.ts";
 import { emptyStage, funnel, isOnly, newStages, ONLY, readStages, STAGES, type Problem, type Stage, type StageKey, type StageStatus } from "./stages.ts";
-import { feedName, searchesToday, capOf, MCP_SITES } from "./mcp.ts";
+import { feedName, searchesToday, capOf, mcpView, MCP_SITES } from "./mcp.ts";
 import { activeGeocoder, type Geocoder } from "./geocode.ts";
 import { DEFAULT_CAPS, DEFAULT_OSM_CAP, placesStep, type OfficesTally, type PlacesCaps } from "./placesStep.ts";
 import { PlacesQueue, type QueueProgress } from "./placesQueue.ts";
@@ -717,7 +717,8 @@ export class NightShift {
       this.save(l, { mcp: view.sites });
       const tried = view.sites.filter((s) => s.status === "done" || s.status === "failed");
       const note = scoutLine(view.sites);
-      const status: StageStatus = tried.length === 0 ? "skipped" : tried.every((s) => s.status === "failed") ? "failed" : "done";
+      const status: StageStatus = sitesStatus(view.sites);
+      const notes = siteNotes(view.sites, cap);
       this.step(l, "mcp", status as StepStatus, note);
       const counts = tally(view.sites);
       const usage = await this.usage(this.mcp.runIds);
@@ -725,8 +726,9 @@ export class NightShift {
         counts,
         detail: { sites: this.siteRows(view.sites) },
         golemRuns: [...this.mcp.runIds],
-        note: tried.length === 0 ? "no site was searched" : `${counts["searches"]} searches, ${counts["found"]} found, ${counts["new"]} new to you`,
-        problems: siteProblems(view.sites, cap),
+        notes,
+        note: tried.length === 0 ? (notes.length ? notes.join(" ") : "no site was searched") : `${counts["searches"]} searches, ${counts["found"]} found, ${counts["new"]} new to you`,
+        problems: siteProblems(view.sites),
         calls: usage.calls,
         cost: usage.cost,
         model: usage.model,
@@ -740,7 +742,13 @@ export class NightShift {
 
   /** The sites' rows with the searches each made (words, place, hits, new in the run). */
   private siteRows(sites: SiteRun[]): (SiteRun & { queries: SearchRow[] })[] {
-    return sites.map((s) => ({ ...s, queries: this.mcp.searchRows[s.site] ?? [] }));
+    const view = mcpView(this.d.db, this.d.now());
+    return sites.map((s) => {
+      const v = view.sites.find((x) => x.id === s.site);
+      // What the server already knows: the last search that was tried says whether golem had the site's tools.
+      const connection = !v?.lastStatus ? "unknown" : v.lastStatus === "failed" && NOT_CONNECTED.test(v.lastReason) ? "not connected" : "connected";
+      return { ...s, queries: this.mcp.searchRows[s.site] ?? [], used: v?.searchedToday ?? 0, cap: view.cap, connection, last: v?.lastStatus ?? null, lastReason: v?.lastStatus === "failed" ? plainReason(v.lastReason) : "" };
+    });
   }
 
   /** Choose and read the candidates. Null when nothing is to be scored: the stages say why. */
@@ -961,12 +969,28 @@ export class NightShift {
   }
 }
 
-/** What the job sites' search says to a person: a site that failed, was capped or could not be reached; a site switched off is no trouble. */
-export function siteProblems(sites: SiteRun[], cap: number): Problem[] {
+/** The notes of the job sites' search: a site whose daily searches are used is told neutrally, never as a problem. */
+export function siteNotes(sites: SiteRun[], cap: number): string[] {
+  return sites.filter((s) => s.status === "skipped" && s.capped).map((s) => capNote(s.name, cap));
+}
+
+/**
+ * How the job sites' search ended: failed only when every site that was not switched off failed; skipped when none was
+ * searched (a cap alone included); else done, the failed ones listed as problems.
+ */
+export function sitesStatus(sites: SiteRun[]): "done" | "failed" | "skipped" {
+  const tried = sites.filter((s) => s.status === "done" || s.status === "failed");
+  if (tried.length === 0) return "skipped";
+  const enabled = sites.filter((s) => !(s.status === "skipped" && /switched off/.test(s.reason)));
+  return enabled.every((s) => s.status === "failed") ? "failed" : "done";
+}
+
+/** What the job sites' search says to a person as a problem: a site that failed or could not be reached; a site switched off or at its cap is no trouble. */
+export function siteProblems(sites: SiteRun[]): Problem[] {
   const out: Problem[] = [];
   for (const s of sites) {
-    if (s.status === "failed") out.push({ text: `${s.name}: ${plainFailure(s.reason)}.`, action: "search again later; it is tried again next run", details: s.reason });
-    else if (s.status === "skipped" && s.capped) out.push({ text: `${s.name}: today's limit of ${cap} searches is reached.`, action: "raise the limit here, or wait until tomorrow", details: s.reason });
+    if (s.status === "failed") out.push(siteTrouble(s));
+    else if (s.status === "skipped" && s.capped) continue; // a reached cap is a note (`siteNotes`), not a problem
     else if (s.status === "skipped" && s.reason && !/switched off|stopped/.test(s.reason)) {
       const profile = /no confirmed profile|names no role/.test(s.reason);
       out.push({ text: `${s.name}: ${profile ? "it needs a confirmed profile with the roles you want" : plainFailure(s.reason)}.`, action: profile ? "save your profile first" : "start golem, then search again", details: s.reason });

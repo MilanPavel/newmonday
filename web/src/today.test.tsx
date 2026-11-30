@@ -155,12 +155,12 @@ describe("the night line", () => {
     expect(b.querySelectorAll(".t-night")).toHaveLength(1);
   });
 
-  test("done with problems: the count is in the line and the plain words stay in the card", async () => {
+  test("done with a problem: the count is in the line, and a reached daily cap is not counted", async () => {
     const capped = night({ steps: [{ key: "ingest", title: "Read the feeds", status: "done", note: "ok" }, { key: "mcp", title: "Search the job sites", status: "skipped", note: "cap of 3 searches reached", short: "today's cap of 3 searches on this site is reached" }, { key: "places", title: "Place the postings", status: "failed", note: "offices read failed" }, { key: "scout", title: "golem scores and writes the brief", status: "done", note: "12 of 12 scored" }] });
     fake.today = today({ night: capped, log: [capped] });
     render(<App />);
     const b = await band();
-    expect((b.querySelector(".t-night") as HTMLElement).textContent).toMatch(/12 postings scored · 2 problems/);
+    expect((b.querySelector(".t-night") as HTMLElement).textContent).toMatch(/12 postings scored · 1 problem(?!s)/);
     expect(within(b).getByRole("list", { name: "What went wrong" })).toBeTruthy();
   });
 
@@ -310,14 +310,12 @@ describe("the night line", () => {
     expect(screen.queryByRole("list", { name: "What went wrong" })).toBeNull();
   });
 
-  test("a night that did not fail but skipped a step shows the problem too", async () => {
+  test("a night whose job-site search skipped only for the daily cap has no problem to list", async () => {
     const capped = night({ steps: [{ key: "ingest", title: "Read the feeds", status: "done", note: "ok" }, { key: "mcp", title: "Search the job sites", status: "skipped", note: "today's cap of 3 searches on this site is reached; nights and \"Search more sources\" share it, and it starts again tomorrow", short: "today's cap of 3 searches on this site is reached" }, { key: "scout", title: "golem scores and writes the brief", status: "done", note: "12 of 12 scored" }] });
     fake.today = today({ night: capped, log: [capped] });
     render(<App />);
     await screen.findByRole("heading", { level: 1 });
-    const list = screen.getByRole("list", { name: "What went wrong" });
-    expect(list.textContent).toContain("cap of searches on a site is reached");
-    expect(list.textContent).toContain("starts again tomorrow");
+    expect(screen.queryByRole("list", { name: "What went wrong" })).toBeNull();
     expect((document.querySelector(".t-night") as HTMLElement).className).not.toContain("bad");
   });
 
@@ -387,7 +385,8 @@ describe("the problems of a night", () => {
   test("known cases get plain words and what to do", () => {
     const n = night({ status: "failed", steps: [step("scout", "failed", "boom in full", "boom"), step("places", "skipped", "offices not read: golem's researcher may not use the web: allow web_search and web_fetch in golem (golem/README.md)"), step("mcp", "skipped", "today's cap of 3 searches on this site is reached; it starts again tomorrow")] });
     const p = problems(n);
-    expect(p.map((x) => x.todo)).toEqual(["Run the night again.", "Add two rules to golem's config: Settings, Config file, in the golem app.", "It starts again tomorrow. You can raise today's limit in Profile → Night shift."]);
+    // a reached daily cap is no problem
+    expect(p.map((x) => x.todo)).toEqual(["Run the night again.", "Add two rules to golem's config: Settings, Config file, in the golem app."]);
     expect(p[0]!.raw).toBe("boom in full");
   });
 
