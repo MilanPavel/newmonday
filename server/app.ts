@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { board, create, dueCount, edit, move, Refused, remove } from "./applications.ts";
-import { dismiss, isSort, isVerdict, listMatches, matchDetail, strongWaiting, toPipeline } from "./matches.ts";
+import { dismiss, isSort, isVerdict, listMatches, markSeen, matchDetail, toPipeline } from "./matches.ts";
 import { HourlyRead } from "./hourly.ts";
 import { NightShift, nextRunAt, type Timer } from "./night.ts";
 import { Debriefs } from "./debrief.ts";
@@ -49,7 +49,7 @@ export type Stats = {
 
 const one = (db: Database, sql: string): number => (db.query(sql).get() as { n: number }).n;
 
-/** NEEDS YOU: the strong matches not yet moved or sent away, the pipeline cards whose next date is today or past, and the drafts waiting for you. */
+/** NEEDS YOU: the pipeline cards whose next date is today or past, and the drafts waiting for you. (A strong match nobody opened has its own blue dot in the list.) */
 export function stats(db: Database, now: Date = new Date()): Stats {
   const person = resolveHome(db);
   const scope = person.scope;
@@ -60,7 +60,7 @@ export function stats(db: Database, now: Date = new Date()): Stats {
     inArea: one(db, `SELECT COUNT(*) AS n FROM postings WHERE ${open} AND ${scopeSql(scope)}`),
     yourKind: one(db, `SELECT COUNT(*) AS n FROM postings WHERE ${open} AND ${scopeSql(scope)} AND prescore >= ${KIND_MIN}`),
     matches: one(db, "SELECT COUNT(*) AS n FROM matches WHERE state = 'new'"),
-    needsYou: strongWaiting(db) + dueCount(db, now) + waitingCount(db),
+    needsYou: dueCount(db, now) + waitingCount(db),
     applications: one(db, "SELECT COUNT(*) AS n FROM applications"),
     feeds: one(db, `SELECT COUNT(DISTINCT feed) AS n FROM postings WHERE ${open}`),
     snapshot: (db.query(`SELECT MAX(last_seen) AS t FROM postings WHERE ${open}`).get() as { t: string | null }).t,
@@ -259,7 +259,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
   };
   /** The matches: the list, one match, the batch of scoring runs and the two actions. */
   const matches = async (req: Request, path: string, q: URLSearchParams): Promise<Response | null> => {
-    const m = /^\/api\/matches(?:\/(score(?:\/events|\/stop)?|\d+(?:\/(?:pipeline|dismiss|restore))?))?$/.exec(path);
+    const m = /^\/api\/matches(?:\/(score(?:\/events|\/stop)?|\d+(?:\/(?:pipeline|dismiss|restore|seen))?))?$/.exec(path);
     if (!m) return null;
     const sub = m[1] ?? "";
     try {
@@ -287,12 +287,13 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
           for await (const batch of scorer.watch()) yield { kind: "batch", batch };
         })(),
       );
-      const one = /^(\d+)(?:\/(pipeline|dismiss|restore))?$/.exec(sub);
+      const one = /^(\d+)(?:\/(pipeline|dismiss|restore|seen))?$/.exec(sub);
       if (one) {
         const id = Number(one[1]);
         if (!one[2] && req.method === "GET") return json({ match: matchDetail(db, id, now()) });
         if (req.method === "POST" && one[2]) {
           if (one[2] === "pipeline") toPipeline(db, id, now());
+          else if (one[2] === "seen") markSeen(db, id, now());
           else dismiss(db, id, one[2] === "restore");
           return json({ ok: true });
         }

@@ -618,17 +618,36 @@ describe("the actions", () => {
     expect(runs.started).toHaveLength(2);
   });
 
-  test("NEEDS YOU counts strong matches not moved and not dismissed", async () => {
-    const { call, ids } = await scored(3, [85, 75, 50]);
-    expect((await call("GET", "/api/stats")).body.needsYou).toBe(2);
-    await call("POST", `/api/matches/${ids[2]}/dismiss`);
-    expect((await call("GET", "/api/stats")).body.needsYou).toBe(2);
-    await call("POST", `/api/matches/${ids[1]}/dismiss`);
-    expect((await call("GET", "/api/stats")).body.needsYou).toBe(1);
-    await call("POST", `/api/matches/${ids[0]}/pipeline`);
+  test("NEEDS YOU does not count strong matches: an unopened one has a blue dot in the list instead", async () => {
+    const { call } = await scored(3, [85, 75, 50]);
     expect((await call("GET", "/api/stats")).body.needsYou).toBe(0);
-    await call("POST", `/api/matches/${ids[1]}/restore`);
-    expect((await call("GET", "/api/stats")).body.needsYou).toBe(1);
+  });
+
+  test("a score is unseen until the match is opened and marked; the list carries golem's first reason", async () => {
+    const { call, ids: all, db } = await scored(2, [85, 75]);
+    const ids = all as [number, number];
+    const list = (await call("GET", "/api/matches")).body.matches;
+    expect(list.map((m: any) => m.seen)).toEqual([false, false]);
+    expect(list[0].firstReason).toBe("Uses the tools you list");
+    // A read alone changes nothing; the page marks the match when the drawer opens.
+    expect((await call("GET", `/api/matches/${ids[0]}`)).body.match.seen).toBe(false);
+    expect((await call("POST", `/api/matches/${ids[0]}/seen`)).body).toEqual({ ok: true });
+    const after = (await call("GET", "/api/matches")).body.matches;
+    expect(after.find((m: any) => m.posting === ids[0]).seen).toBe(true);
+    expect(after.find((m: any) => m.posting === ids[1]).seen).toBe(false);
+    const first = db.query("SELECT seen_at FROM matches WHERE posting = ?").get(ids[0]) as { seen_at: string };
+    await call("POST", `/api/matches/${ids[0]}/seen`);
+    expect((db.query("SELECT seen_at FROM matches WHERE posting = ?").get(ids[0]) as { seen_at: string }).seen_at).toBe(first.seen_at);
+    expect((await call("POST", "/api/matches/99999/seen")).status).toBe(404);
+  });
+
+  test("a match whose ad the feed closed still opens, marked adClosed", async () => {
+    const { call, ids: all, db } = await scored(1, [85]);
+    const ids = all as [number];
+    expect((await call("GET", `/api/matches/${ids[0]}`)).body.match.adClosed).toBe(false);
+    db.query("UPDATE postings SET closed_at = '2026-11-30T00:00:00Z' WHERE id = ?").run(ids[0]);
+    expect((await call("GET", `/api/matches/${ids[0]}`)).body.match).toMatchObject({ adClosed: true, title: "Data Engineer 0" });
+    expect((await call("GET", "/api/matches")).body.matches).toEqual([]);
   });
 });
 

@@ -1,164 +1,100 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchToday, followNight, runNight, type Night, type NightStep, type Today, type TodayMatch } from "./api.ts";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { fetchToday, followNight, runNight, type Night, type Stats, type Today, type TodayMatch } from "./api.ts";
+import { MatchesPane, type Opened } from "./matches-pane.tsx";
+import { NightLine } from "./night-line.tsx";
+import { dateLine, dayWords, hourText, message, plural, splitBrief } from "./words.ts";
 
-const fmt = (n: number) => n.toLocaleString("en");
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const plural = (n: number, one: string, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
-const hourText = (h: number) => `${String(h).padStart(2, "0")}:00`;
+const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** "1 Dec, 02:00", in the reader's time. */
-const when = (iso: string): string => {
-  const d = new Date(iso);
-  return Number.isNaN(+d) ? iso : `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
-};
-
-const MARK: Record<NightStep["status"], string> = { waiting: "·", running: "…", done: "✓", failed: "✗", skipped: "–" };
-const TRIGGER: Record<Night["trigger"], string> = { timer: "on schedule", manual: "started by you", "catch-up": "at start, after a missed night" };
-
-/** What a night did, in one line. */
-function summary(n: Night): string {
-  if (n.status === "running") return "Under way";
-  const parts = [`${plural(n.feeds, "feed")} read`, `${fmt(n.added)} new`];
-  if (n.picked > 0 || n.scored > 0) parts.push(`${fmt(n.scored)} of ${fmt(n.picked)} scored`);
-  if (n.cost !== null) parts.push(`cost ${n.cost.toFixed(2)}`);
-  return parts.join(", ");
-}
-
-function StepList({ steps }: { steps: NightStep[] }) {
+/** golem's text, as text. A company the brief names that is one of the night's best matches becomes a link that opens it. */
+function Linked({ text, top, onOpen }: { text: string; top: TodayMatch[]; onOpen: (m: TodayMatch, from: HTMLElement) => void }) {
+  // "Senior Data Engineer at Harbor Labs" links as a whole when the brief says it so; else the company alone.
+  const byName = new Map<string, TodayMatch>();
+  for (const m of top) {
+    if (m.company.trim().length <= 2) continue;
+    if (!byName.has(`${m.title} at ${m.company}`)) byName.set(`${m.title} at ${m.company}`, m);
+    if (!byName.has(m.company)) byName.set(m.company, m);
+  }
+  if (byName.size === 0) return <>{text}</>;
+  const names = [...byName.keys()].sort((a, b) => b.length - a.length);
+  const parts = text.split(new RegExp(`(${names.map(escape).join("|")})`));
+  const used = new Set<string>();
   return (
-    <ul className="steps">
-      {steps.map((s) => (
-        <li key={s.key} className={s.status === "failed" ? "bad" : s.status === "done" ? "ok" : undefined}>
-          <i>{MARK[s.status]}</i> <b>{s.title}</b>
-          {s.note ? `: ${s.note}` : ""}
-        </li>
-      ))}
-    </ul>
+    <>
+      {parts.map((part, i) => {
+        const m = i % 2 === 1 && !used.has(part) ? byName.get(part) : undefined;
+        if (!m) return <Fragment key={i}>{part}</Fragment>;
+        used.add(part);
+        return (
+          <button key={i} type="button" className="t-inline" onClick={(e) => onOpen(m, e.currentTarget)}>
+            {part}
+          </button>
+        );
+      })}
+    </>
   );
 }
 
-function Progress({ night }: { night: Night }) {
-  return (
-    <div className="card" role="status" aria-live="polite">
-      <h2 className="ptitle">The night shift is running</h2>
-      <StepList steps={night.steps} />
-    </div>
-  );
+const dayOf = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+function dueWord(date: string, now: Date): string {
+  const today = dayOf(now);
+  if (date === today) return "due today";
+  const d = new Date(`${date}T12:00:00`);
+  const text = dayWords(d.toISOString());
+  return date < today ? `was due ${text}` : `due ${text}`;
 }
 
-function MatchLine({ m, note }: { m: TodayMatch; note?: string }) {
+/** What needs the person: drafts that wait for their review and cards whose next date has come. Each leads to its place. */
+function NeedsYou({ needs, now }: { needs: Today["needs"]; now: Date }) {
+  const total = needs.drafts.length + needs.due.length;
   return (
-    <li>
-      <a className="mrow" href="#today/matches">
-        <span className="mscore">
-          <b>{m.score}</b>
-          <small>of 100</small>
-        </span>
-        <span className="mmain">
-          <b className="mtitle">{m.title}</b>
-          <span>
-            {m.company}
-            {m.place ? ` · ${m.place}` : ""}
-          </span>
-          {note ? <span className="faint">{note}</span> : null}
-        </span>
-        <span className={`tag verdict ${m.verdict}`}>{m.verdict}</span>
-      </a>
-    </li>
-  );
-}
-
-function NeedsYou({ today }: { today: Today }) {
-  const { strong, drafts, due } = today.needs;
-  const none = strong.length + drafts.length + due.length === 0;
-  return (
-    <section className="card" aria-labelledby="needs-h">
-      <h2 className="ptitle" id="needs-h">
-        Needs you
+    <aside className="t-needs" aria-labelledby="needs-h">
+      <h2 id="needs-h">
+        Needs you{total ? <> · <b>{total}</b></> : null}
       </h2>
-      {none ? <p className="faint">Nothing needs you right now.</p> : null}
-      {drafts.length ? (
-        <ul className="plain todo">
-          {drafts.map((d) => (
-            <li key={`d${d.id}`}>
-              <a href={`#studio/${d.posting}`}>
-                Draft for {d.title}, {d.company}
-              </a>{" "}
-              <span className="faint">waits for your review</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {due.length ? (
-        <ul className="plain todo">
-          {due.map((c) => (
-            <li key={`c${c.id}`}>
-              <a href="#pipeline">
+      {total === 0 ? <p className="t-nonee">Nothing needs you right now. A draft that waits for your review, or a card whose date has come, shows up here.</p> : null}
+      <ul>
+        {needs.drafts.map((d) => (
+          <li key={`d${d.id}`}>
+            <a className="t-need" href={`#studio/${d.posting}`}>
+              <span className="k k-draft">draft</span>
+              <span>
+                {d.title}, {d.company}
+                <small>golem&apos;s draft waits for your review</small>
+              </span>
+            </a>
+          </li>
+        ))}
+        {needs.due.map((c) => (
+          <li key={`c${c.id}`}>
+            <a className="t-need" href="#pipeline">
+              <span className="k k-due">due</span>
+              <span>
                 {c.title}, {c.company}
-              </a>{" "}
-              <span className="faint">
-                {c.nextStep ? `${c.nextStep}, ` : "next step "}due {c.nextDate}
+                <small>
+                  {c.nextStep || "next step"} · {dueWord(c.nextDate, now)}
+                </small>
               </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {strong.length ? (
-        <>
-          <p className="muted">Strong matches you have not moved or sent away:</p>
-          <ul className="mlist">
-            {strong.map((m) => (
-              <MatchLine key={m.posting} m={m} />
-            ))}
-          </ul>
-        </>
-      ) : null}
-    </section>
-  );
-}
-
-function Log({ log }: { log: Night[] }) {
-  return (
-    <section className="card" aria-labelledby="log-h">
-      <h2 className="ptitle" id="log-h">
-        The last nights
-      </h2>
-      <ul className="plain nightlog">
-        {log.map((n) => (
-          <li key={n.id} className={n.status === "failed" ? "bad" : undefined}>
-            <b>{when(n.startedAt)}</b> <span className="faint">{TRIGGER[n.trigger]}</span>
-            <br />
-            {summary(n)}
-            {n.status === "failed" ? <span className="steps bad"> failed</span> : null}
-            {n.steps
-              .filter((s) => s.status === "failed" || s.status === "skipped")
-              .map((s) => (
-                <span key={s.key} className={s.status === "failed" ? "faint bad" : "faint"}>
-                  <br />
-                  {s.title.toLowerCase()}: {s.note || s.status}
-                </span>
-              ))}
-            {n.error ? (
-              <span className="faint bad">
-                <br />
-                {n.error}
-              </span>
-            ) : null}
+            </a>
           </li>
         ))}
       </ul>
-    </section>
+    </aside>
   );
 }
 
-/** The Today screen: the brief, the top matches, what needs you, and the last nights. */
-export function TodayScreen({ onChange }: { onChange: () => void }) {
+/** The Today page: the brief as the headline with the night line, what needs you, and one list of matches with its map and drawer. */
+export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () => void }) {
   const [today, setToday] = useState<Today | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [live, setLive] = useState<Night | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [reload, setReload] = useState(0);
   const abort = useRef<AbortController | null>(null);
   const alive = useRef(true);
+  const [now] = useState(() => new Date());
 
   const load = useCallback(async () => {
     try {
@@ -171,7 +107,7 @@ export function TodayScreen({ onChange }: { onChange: () => void }) {
     }
   }, []);
 
-  /** Show the night as it changes; when it ends, read the screen again. */
+  /** Show the night as it changes; when it ends, read the page again, the list too. */
   const follow = useCallback(async () => {
     abort.current?.abort();
     const ctl = new AbortController();
@@ -184,6 +120,7 @@ export function TodayScreen({ onChange }: { onChange: () => void }) {
     if (ctl.signal.aborted || !alive.current) return;
     setLive(null);
     await load();
+    setReload((n) => n + 1);
     onChange();
   }, [load, onChange]);
 
@@ -204,12 +141,16 @@ export function TodayScreen({ onChange }: { onChange: () => void }) {
       alive.current = false;
       abort.current?.abort();
     };
-    // Once, when the screen opens.
+    // Once, when the page opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const start = async () => {
+  const run = async () => {
     setError(null);
+    if (live?.status === "running") {
+      setError("A night is running already; the line above follows it and the page reads again when it ends.");
+      return;
+    }
     try {
       setLive(await runNight());
       void follow();
@@ -218,88 +159,77 @@ export function TodayScreen({ onChange }: { onChange: () => void }) {
     }
   };
 
-  if (!today) return <p className="cmt">{failed ? "The server did not answer. Start it with `just run`." : "Reading…"}</p>;
+  if (!today) {
+    return (
+      <div className="t-page">
+        <h1 className="sr">Today</h1>
+        <p className="t-load" role={failed ? "alert" : "status"}>
+          {failed ? "The server did not answer. Start it with `just run`." : "Reading…"}
+        </p>
+      </div>
+    );
+  }
+
   const running = live !== null && live.status === "running";
-  const last = today.night;
+  const last = today.night && today.night.status !== "running" ? today.night : (today.log.find((n) => n.status !== "running") ?? null);
   const first = today.log.length === 0 && !running;
-  const button = (
-    <button className="btn" type="button" disabled={running} onClick={() => void start()}>
-      {running ? "Running…" : "Run the night shift now"}
-    </button>
-  );
+  const brief = today.brief ? splitBrief(today.brief.text) : null;
+  const staleBrief = today.brief && new Date(today.brief.at).toDateString() !== now.toDateString();
+  const openMatch = (m: TodayMatch, from: HTMLElement | null) => setOpened({ id: m.posting, hint: `${m.title}, ${m.company}`, from });
+  // The server says how old the data is in one line; only a warning belongs on the page (older than, or sources that need a look).
+  const fresh = today.fresh ?? "";
+  const freshWarns = /older than/.test(fresh);
+
+  let headline: string;
+  let body: ReactNode;
+  if (first) {
+    headline = "Nothing has run yet.";
+    body = (
+      <>
+        Tonight at {hourText(today.hour)} newMonday reads the feeds, picks what is new and your kind of role, and has golem score {today.budget > 0 ? `up to ${plural(today.budget, "posting")}` : "nothing (the budget is 0)"} against your profile. In the morning this page holds a short brief and the matches that made the cut.
+        {!today.confirmed ? (
+          <>
+            {" "}
+            Nothing is scored until you confirm a profile. <a href="#start">Start with your CV</a>.
+          </>
+        ) : null}
+      </>
+    );
+  } else if (brief) {
+    headline = brief.headline;
+    body = brief.rest ? <Linked text={brief.rest} top={today.top} onOpen={openMatch} /> : null;
+  } else {
+    headline = "No brief this morning.";
+    body = last && last.status === "failed" ? "The last night failed before golem could write one; the line below says why." : last ? "The last night scored nothing, so golem had nothing to write about." : "No night has scored anything yet.";
+  }
+
   return (
-    <>
-      {error ? (
-        <p className="steps bad" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {!today.golem.available ? (
-        <p className="hidnote" role="status">
-          golem is not reachable{today.golem.reason ? `: ${today.golem.reason}` : ""}. The night shift still reads the feeds and says that scoring was skipped.
-        </p>
-      ) : null}
-      {running && live ? <Progress night={live} /> : null}
-      {first ? (
-        <section className="card" aria-labelledby="first-h">
-          <h2 className="ptitle" id="first-h">
-            Nothing has run yet
-          </h2>
-          <p className="lede">
-            Tonight at {hourText(today.hour)} newmonday reads the feeds, picks what is new and your kind of role, and has golem score {today.budget > 0 ? `up to ${plural(today.budget, "posting")}` : "nothing (the budget is 0)"} against your profile. In the morning this page holds a short brief and the few jobs that made the cut.
+    <div className="t-page">
+      <div className="t-band">
+        <div className="t-lead">
+          <p className="t-date">
+            {dateLine(now)}
+            {staleBrief && today.brief ? <span> · brief of {dayWords(today.brief.at)}</span> : null}
           </p>
-          {!today.confirmed ? (
-            <p className="muted">
-              Nothing is scored until you confirm a profile. <a href="#start">Start with your CV</a>.
+          <h1 id="view-title">{headline}</h1>
+          {body ? <p className="t-brief">{body}</p> : null}
+          <NightLine live={live} last={last} log={today.log} hour={today.hour} first={first} now={now} onRun={() => void run()} />
+          {error ? (
+            <p className="t-nnote bad" role="alert">
+              {error}
             </p>
           ) : null}
-          <div className="row">{button}</div>
-          <span className="cmt">// or wait: it starts by itself.</span>
-        </section>
-      ) : (
-        <>
-          <section className="card" aria-labelledby="brief-h">
-            <h2 className="ptitle" id="brief-h">
-              The brief
-            </h2>
-            {today.fresh ? <p className="faint">{today.fresh}</p> : null}
-            {today.brief ? (
-              <>
-                <p className="brief">{today.brief.text}</p>
-                <span className="cmt">// written by golem, {when(today.brief.at)}, from the best postings of that night.</span>
-              </>
-            ) : (
-              <p className="faint">There is no brief yet: {last && last.status !== "running" ? "the last night scored nothing." : "no night has scored anything."}</p>
-            )}
-            <div className="row">
-              {button}
-              <span className="faint">
-                {last && last.status !== "running" ? `Last night: ${summary(last)}. ` : ""}
-                Next: {hourText(today.hour)}.
-              </span>
-            </div>
-          </section>
-          {today.top.length ? (
-            <section className="card" aria-labelledby="top-h">
-              <div className="row head">
-                <h2 className="ptitle grow" id="top-h">
-                  The top of the night
-                </h2>
-                <a className="lnk" href="#today/matches">
-                  All matches
-                </a>
-              </div>
-              <ul className="mlist">
-                {today.top.map((m) => (
-                  <MatchLine key={m.posting} m={m} />
-                ))}
-              </ul>
-            </section>
+          {!today.golem.available ? (
+            <p className="t-nnote" role="status">
+              golem is not reachable{today.golem.reason ? `: ${today.golem.reason}` : ""}. A night still reads the feeds; it says that scoring was skipped.
+            </p>
           ) : null}
-          <NeedsYou today={today} />
-          <Log log={today.log} />
-        </>
-      )}
-    </>
+          {freshWarns ? <p className="t-nnote warn">{fresh}</p> : null}
+        </div>
+        <NeedsYou needs={today.needs} now={now} />
+      </div>
+      <MatchesPane home={stats.home} opened={opened} onOpen={setOpened} onClose={() => setOpened(null)} onChange={onChange} reload={reload} />
+    </div>
   );
 }
+

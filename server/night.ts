@@ -188,7 +188,7 @@ export class NightShift {
   blocked(): string | null {
     if (this.running()) return "a night is already running";
     if (this.d.readRunning?.()) return "the hourly read of the feeds is running; the night shift waits until it ends";
-    if (this.d.batchRunning()) return "a batch is running in Matches; the night shift waits until it ends";
+    if (this.d.batchRunning()) return "postings are being scored; the night shift waits until that ends";
     return null;
   }
 
