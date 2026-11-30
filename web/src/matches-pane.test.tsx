@@ -318,6 +318,12 @@ describe("scoring from the list", () => {
     expect(screen.getByRole("button", { name: "All scored here" })).toBeTruthy();
   });
 
+  test("with no posting in the area the button says there is nothing to score", async () => {
+    fake.postings = [];
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Nothing to score here" })).toBeTruthy();
+  });
+
   test("a batch that is already running when the page opens is followed, and a second click says so", async () => {
     fake.batchEvents = [{ kind: "batch", batch: { id: "b9", state: "running", startedAt: "x", total: 3, done: 1, failed: 0, canceled: 0, error: null, items: [{ posting: 20, title: "Platform Engineer", company: "Birch", status: "scoring" }] } }];
     await shown();
@@ -362,6 +368,26 @@ describe("scoring from the list", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: /^Score the best \d+$/ }));
     await waitFor(() => expect(fake.body("POST /api/postings/area/score")).toEqual({ limit: 3 }));
+  });
+});
+
+describe("the brief card beside the map", () => {
+  test("folds to its headline when the list and the map share the screen, and \"read the brief\" opens it", async () => {
+    render(<App />);
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
+    const body = document.querySelector(".t-brief")!.parentElement as HTMLElement;
+    expect(body.hidden).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "read the brief" }));
+    expect(body.hidden).toBe(false);
+    expect(screen.getByRole("button", { name: "fold the brief" })).toBeTruthy();
+  });
+
+  test("on a list-only screen the whole brief is there, with no fold", async () => {
+    width(1024);
+    render(<App />);
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
+    expect(screen.queryByRole("button", { name: "read the brief" })).toBeNull();
+    expect((document.querySelector(".t-brief")!.parentElement as HTMLElement).hidden).toBe(false);
   });
 });
 

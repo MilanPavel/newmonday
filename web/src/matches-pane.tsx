@@ -119,7 +119,7 @@ type Props = {
   /** The page reads again (a night ended): bump to reload the list. */
   reload: number;
   /** The brief card with what needs the person: the first thing in the list column, and the panel of the map view. */
-  card: (heading: "h1" | "p") => ReactNode;
+  card: (heading: "h1" | "p", fold?: boolean) => ReactNode;
   /** What the map view's one-line strip says. */
   strip: { headline: string; night: { text: string; bad: boolean } | null; needs: number };
 };
@@ -430,6 +430,7 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
   return (
     <div className="t-work" ref={workRef}>
       <div className="t-bar">
+        <div className="t-grp">
         <span className="t-lbl">jump to</span>
         <div className="t-seg" role="group" aria-label="Jump to">
           {chips.map(([text, to]) => (
@@ -438,6 +439,8 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
             </button>
           ))}
         </div>
+        </div>
+        <div className="t-grp">
         <span className="t-lbl">show</span>
         <div className="t-seg" role="group" aria-label="Show">
           {FILTERS.map(([k, text]) => (
@@ -456,6 +459,7 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
             </button>
           ))}
         </div>
+        </div>
         <label className="t-chk">
           <input type="checkbox" checked={remote} onChange={(e) => setRemote(e.target.checked)} /> remote too{counts ? <span className="t-faint"> ({fmt(counts.remote)})</span> : null}
         </label>
@@ -464,9 +468,12 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
         </label>
         <div className="t-seg t-vt" role="group" aria-label="View" title="remembered on this machine">
           {LAYOUTS.map(([k, icon, text]) => (
-            <button key={k} type="button" className={k === layout ? "on" : k === "split" ? "wide" : undefined} data-layout={k} aria-pressed={k === layout} onClick={() => setLayout(k)}>
-              <span aria-hidden="true">{icon} </span>
-              {text}
+            <button key={k} type="button" className={k === layout ? "on" : k === "split" ? "wide" : undefined} data-layout={k} aria-label={text} aria-pressed={k === layout} onClick={() => setLayout(k)}>
+              <span aria-hidden="true">{icon}</span>
+              <span className="t-vtx" aria-hidden="true">
+                {" "}
+                {text}
+              </span>
             </button>
           ))}
         </div>
@@ -500,7 +507,7 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
           <div className="t-rows" ref={rowsRef} tabIndex={-1} aria-busy={busy}>
             {layout !== "map" ? (
               <div className="t-lead" ref={leadRef}>
-                {card("h1")}
+                {card("h1", mapShown && layout === "split")}
               </div>
             ) : null}
             <div className="t-lhead">
@@ -523,7 +530,7 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
               ) : null}
               <div className="t-lact">
                 <button type="button" className="t-pbtn" aria-busy={batchRunning} onClick={startScoring}>
-                  {batchRunning ? "Scoring…" : counts && counts.notScored === 0 ? (follow ? "All scored here" : "All scored") : `Score the best ${todo}${follow ? " here" : ""}`}
+                  {batchRunning ? "Scoring…" : counts && counts.total === 0 ? "Nothing to score here" : counts && counts.notScored === 0 ? (follow ? "All scored here" : "All scored") : `Score the best ${todo}${follow ? " here" : ""}`}
                 </button>
                 {scoring.problem ? (
                   <span className="t-err" role="alert">

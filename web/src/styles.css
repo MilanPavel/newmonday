@@ -2497,3 +2497,28 @@ a.btn {
 .t-night a:hover {
   color: var(--accent);
 }
+
+/* the brief folded: headline, date, "read the brief", then the night's line */
+.t-fold {
+  display: block;
+  margin: 2px 0 6px;
+}
+@media (max-width: 1500px) and (min-width: 721px) {
+  .t-vt .t-vtx {
+    display: none;
+  }
+}
+.t-grp {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+}
+@media (max-width: 480px) {
+  .t-grp .t-lbl {
+    display: none;
+  }
+  .t-grp {
+    width: 100%;
+  }
+}
