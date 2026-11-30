@@ -53,15 +53,15 @@ Source: `golem/README.md` and the root README, "Let golem see it".
 | Trusted project | `trusted_projects = ["/abs/path/to/newmonday/golem"]` | golem only runs the workflows of a trusted folder. Without it a drill turn says to trust the folder. |
 | Agents folder | `[agents]` then `extra_dirs = ["/abs/path/to/newmonday/golem/agents"]` | golem reads agents from `.golem/agents`; this folder is called `agents`. |
 | Job-site MCP servers | Nothing to add by hand. `golem/.golem/config.toml` has `[mcp.startupjobs]` and `[mcp.hitprace]`, and golem reads them because the folder is trusted | Only the two public tools of each site are callable. |
-| Web rules for the researcher | Two `[[rule]]` tables: `tool = "web_search"` with `action = "allow"`, and `tool = "web_fetch"` with `action = "allow"` | The office search, the application research and the prep pack research read the web. Inside a workflow golem cannot ask you, so without the rules the call is refused. No restart needed. |
+| Web rules for the researcher | Two `[[rule]]` tables: `tool = "web_search"` with `action = "allow"`, and `tool = "web_fetch"` with `action = "allow"` | The office search, the application research and the prep pack research read the web. Inside a workflow golem cannot ask you, so without the rules the call is refused. golem re-reads the file when it changes. |
 | Model | golem's own default model and key | Not set by newMonday. |
 
-After editing the config, restart the daemon. Then check:
+golem re-reads `[[rule]]`, `trusted_projects`, `[mcp.*]` and models when the file changes, so no restart is needed for them. Only `log_level`, `session_titles` and `[ollama]` need a daemon restart, and so does new golem code after a `git pull`. Then check:
 
 | Do | You should see |
 | --- | --- |
-| `golem workflow list` (or golem's Workflows page) | The newMonday workflows with state `ok`. There are 11 files in `golem/workflows/`; `golem/README.md` says "eight" (see "Unclear" in the PR). |
-| `golem mcp list` | `startupjobs` and `hitprace`. The tool counts differ between `docs/sources.md` (2 each, line 82; 9 and 7, line 89). Note what you see. |
+| `golem workflow list` (or golem's Workflows page) | The newMonday workflows with state `ok`. There are 11 workflow files in `golem/workflows/`. |
+| `golem mcp list` | `startupjobs` and `hitprace`. Each server shows the 2 tools newMonday uses (a search and a read). |
 | `just try-mcp` | Calls no model. A few polite requests to each job site; prints finds for both. Skip if you want to keep the sites quiet. |
 
 ### 1.3 Start, reset
@@ -125,7 +125,7 @@ Variants:
 
 | Do | You should see |
 | --- | --- |
-| Open `#today` right after saving the profile. | Headline "Nothing has run yet." The text: "Tonight at 02:00 newMonday reads the feeds, picks what is new and your kind of role, and has golem score up to 20 postings against your profile." The night line: "no night has run yet · the first is at 02:00". |
+| Open `#today` right after saving the profile. | The brief card at the top of the list column says "Nothing has run yet." and: "Tonight at 02:00 newMonday reads the feeds, picks what is new and your kind of role, and has golem score up to 20 postings against your profile." The night line: "no night has run yet · the first is at 02:00". |
 | Open `#sources`. | "not read yet", the overview says "No feed has been read yet. The first night shift reads all N of them." |
 | Optional, no model: run `just ingest --companies 40 --feeds greenhouse,remotive` in another terminal. | Feeds are read once. The Sources line then shows counts and "last read ...". It fills the database so the night has something to pick; the night reads the feeds itself anyway. |
 
@@ -156,9 +156,9 @@ After the five steps the night also refreshes prep packs for interviews on the d
 
 | Check | Where | Expected |
 | --- | --- | --- |
-| The night is in the history | Today night line > **history** | The nights before the last one, with their facts; a failed one in red with its failed step. |
+| The night is in the history | The night line in the brief card > **history** | The nights before the last one, with their facts; a failed one in red with its failed step. |
 | Numbers add up | Night line vs Sources overview funnel (scenario 7) | "N new" equals the day's "new" bar; "X of Y scored" equals the rise in "Scored by golem". |
-| Brief | Today headline and text | The headline has no score numbers. A company the brief names that is one of the best matches is a link that opens its match. **more** / **less** shows the rest of a long brief. |
+| Brief | The first card of the list column | Shown whole, with the night line under it. The headline has no score numbers. A company the brief names that is one of the best matches is a link that opens its match. In map-only view a one-line headline over the map opens the brief. |
 | Cost | Provider usage page | About Y+1 scoring calls, plus the office and pack calls. The app shows a cost only if golem reports one. |
 | Budget respected | `GET /api/today` or the pick step line | Never more than "Scores at most". |
 | Retention | Sources > Job sites | Finds scored "skip" (under 40) are removed after scoring. |
@@ -197,9 +197,9 @@ Set up: at least a dozen scored matches (run a night at budget 20, or **Score th
 
 | Part | What it is |
 | --- | --- |
-| Headline and brief | golem's brief. Date line "Monday 30 November"; "brief of 29 Nov" when the brief is older than today. |
-| Night line | See scenario 3. |
-| **Needs you** | Drafts waiting for your review ("draft", "golem's draft waits for your review") and cards whose next date has come ("due", with the next step and "due today" or "was due 28 Nov"). Each links to its place. Empty: "Nothing needs you right now. ..." The header count on **Today** is the same number. |
+| Brief card | The first card of the list column, above the filters' rows: golem's brief shown whole, with the night line under it. Date line "Monday 30 November"; "brief of 29 Nov" when the brief is older than today. In map-only view a one-line headline over the map opens it. |
+| Night line | Inside the brief card. See scenario 3. A failed step is one plain sentence plus what to do; golem's raw text is behind "technical details". |
+| **Needs you** | Under the brief card, hidden when empty. Drafts waiting for your review ("draft", "golem's draft waits for your review") and cards whose next date has come ("due", with the next step and "due today" or "was due 28 Nov"). Each links to its place. The header count on **Today** is the same number. |
 | The list | One row for each match: score, title, company, place, how it is placed, age, "new today", source. A blue dot marks a strong match you have not opened. |
 
 ### 4.2 Scope
