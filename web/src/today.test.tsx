@@ -465,3 +465,42 @@ describe("the header", () => {
     await waitFor(() => expect(within(sweep).getAllByText(/^[23]:\d\d$/)).toHaveLength(1));
   });
 });
+
+describe("the match hash", () => {
+  test("#today/match/ID opens the drawer; Escape closes it and the hash goes back to #today", async () => {
+    window.location.hash = "#today/match/1";
+    render(<App />);
+    const dialog = await screen.findByRole("dialog", { name: /Senior Data Engineer, Acme/ });
+    expect(dialog).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(window.location.hash).toBe("#today"));
+  });
+
+  test("the close button also returns the hash", async () => {
+    window.location.hash = "#today/match/1";
+    render(<App />);
+    await screen.findByRole("dialog", { name: /Senior Data Engineer, Acme/ });
+    fireEvent.click(screen.getByRole("button", { name: "Close the match" }));
+    await waitFor(() => expect(window.location.hash).toBe("#today"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("a hash change while Today is open opens the match", async () => {
+    render(<App />);
+    await band();
+    act(() => {
+      window.location.hash = "#today/match/2";
+    });
+    expect(await screen.findByRole("dialog", { name: /Analytics Engineer, Fjord Labs/ })).toBeTruthy();
+  });
+
+  test("an id that is not there says so in one line and opens no dialog", async () => {
+    window.location.hash = "#today/match/999";
+    render(<App />);
+    expect(await screen.findByText(/Match 999 is not in the current view/)).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+    expect(await band()).toBeTruthy();
+  });
+});

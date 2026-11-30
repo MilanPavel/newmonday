@@ -77,6 +77,11 @@ a {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  /* The header must never scroll away. Visually hidden text (.sr) is absolute and, with no positioned ancestor, stretched the document
+     below the window, so scrollIntoView scrolled the document and pushed the header up. Position it here and clip: nothing outside
+     .main can scroll, not even by a script. */
+  position: relative;
+  overflow: clip;
 }
 
 /* header: 52 px, the mark and the wordmark, the daily pages, then the small things at the right */

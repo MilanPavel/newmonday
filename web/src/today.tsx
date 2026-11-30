@@ -1,8 +1,9 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { fetchToday, followNight, runNight, type Night, type Stats, type Today, type TodayMatch } from "./api.ts";
+import { fetchMatch, fetchToday, followNight, runNight, type Night, type Stats, type Today, type TodayMatch } from "./api.ts";
 import { BriefCard, NeedsYou, Problems } from "./brief-card.tsx";
 import { MatchesPane, type Opened } from "./matches-pane.tsx";
 import { NightLine } from "./night-line.tsx";
+import { matchOf } from "./routes.ts";
 import { dateLine, dayWords, hourText, message, nightWhen, plural, problems } from "./words.ts";
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -56,6 +57,8 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
   const [error, setError] = useState<string | null>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
   const [reload, setReload] = useState(0);
+  // A `#today/match/12` hash opens that match; an id that cannot be read is said in one line, not an error page.
+  const [missing, setMissing] = useState<number | null>(null);
   const abort = useRef<AbortController | null>(null);
   const alive = useRef(true);
   const [now] = useState(() => new Date());
@@ -108,6 +111,29 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
     // Once, when the page opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    let current = 0;
+    const on = () => {
+      const id = matchOf(window.location.hash);
+      const mine = ++current;
+      setMissing(null);
+      if (id === null) return;
+      fetchMatch(id).then(
+        (m) => alive.current && mine === current && setOpened({ id, hint: `${m.title}, ${m.company}`, from: null }),
+        () => alive.current && mine === current && setMissing(id),
+      );
+    };
+    on();
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+
+  /** Close the drawer; when it was opened by the hash, the hash goes back to `#today`. */
+  const closeMatch = () => {
+    setOpened(null);
+    if (matchOf(window.location.hash) !== null) window.location.hash = "#today";
+  };
 
   const run = async () => {
     setError(null);
@@ -184,6 +210,11 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
         }
         notes={
           <>
+            {missing !== null ? (
+              <p className="t-nnote" role="status">
+                Match {missing} is not in the current view. It may have been removed, or the list was read again since the link was made.
+              </p>
+            ) : null}
             {error ? (
               <p className="t-nnote bad" role="alert">
                 {error}
@@ -209,7 +240,7 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
         home={stats.home}
         opened={opened}
         onOpen={setOpened}
-        onClose={() => setOpened(null)}
+        onClose={closeMatch}
         onChange={onChange}
         reload={reload}
         card={card}
