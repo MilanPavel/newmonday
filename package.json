@@ -12,8 +12,10 @@
     "test": "vitest run && bun test server"
   },
   "dependencies": {
-    "@golem/client": "link:../golem/packages/client",
     "@fontsource-variable/geist-mono": "^5.3.0",
+    "@golem/client": "link:../golem/packages/client",
+    "maplibre-gl": "^6.20.0",
+    "pmtiles": "^4.5.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
