@@ -12,7 +12,7 @@ import { prepRoutes } from "./prep-api.ts";
 import { StoryDrafter } from "./stories.ts";
 import { Scorer } from "./scoring.ts";
 import { today } from "./today.ts";
-import { follow } from "./feeds/ingest.ts";
+import { follow, unfollow } from "./feeds/ingest.ts";
 import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import { cancelRun, relayRun, runRow, startIntake, type RunOut } from "./intake.ts";
 import { DEFAULT_HOUR, profileView, saveProfile } from "./profile.ts";
@@ -511,6 +511,11 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       if (!name || name.length > 80) return json({ error: "a company name is needed" }, 400);
       if (!deps.http) return json({ error: "no network for this server" }, 503);
       return json(await follow(db, deps.http, name));
+    }
+    const gone = /^\/api\/companies\/(\d{1,9})$/.exec(path);
+    if (gone && req.method === "DELETE") {
+      const done = unfollow(db, Number(gone[1]), now());
+      return done ? json(done) : json({ error: "no such company" }, 404);
     }
     if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
     if (path === "/api/health") return json({ ok: true });

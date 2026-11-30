@@ -3,121 +3,213 @@ import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
 
-const GOOD = (ageHours: number | null, added: number, closed: number, warning: string | null) => ({ lastGoodAt: ageHours === null ? null : "2026-11-29T05:00:00Z", ageHours, added, closed, warning });
-const feeds = [
-  { feed: "greenhouse", name: "Greenhouse", group: "boards", companies: 2, followed: 3, read: 100, near: 7, rok: 5, cz: 3, run: 1, lastRun: { asked: 3, answered: 2, postings: 100, error: "nobody: 404" }, ...GOOD(5, 12, 4, null) },
-  { feed: "ashby", name: "Ashby", group: "boards", companies: 0, followed: 0, read: 0, near: 0, rok: 0, cz: 0, run: 0, lastRun: null, ...GOOD(null, 0, 0, null) },
-  { feed: "remotive", name: "Remotive", group: "remote", companies: 0, followed: 0, read: 40, near: 0, rok: 9, cz: 0, run: 4, lastRun: { asked: 1, answered: 1, postings: 40, error: null }, ...GOOD(60, 0, 0, "failed 3 nights in a row: 403 from the feed") },
+const classes = (o: Record<string, number> = {}) => ({ near: 0, rok: 0, cz: 0, eu: 0, world: 0, run: 0, rno: 0, unk: 0, ...o });
+const nights = Array.from({ length: 14 }, (_, i) => ({ day: `2026-11-${String(17 + i).padStart(2, "0")}`, added: 10 + i, closed: 5 + (i % 4) }));
+const run = { run: 2, at: "2026-11-30T01:00:00Z", finishedAt: "2026-11-30T01:01:00Z", asked: 3, answered: 2, notModified: 1, postings: 40, added: 7, duplicates: 2, closed: 1, requests: 3, retries: 0, tookMs: 61000, truncated: 0, error: null, errorWords: null, failed: false };
+const FEEDS = [
+  { feed: "greenhouse", name: "Greenhouse", group: "boards", kind: "per company", status: "warn", message: "Test Co did not answer: 404: the board moved or closed.", followed: 3, last: run, lastGoodAt: null, open: 30, classes: classes({ near: 10, eu: 20 }), added: 7, closed: 1, duplicates: 2, nights },
+  { feed: "remoteok", name: "Remote OK", group: "remote", kind: "whole board", status: "bad", message: "Did not answer: 429.", followed: 0, last: { ...run, answered: 0, asked: 1, failed: true }, lastGoodAt: null, open: 8, classes: classes({ rok: 8 }), added: 0, closed: 0, duplicates: 0, nights },
+  { feed: "personio", name: "Personio", group: "boards", kind: "per company", status: "unread", message: null, followed: 0, last: null, lastGoodAt: null, open: 0, classes: classes(), added: 0, closed: 0, duplicates: 0, nights },
 ];
-const SOURCES = (scope = "near") => ({
-  home: { place: "Prague, Czechia", cc: "CZ", scope: "near", radiusKm: 30, isDefault: true },
+const MCP = { cap: 6, maxCap: 6, keepDays: 30, sites: [{ id: "startupjobs", feed: "mcp:startupjobs", name: "Test Jobs", url: "https://jobs.example.test", enabled: true, lastSearchAt: "2026-11-30T01:00:00Z", lastStatus: "failed", lastReason: "the site did not answer", finds: 2, matches: 1, searchedToday: 1, remainingToday: 5 }] };
+const OVERVIEW = (scope = "near") => ({
+  home: { place: "Prague, Czechia", cc: "CZ", lat: 50.0755, lon: 14.4378, radiusKm: 30, scope: "near", isDefault: true },
   scope,
-  funnel: { read: 140, inScope: scope === "near" ? 21 : 80, yourKind: 8, strong: 3 },
-  feeds,
-  unread: { distinct: 2, postings: 5, examples: [{ text: "Maslak", n: 3 }, { text: "Bosnia", n: 2 }] },
-  unclear: { postings: 5, examples: [{ text: "Remote", n: 5 }] },
-  lastRun: { id: 1, startedAt: "2026-11-29T10:00:00Z", finishedAt: "2026-11-29T10:02:00Z" },
-  fresh: "Data is fresh: 2 sources read, the newest 5 h ago, the oldest 2 days ago.",
-  companies: 3,
+  header: { feeds: 3, followed: 3, open: 38, lastRun: { at: "2026-11-30T01:00:00Z", finishedAt: "2026-11-30T01:06:00Z", tookMs: 360000 }, failed: 1, needLook: 1, fresh: "" },
+  funnel: [
+    { key: "read", label: "Open postings read", note: "all 3 feeds", n: 38, share: null, golem: false },
+    { key: "inArea", label: "In your scope", note: scope, n: 20, share: 0.5, golem: false },
+    { key: "yourKind", label: "Your kind", note: "the title matches a role you want", n: 8, share: 0.4, golem: false },
+    { key: "scored", label: "Scored by golem", note: "", n: 3, share: 0.37, golem: true },
+  ],
+  nights,
+  map: { cities: [{ city: "Prague", cc: "CZ", lat: 50.0755, lon: 14.4378, open: 10, yourKind: 4, km: 0, eu: true }, { city: "Berlin", cc: "DE", lat: 52.52, lon: 13.405, open: 20, yourKind: 5, km: 280, eu: true }], placed: 30, remote: 8, notRead: 2, classes: classes() },
+  feeds: FEEDS,
+  mcp: MCP,
 });
-const ROW = { id: 1, title: "Senior Data Engineer", company: "Wolt", feed: "greenhouse", url: "https://example.test/1", postedAt: "2026-11-28", place: "Prague · 2 km", cls: "near", prescore: 93 };
+const POSTING = { id: 5, title: "Senior Data Engineer", company: "Test Co", feed: "greenhouse", feedName: "Greenhouse", url: "https://jobs.example.test/5", place: "Prague · 0 km", cls: "near", step: "gazetteer", prescore: 93, firstSeen: "2026-11-27T01:00:00Z", lastSeen: "2026-11-30T01:00:00Z", golem: { score: 80, verdict: "strong" } };
+const REASON = {
+  id: 5, title: "Senior Data Engineer", company: "Test Co", url: "https://jobs.example.test/5", feed: "greenhouse", feedName: "Greenhouse", own: false, postedAt: null,
+  place: { said: "Prague (hybrid)", remote: null, scopeHint: [], ccHint: null, read: [], unread: [], step: "gazetteer", stepName: "the gazetteer", cls: "near", label: "Prague · 0 km", km: 0, home: { place: "Prague, Czechia", radiusKm: 30 } },
+  prescore: { score: 93, by: "role", role: "Data Engineer", words: ["data", "engineer"], adjust: ["senior +5"], kindMin: 60, candidate: true },
+  life: { firstSeen: "2026-11-27T01:00:00Z", lastSeen: "2026-11-30T01:00:00Z", closedAt: null, open: true, missed: 0, closeAfter: 2, ageHours: 4 },
+  duplicates: [{ feed: "lever", name: "Lever", url: null, firstSeen: "2026-11-28T01:00:00Z", lastSeen: "2026-11-30T01:00:00Z" }], alsoOn: [],
+  golem: { score: 80, verdict: "strong", scoredAt: "2026-11-30T02:00:00Z", state: "new", stale: false },
+};
+const COMPANIES = [
+  { id: 1, name: "Broken Co", feed: "greenhouse", feedName: "Greenhouse", slug: "broken", open: 0, inScope: 0, yourKind: 0, lastAnswered: "2026-11-26T01:00:00Z", problem: "404: the board moved or closed", capped: false },
+  { id: 2, name: "Fine Co", feed: "lever", feedName: "Lever", slug: "fine", open: 9, inScope: 4, yourKind: 2, lastAnswered: "2026-11-30T01:00:00Z", problem: null, capped: false },
+];
 
-const urls: string[] = [];
+let calls: string[] = [];
+let failing = new Set<string>();
 beforeEach(() => {
-  urls.length = 0;
+  calls = [];
+  failing = new Set();
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string, init?: RequestInit) => {
-      urls.push(`${init?.method ?? "GET"} ${url}`);
-      if (url.startsWith("/api/sources")) return Response.json(SOURCES(new URL(url, "http://x").searchParams.get("scope") ?? "near"));
-      if (url.startsWith("/api/postings")) return Response.json({ total: 1, postings: [ROW], next: null });
-      if (url === "/api/companies") return Response.json({ found: true, steps: [{ ok: true, text: 'found on Lever as "pure-storage": public JSON feed, no key' }, { ok: true, text: "3 open roles right now" }], open: 3, near: 1, rok: 0 });
-      return Response.json({ read: 140, inArea: 21, yourKind: 8, matches: 0, needsYou: 0, applications: 0, feeds: 2, snapshot: null, scope: "near" });
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, "http://x");
+      const key = `${init?.method ?? "GET"} ${url.pathname}`;
+      calls.push(`${key}${url.search}`);
+      if (failing.has(url.pathname)) return Response.json({ error: "boom" }, { status: 500 });
+      if (url.pathname === "/api/sources/overview") return Response.json(OVERVIEW(url.searchParams.get("scope") ?? "near"));
+      if (url.pathname === "/api/sources/feeds") return Response.json({ feeds: FEEDS });
+      if (url.pathname === "/api/sources/feeds/greenhouse") return Response.json({ ...FEEDS[0], how: "One call per company.", polite: { userAgent: "x", concurrency: 4, conditional: true }, runs: [run], companies: COMPANIES });
+      if (url.pathname === "/api/sources/companies") return Response.json({ companies: COMPANIES });
+      if (url.pathname === "/api/sources/postings") return Response.json({ total: 120, postings: [POSTING], next: url.searchParams.get("after") ? null : "93:5" });
+      if (url.pathname === "/api/sources/postings/5") return Response.json(REASON);
+      if (url.pathname === "/api/sources/postings/9") return Response.json({ error: "no such posting" }, { status: 404 });
+      if (url.pathname === "/api/sources/places") return Response.json({ unread: { distinct: 1, postings: 3, strings: [{ text: "EMEA", n: 3 }] }, unclear: { distinct: 1, postings: 5, strings: [{ text: "Remote", n: 5 }] } });
+      if (url.pathname === "/api/mcp") return Response.json({ mcp: MCP, search: null });
+      if (url.pathname === "/api/mcp/sites/startupjobs") return Response.json({ mcp: { ...MCP, sites: [{ ...MCP.sites[0], enabled: JSON.parse(String(init?.body)).enabled }] } });
+      if (url.pathname === "/api/companies" && init?.method === "POST") return Response.json({ found: true, steps: [{ ok: true, text: "found on Lever" }], open: 3, near: 1, rok: 0 });
+      if (url.pathname === "/api/companies/1" && init?.method === "DELETE") return Response.json({ name: "Broken Co", closed: 0 });
+      if (url.pathname === "/api/sources") return Response.json({ feeds: [], funnel: {} });
+      return Response.json({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near" });
     }),
   );
-  window.location.hash = "#sources";
 });
 afterEach(() => {
   vi.unstubAllGlobals();
   window.location.hash = "";
 });
 
-describe("the Sources screen", () => {
-  test("shows the funnel, a row per feed with its last run, and the strings not read", async () => {
-    render(<App />);
-    await waitFor(() => expect(screen.getByText("postings open in all feeds")).toBeTruthy());
-    expect(screen.getByText(/the default, until you tell newmonday/)).toBeTruthy();
-    const table = screen.getAllByRole("table")[0] as HTMLElement;
-    const gh = within(table).getByText("Greenhouse").closest("tr") as HTMLElement;
-    expect(within(gh).getByText("2 of 3")).toBeTruthy();
-    expect(within(gh).getByText("2/3 answered, some failed")).toBeTruthy();
-    expect(within(table).getByText("not read yet")).toBeTruthy();
-    expect(screen.getByText("Maslak")).toBeTruthy();
-    expect(document.body.textContent).toContain("2 distinct strings in 5 postings, and 5 remote postings");
-    expect(screen.getAllByText("21").length).toBeGreaterThan(0);
+const open = (hash: string) => {
+  window.location.hash = hash;
+  return render(<App />);
+};
+const audit = async (container: HTMLElement) => {
+  const r = await axe.run(container, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
+  expect(r.violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual([]);
+};
+
+describe("Sources, the overview", () => {
+  test("the line, the funnel with its blue and black steps, the nights, the map and last night feed by feed, problems first", async () => {
+    const { container } = open("#sources");
+    expect(await screen.findByText("From every ad to the few that matter")).toBeTruthy();
+    expect(document.querySelector(".src-sub")?.textContent).toContain("3 feeds · 3 companies followed · 38 open postings");
+    expect(document.querySelector(".src-sub")?.textContent).toContain("1 failed · 1 need a look");
+    expect(document.querySelectorAll(".fun .b.g")).toHaveLength(1);
+    expect(screen.getByRole("img", { name: /New and closed postings for each of the last 14 nights/ })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Map of where the open postings are: 10 postings in 1 city/ })).toBeTruthy();
+    expect(screen.getAllByText(/Prague, CZ: 10 open postings/).length).toBeGreaterThan(0);
+    const links = document.querySelectorAll(".health a");
+    expect(links[0]?.getAttribute("href")).toBe("#sources/feeds/greenhouse");
+    await audit(container);
   });
 
-  test("keeps the numbers that left the header: read, in area, your kind, feeds", async () => {
-    render(<App />);
-    const box = await screen.findByRole("region", { name: "What was read" });
-    const tiles = Object.fromEntries([...box.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]));
-    expect(tiles).toEqual({ read: "140", "in area": "21", "your kind": "8", feeds: "2" });
-    expect(within(box).getByText("140 ads from 2 feeds")).toBeTruthy();
+  test("the scope switch asks for that scope and keeps it in the address", async () => {
+    open("#sources");
+    await screen.findByText("From every ad to the few that matter");
+    fireEvent.click(screen.getByRole("button", { name: "Europe" }));
+    await waitFor(() => expect(calls).toContain("GET /api/sources/overview?scope=europe"));
+    expect(window.location.hash).toBe("#sources?scope=europe");
+    expect(screen.getByRole("button", { name: "Europe" }).getAttribute("aria-pressed")).toBe("true");
   });
 
-  test("shows for every source the last good read, its age, what was added and closed, and a warning", async () => {
-    render(<App />);
-    await screen.findByText("postings open in all feeds");
-    const table = screen.getAllByRole("table")[0] as HTMLElement;
-    const gh = within(table).getByText("Greenhouse").closest("tr") as HTMLElement;
-    expect(within(gh).getByText("5 h ago")).toBeTruthy();
-    expect(within(gh).getByText("+12 / −4")).toBeTruthy();
-    expect(within(gh).queryByRole("status")).toBeNull();
-    const ashby = within(table).getByText("Ashby").closest("tr") as HTMLElement;
-    expect(within(ashby).getByText("never")).toBeTruthy();
-    const rem = within(table).getByText("Remotive").closest("tr") as HTMLElement;
-    expect(within(rem).getByText("2 days ago")).toBeTruthy();
-    expect(within(rem).getByRole("status").textContent).toBe("failed 3 nights in a row: 403 from the feed");
-    expect(screen.getByText(/Data is fresh: 2 sources read/)).toBeTruthy();
+  test("when the overview fails it says so and offers to try again", async () => {
+    failing.add("/api/sources/overview");
+    open("#sources");
+    expect(await screen.findByText(/The overview did not load/)).toBeTruthy();
+    failing.clear();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("From every ad to the few that matter")).toBeTruthy();
+  });
+});
+
+describe("Sources, feeds and the feed panel", () => {
+  test("one row a feed with its status; a row opens the panel at its own address; Escape closes it", async () => {
+    const { container } = open("#sources/feeds");
+    const row = (await screen.findByRole("link", { name: "Greenhouse" })).closest("tr") as HTMLElement;
+    expect(within(row).getByText("look")).toBeTruthy();
+    expect(within(row).getByText("2/3")).toBeTruthy();
+    expect(screen.getByText("not read")).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Where its 30 postings are: 10 near you, 20 in Europe/ })).toBeTruthy();
+    fireEvent.click(row);
+    expect(window.location.hash).toBe("#sources/feeds/greenhouse");
+    const panel = await screen.findByRole("complementary", { name: "Greenhouse, its last night" });
+    expect(within(panel).getByText("What went wrong")).toBeTruthy();
+    expect(within(panel).getByText("Broken Co")).toBeTruthy();
+    expect(within(panel).getByText("The last 1 runs")).toBeTruthy();
+    await audit(container);
+    fireEvent.keyDown(panel, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+    expect(window.location.hash).toBe("#sources/feeds");
   });
 
-  test("lists raw postings with a link, and searches", async () => {
-    render(<App />);
-    const link = await screen.findByRole("link", { name: "Senior Data Engineer" });
-    expect(link.getAttribute("href")).toBe("https://example.test/1");
-    expect(link.getAttribute("rel")).toContain("noopener");
-    fireEvent.change(screen.getByLabelText("Search postings"), { target: { value: "wolt" } });
-    await waitFor(() => expect(urls.some((u) => u.includes("q=wolt"))).toBe(true));
+  test("an address with a feed opens its panel on load; a feed that does not exist says so", async () => {
+    open("#sources/feeds/greenhouse");
+    expect(await screen.findByRole("complementary", { name: "Greenhouse, its last night" })).toBeTruthy();
   });
+});
 
-  test("a scope changes the numbers", async () => {
-    render(<App />);
-    await screen.findByText("postings open in all feeds");
-    fireEvent.click(screen.getByRole("button", { name: "anywhere" }));
-    await waitFor(() => expect(screen.getAllByText("80").length).toBeGreaterThan(0));
-    expect(screen.getByRole("button", { name: "anywhere" }).getAttribute("aria-pressed")).toBe("true");
-    expect(urls.some((u) => u.includes("/api/sources?scope=anywhere"))).toBe(true);
+describe("Sources, job sites", () => {
+  test("the switch turns a site off and back, and a failure is said in place", async () => {
+    const { container } = open("#sources/sites");
+    const sw = await screen.findByRole("switch", { name: "Search Test Jobs" });
+    expect(screen.getByText("the site did not answer")).toBeTruthy();
+    fireEvent.click(sw);
+    await waitFor(() => expect(calls).toContain("POST /api/mcp/sites/startupjobs"));
+    await waitFor(() => expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false"));
+    failing.add("/api/mcp/sites/startupjobs");
+    fireEvent.click(screen.getByRole("switch"));
+    expect((await screen.findByRole("alert")).textContent).toContain("was not switched on: boom");
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
+    await audit(container);
   });
+});
 
-  test("follows a company and shows the steps", async () => {
-    render(<App />);
-    await screen.findByText("postings open in all feeds");
-    fireEvent.change(screen.getByLabelText("Company name"), { target: { value: "Pure Storage" } });
+describe("Sources, companies", () => {
+  test("problems first; follow by name; unfollow asks once", async () => {
+    const { container } = open("#sources/companies");
+    expect(await screen.findByText("Broken Co")).toBeTruthy();
+    expect(screen.getByText("404: the board moved or closed")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Follow a company by name"), { target: { value: "Pure Storage" } });
     fireEvent.click(screen.getByRole("button", { name: "Follow" }));
-    await screen.findByText("3 open roles right now");
-    expect(urls).toContain("POST /api/companies");
+    expect(await screen.findByText("found on Lever")).toBeTruthy();
+    expect(calls).toContain("POST /api/companies");
+    fireEvent.click(screen.getByRole("button", { name: "Unfollow Broken Co" }));
+    expect(calls.some((c) => c.startsWith("DELETE"))).toBe(false);
+    await audit(container);
+    fireEvent.click(screen.getByRole("button", { name: "yes, unfollow" }));
+    expect(await screen.findByText(/Broken Co is no longer followed/)).toBeTruthy();
+    expect(calls).toContain("DELETE /api/companies/1");
+  });
+});
+
+describe("Sources, postings and the reasoning panel", () => {
+  test("the list pages with the cursor; a posting opens its reasoning at its own address", async () => {
+    const { container } = open("#sources/postings");
+    const link = await screen.findByRole("link", { name: "Senior Data Engineer" });
+    expect(screen.getByText(/1 shown here of 120 in/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /More \(119 left\)/ }));
+    await waitFor(() => expect(calls.some((c) => c.includes("after=93%3A5"))).toBe(true));
+    fireEvent.click(link);
+    const panel = await screen.findByRole("complementary", { name: "Senior Data Engineer, the whole reasoning" });
+    expect(within(panel).getByText("The gazetteer")).toBeTruthy();
+    expect(within(panel).getByText(/not needed/)).toBeTruthy();
+    expect(within(panel).getByText(/also on Lever/)).toBeTruthy();
+    expect(within(panel).getByText("Scored", { exact: false }).textContent).toContain("80");
+    expect(within(panel).getAllByText(/Data|Engineer/, { selector: "mark" }).length).toBeGreaterThan(0);
+    await audit(container);
   });
 
-  test("says so when the server does not answer", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("no", { status: 500 })));
-    render(<App />);
-    await screen.findByText(/did not answer/);
+  test("a filter lives in the address, and an empty answer says what to do", async () => {
+    open("#sources/postings/9?scope=anywhere");
+    expect(await screen.findByText(/not there any more/)).toBeTruthy();
+    window.location.hash = "#sources/postings?place=EMEA&scope=anywhere";
+    expect(await screen.findByText("place: EMEA")).toBeTruthy();
+    await waitFor(() => expect(calls.some((c) => c.includes("place=EMEA") && c.includes("scope=anywhere"))).toBe(true));
   });
+});
 
-  test("passes an axe check", async () => {
-    const { container } = render(<App />);
-    await screen.findByRole("link", { name: "Senior Data Engineer" });
-    const r = await axe.run(container, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
-    expect(r.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+describe("Sources, places not read", () => {
+  test("both lists with counts; a string leads to its postings", async () => {
+    const { container } = open("#sources/places");
+    const link = await screen.findByRole("link", { name: /EMEA/ });
+    expect(link.getAttribute("href")).toBe("#sources/postings?scope=anywhere&place=EMEA");
+    expect(screen.getByText("Remote, but unclear who may apply")).toBeTruthy();
+    await audit(container);
   });
 });

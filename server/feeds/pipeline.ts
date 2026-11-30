@@ -6,7 +6,7 @@ import { PERSON } from "../profile.ts";
 import { ADAPTERS, isCompanyFeed } from "./adapters.ts";
 import { freshLine, health } from "./fresh.ts";
 import { resolveHome, SCOPES, SCOPE_CLASSES, scopeSql, type Scope } from "./home.ts";
-import { CLASSES, km, NEAR_KM, type Place, type PlaceClass, type PlaceStep } from "./places.ts";
+import { CLASSES, EUROPE, km, NEAR_KM, type Place, type PlaceClass, type PlaceStep } from "./places.ts";
 import { explainPrescore, KIND_MIN } from "./prescore.ts";
 import { CLOSE_AFTER } from "./store.ts";
 import { scopeOf } from "./queries.ts";
@@ -366,7 +366,8 @@ export function companyRows(db: Database, scope: Scope, feed?: string, q = ""): 
 
 // ---- the overview --------------------------------------------------------------------------------------------------
 
-export type City = { city: string; cc: string; lat: number; lon: number; open: number; yourKind: number; km: number };
+/** `eu` is true when the city's country is in Europe, so the screen can keep the cities of a scope without a country list of its own. */
+export type City = { city: string; cc: string; lat: number; lon: number; open: number; yourKind: number; km: number; eu: boolean };
 
 /** Open postings per city (city level only), the biggest first. A posting that names two cities counts in both. */
 export function cities(db: Database, limit = 2000): { cities: City[]; total: number } {
@@ -382,7 +383,7 @@ export function cities(db: Database, limit = 2000): { cities: City[]; total: num
        GROUP BY city, cc, lat, lon ORDER BY open DESC, city LIMIT ?`,
     )
     .all(limit) as { city: string; cc: string; lat: number; lon: number; open: number; yourKind: number }[];
-  return { cities: rows.map((r) => ({ ...r, km: Math.round(km(home.lat, home.lon, r.lat, r.lon)) })), total: rows.reduce((t, r) => t + r.open, 0) };
+  return { cities: rows.map((r) => ({ ...r, km: Math.round(km(home.lat, home.lon, r.lat, r.lon)), eu: EUROPE.has(r.cc) })), total: rows.reduce((t, r) => t + r.open, 0) };
 }
 
 /** How many open postings sit in each place class (the feeds' own). */

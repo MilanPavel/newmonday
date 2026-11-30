@@ -29,6 +29,7 @@ export function routeOf(hash: string): RouteKey {
   if (key === START.key) return START.key;
   if (prepOf(hash) !== null) return "prep";
   if (studioOf(hash) !== null) return STUDIO.key;
+  if (/^sources[/?]/.test(key)) return "sources";
   return ROUTES.find((r) => r.key === key)?.key ?? DEFAULT_ROUTE;
 }
 

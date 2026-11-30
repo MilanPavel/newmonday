@@ -151,6 +151,7 @@ describe("the map", () => {
     expect(c.cities[0]?.km).toBeLessThan(210);
     expect(c.cities[1]?.km).toBe(0);
     expect(c.total).toBe(4);
+    expect(c.cities.map((x) => x.eu)).toEqual([true, true]);
     const o = overview(db, null, NOW);
     expect(o.map).toMatchObject({ placed: 4, remote: 0, notRead: 0 });
   });
@@ -561,4 +562,25 @@ describe("50,000 postings", () => {
     console.log("sources answer times (ms):", JSON.stringify(times));
     for (const [path, ms] of Object.entries(times)) expect({ path, slow: ms >= limit }).toEqual({ path, slow: false });
   }, 60_000);
+});
+
+describe("stop following a company", () => {
+  test("the company goes, its open postings close now, other companies and the person's finds stay; an unknown id is a 404", async () => {
+    const db = openDb(":memory:");
+    const app = createApp(db, "/nonexistent", { now: () => NOW });
+    db.run("DELETE FROM companies");
+    db.query("INSERT INTO companies (name, feed, slug) VALUES ('Acme', 'lever', 'acme'), ('Other', 'lever', 'other')").run();
+    const mine = add(db, { feed: "lever", source: "acme" });
+    const kept = add(db, { feed: "lever", source: "other" });
+    const gone = add(db, { feed: "lever", source: "acme", closed: true });
+    const id = (db.query("SELECT id FROM companies WHERE slug = 'acme'").get() as { id: number }).id;
+    const res = await app(new Request(`http://x.test/api/companies/${id}`, { method: "DELETE" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ name: "Acme", closed: 1 });
+    expect(db.query("SELECT COUNT(*) AS n FROM companies").get()).toEqual({ n: 1 });
+    expect((db.query("SELECT closed_at AS c FROM postings WHERE id = ?").get(mine) as { c: string | null }).c).toBe(NOW.toISOString());
+    expect((db.query("SELECT closed_at AS c FROM postings WHERE id = ?").get(kept) as { c: string | null }).c).toBeNull();
+    expect((db.query("SELECT closed_at AS c FROM postings WHERE id = ?").get(gone) as { c: string | null }).c).not.toBe(NOW.toISOString());
+    expect((await app(new Request(`http://x.test/api/companies/${id}`, { method: "DELETE" }))).status).toBe(404);
+  });
 });

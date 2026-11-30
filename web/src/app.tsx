@@ -154,7 +154,7 @@ export function App() {
               {current.title}
             </h1>
             {route === "sources" ? (
-              <SourcesScreen stats={stats} />
+              <SourcesScreen />
             ) : route === "pipeline" ? (
               <PipelineScreen onChange={refresh} />
             ) : route === "profile" ? (
