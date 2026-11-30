@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { fetchArea, fetchDismissed, type Area, type AreaPosting, type Bounds as Box, type BatchView, type Show } from "./api.ts";
+import { fetchArea, fetchDismissed, fetchDismissedPostings, type Area, type AreaPosting, type Bounds as Box, type BatchView, type Show } from "./api.ts";
 import { BriefStrip } from "./brief-card.tsx";
 import { useScoring, useSearch } from "./jobs.ts";
 import { ListFoot } from "./list-foot.tsx";
@@ -243,8 +243,9 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
   useEffect(() => {
     if (filter !== "dismissed") return;
     let alive = true;
-    fetchDismissed().then(
-      (l) => alive && (setDismissed(l.map(fromMatch)), setFailed(null)),
+    // The scored ones the person sent away, and the ones sent away before they had a score.
+    Promise.all([fetchDismissed(), fetchDismissedPostings()]).then(
+      ([scored, unscored]) => alive && (setDismissed([...scored.map(fromMatch), ...unscored]), setFailed(null)),
       (e: unknown) => alive && setFailed(message(e)),
     );
     return () => {
@@ -348,7 +349,8 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
   const onMark = (m: Mark) => {
     const rows = [...(area?.postings ?? [])].filter((p) => m.ids.includes(p.id));
     if (m.kind === "tag" && rows.length === 1) return open(rows[0]!, null);
-    setNarrow({ ids: new Set(m.ids), head: (n) => (m.kind === "bubble" ? `${plural(n, "posting")} in ${m.city} without an address` : `${plural(n, "posting")} at this address`), chip: m.kind === "bubble" ? `${m.city}, no address` : "this address" });
+    const near = m.key.startsWith("m|"); // tags that overlapped on the map and were drawn as one
+    setNarrow({ ids: new Set(m.ids), head: (n) => (m.kind === "bubble" ? `${plural(n, "posting")} in ${m.city} without an address` : near ? `${plural(n, "posting")} close together on the map` : `${plural(n, "posting")} at this address`), chip: m.kind === "bubble" ? `${m.city}, no address` : near ? "close together" : "this address" });
     top();
   };
 
@@ -634,7 +636,13 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
         />
         {opened ? (
           openedRow && openedRow.score === null ? (
-            <UnscoredDrawer key={opened.id} ref={drawerRef} row={openedRow} working={working.has(opened.id)} onClose={() => close()} onScore={scoreOne} />
+            <UnscoredDrawer key={opened.id} ref={drawerRef} row={openedRow} working={working.has(opened.id)} onClose={() => close()} onScore={scoreOne}
+              onActed={(what) => {
+                say(what === "pipeline" ? "On the pipeline at “saved”." : what === "dismissed" ? "Hidden. The “dismissed” filter brings it back." : "Back in the list.");
+                close(true);
+                refresh();
+              }}
+            />
           ) : (
             <MatchDrawer
               key={opened.id}

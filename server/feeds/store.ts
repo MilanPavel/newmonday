@@ -42,10 +42,10 @@ export const dedupKey = (company: string, title: string, place: string): string 
 /** The key's company and title part, for a `LIKE` over every place: a search may spell the place another way than the feed. It holds only letters, digits, spaces and "|", so nothing in it is a wildcard. */
 export const dedupPrefix = (company: string, title: string): string => `${norm(company)}|${norm(title)}|%`;
 
-export const stored = (p: Pick<FeedPosting, "place">): { sp: StoredPlace; unread: string[]; fromFeed: boolean } => {
+export const stored = (p: Pick<FeedPosting, "place"> & { title?: string }): { sp: StoredPlace; unread: string[]; fromFeed: boolean } => {
   const read = readPlaces(p.place);
   return {
-    sp: { text: p.place.text, places: read.places, remote: p.place.remote, scopeHint: scopeHintOf(p.place), ccHint: p.place.ccHint ?? null },
+    sp: { text: p.place.text, places: read.places, remote: p.place.remote, scopeHint: scopeHintOf(p.place), ccHint: p.place.ccHint ?? null, title: p.title },
     unread: read.unread,
     fromFeed: read.fromFeed === true,
   };
@@ -132,7 +132,7 @@ export function markMissing(db: Database, feed: string, source: string | null, r
 }
 
 /** `L2` is the version of the label wording: change it and every label is made again. */
-const signature = (p: Person) => `L2|${p.cc}|${p.lat}|${p.lon}|${p.roles.join(",")}|${p.radiusKm ?? ""}`;
+const signature = (p: Person) => `L3|${p.cc}|${p.lat}|${p.lon}|${p.roles.join(",")}|${p.radiusKm ?? ""}`;
 
 /** Classify every posting again (class, label, pre-score) for the person's home and roles. Cheap: nothing is fetched. */
 export function reclassifyAll(db: Database, person: Person): number {
@@ -147,6 +147,7 @@ export function reclassifyAll(db: Database, person: Person): number {
         remote: r.remote === null ? null : r.remote === 1,
         scopeHint: JSON.parse(r.scope_hint) as string[],
         ccHint: r.cc_hint,
+        title: r.title,
       };
       // Whether the feed's own fields gave the places is not kept; places that its text does not read to the same result came from them.
       const fromFeed = sp.places.length > 0 && JSON.stringify(readText(sp.text).places) !== JSON.stringify(sp.places);

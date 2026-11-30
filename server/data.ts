@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { Refused } from "./applications.ts";
 import { isScope, personFrom, resolveHome, SCOPE_CLASSES, SCOPES, type Person, type Scope } from "./feeds/home.ts";
 import { cities } from "./feeds/pipeline.ts";
-import { classifyVia, type Place, type StoredPlace } from "./feeds/places.ts";
+import { classifyVia, titleScope, type Place, type StoredPlace } from "./feeds/places.ts";
 import { KIND_MIN, prescore } from "./feeds/prescore.ts";
 import { stripContacts } from "./golem/strip.ts";
 import { geocoderSetting } from "./geocode.ts";
@@ -34,10 +34,10 @@ function tally(rows: PostingRow[], person: Person): Tally {
   const out: Tally = new Map();
   const byPlace = new Map<string, string>();
   for (const r of rows) {
-    const key = `${r.place_raw}\u0000${r.places}\u0000${r.remote}\u0000${r.scope_hint}\u0000${r.cc_hint}`;
+    const key = `${r.place_raw}\u0000${r.places}\u0000${r.remote}\u0000${r.scope_hint}\u0000${r.cc_hint}\u0000${titleScope(r.title).join(",")}`;
     let cls = byPlace.get(key);
     if (cls === undefined) {
-      const sp: StoredPlace = { text: r.place_raw, places: JSON.parse(r.places) as Place[], remote: r.remote === null ? null : r.remote === 1, scopeHint: JSON.parse(r.scope_hint) as string[], ccHint: r.cc_hint };
+      const sp: StoredPlace = { text: r.place_raw, places: JSON.parse(r.places) as Place[], remote: r.remote === null ? null : r.remote === 1, scopeHint: JSON.parse(r.scope_hint) as string[], ccHint: r.cc_hint, title: r.title };
       cls = classifyVia(sp, person).cls;
       byPlace.set(key, cls);
     }
@@ -213,7 +213,7 @@ export function deleteEverything(db: Database, confirm: unknown): Gone {
     run("DELETE FROM debrief_questions WHERE debrief IN (SELECT id FROM debriefs WHERE person = ?)");
     run("DELETE FROM prep_questions WHERE pack IN (SELECT id FROM prep_packs WHERE person = ?)");
     run("DELETE FROM application_history WHERE application IN (SELECT id FROM applications WHERE person = ?)");
-    for (const table of ["rehearsals", "preparations", "debriefs", "stories", "prep_packs", "applications", "matches", "nights", "mcp_runs", "mcp_sites", "posting_sources"]) run(`DELETE FROM ${table} WHERE person = ?`);
+    for (const table of ["rehearsals", "preparations", "debriefs", "stories", "prep_packs", "applications", "matches", "posting_dismissals", "nights", "mcp_runs", "mcp_sites", "posting_sources"]) run(`DELETE FROM ${table} WHERE person = ?`);
     db.query("DELETE FROM runs WHERE person = ?").run(PERSON);
     db.query("DELETE FROM postings WHERE owner = ?").run(PERSON);
     db.query("DELETE FROM people WHERE id = ?").run(PERSON);

@@ -155,6 +155,8 @@ export type Fake = {
   today: Today;
   matches: MatchRow[];
   dismissed: MatchRow[];
+  /** The postings sent away while they had no score. */
+  dismissedPostings: AreaPosting[];
   details: Record<number, MatchDetail>;
   /** The text the detail of a posting without a score answers with, by id. */
   postingTexts: Record<number, string>;
@@ -215,6 +217,7 @@ export function serve(): Fake {
     mapInfo: { tiles: "online", file: null, bytes: null, home: { lat: GENT.lat, lon: GENT.lng, radiusKm: 30, countryBounds: [2.5, 49.5, 6.4, 51.5] } },
     matches: [a, b, c],
     dismissed: [dismissed],
+    dismissedPostings: [],
     postingTexts: {},
     details: { 1: detail(a), 2: detail(b), 3: detail(c, { text: "", reasons: [], gaps: [] }), 4: detail(dismissed) },
     batch: null,
@@ -269,6 +272,7 @@ export function serve(): Fake {
         const bounds = g.get("west") === null ? null : { west: Number(g.get("west")), south: Number(g.get("south")), east: Number(g.get("east")), north: Number(g.get("north")) };
         return Response.json(areaOf(fake.postings, fake.remotePostings, { bounds, show: g.get("show") ?? "all", remote: g.get("remote") === "1", limit: Number(g.get("limit") ?? 100) }));
       }
+      if (p === "/api/postings/dismissed" && method === "GET") return Response.json({ postings: fake.dismissedPostings });
       if (p === "/api/matches" && method === "GET") return Response.json({ matches: url.searchParams.get("show") === "dismissed" ? fake.dismissed : fake.matches });
       if (p === "/api/postings/area/score" && method === "POST") {
         if (fake.scoreStatus === 503) return Response.json({ error: "golem did not answer (start, 8 s)", golem: false }, { status: 503 });
@@ -283,14 +287,21 @@ export function serve(): Fake {
       const plain = /^\/api\/postings\/(\d+)$/.exec(p);
       if (plain && method === "GET") {
         const id = Number(plain[1]);
-        const x = fake.postings.find((q) => q.id === id) ?? fake.remotePostings.find((q) => q.id === id);
+        const x = fake.postings.find((q) => q.id === id) ?? fake.dismissedPostings.find((q) => q.id === id) ?? fake.remotePostings.find((q) => q.id === id);
         if (!x) return Response.json({ error: "no such posting" }, { status: 404 });
-        return Response.json({ posting: { id, title: x.title, company: x.company, place: x.city, url: `https://jobs.example.test/p/${id}`, postedAt: null, ageDays: 4, sourceName: "Lever", text: fake.postingTexts[id] ?? `The made-up text of posting ${id}.`, remote: x.remote, scored: x.score !== null } });
+        return Response.json({ posting: { id, title: x.title, company: x.company, place: x.city, url: `https://jobs.example.test/p/${id}`, postedAt: null, ageDays: 4, sourceName: "Lever", text: fake.postingTexts[id] ?? `The made-up text of posting ${id}.`, remote: x.remote, scored: x.score !== null, dismissed: fake.dismissedPostings.some((q) => q.id === id) } });
       }
       const one = /^\/api\/matches\/(\d+)(?:\/(pipeline|dismiss|restore|seen))?$/.exec(p);
       if (one) {
         const id = Number(one[1]);
         if (!one[2]) return Response.json({ match: fake.details[id] });
+        const bare = fake.postings.find((x) => x.id === id && x.score === null);
+        if (bare && one[2] === "dismiss") fake.dismissedPostings.push(bare);
+        if (one[2] === "restore") {
+          const back = fake.dismissedPostings.find((x) => x.id === id);
+          fake.dismissedPostings = fake.dismissedPostings.filter((x) => x.id !== id);
+          if (back) fake.postings.push(back);
+        }
         if (one[2] === "pipeline" || one[2] === "dismiss") fake.postings = fake.postings.filter((x) => x.id !== id);
         if (one[2] === "seen") {
           for (const m of fake.matches) if (m.posting === id) m.seen = true;

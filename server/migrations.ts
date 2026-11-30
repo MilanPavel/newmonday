@@ -683,6 +683,18 @@ ALTER TABLE people ADD COLUMN pick_remote INTEGER NOT NULL DEFAULT 25;
 ALTER TABLE people ADD COLUMN pick_elsewhere INTEGER NOT NULL DEFAULT 25;
 `,
   },
+  {
+    // B.114. "Not for me" on a posting that has no score: the mark lives on the posting, so no match row without a score is needed.
+    id: 25,
+    sql: `
+CREATE TABLE posting_dismissals (
+  person INTEGER NOT NULL REFERENCES people(id),
+  posting INTEGER NOT NULL REFERENCES postings(id),
+  at TEXT NOT NULL,
+  PRIMARY KEY (person, posting)
+);
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

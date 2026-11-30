@@ -119,6 +119,14 @@ describe("the Pipeline screen", () => {
     expect(screen.getByTitle("2 need you").textContent).toBe("2");
   });
 
+  test("a card taken to the board without a score says \"not scored\"; a scored one shows its score", async () => {
+    apps = START().map((a) => (a.id === 3 ? { ...a, score: 72, verdict: "strong" } : { ...a, score: null, verdict: null }));
+    render(<App />);
+    await ready();
+    expect(screen.getByRole("button", { name: /Platform Engineer/ }).textContent).toContain("score 72");
+    expect(screen.getByRole("button", { name: /Data Engineer/ }).textContent).toContain("not scored");
+  });
+
   test("a card whose ad closed stays on the board and says so", async () => {
     apps = START().map((a) => (a.id === 3 ? { ...a, adClosed: true } : a));
     render(<App />);

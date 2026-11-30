@@ -67,6 +67,7 @@ function Card({ a, today, selected, lifted, dragging, onOpen, onDragStart, onDra
           {due ? <em className="due">{due === "late" ? "overdue" : "due today"}</em> : null}
         </span>
         <span className="days">{inStage(a)}</span>
+        <span className="kc-score">{a.score != null ? `score ${a.score}` : "not scored"}</span>
         {a.adClosed ? <span className="tag warn">ad closed</span> : null}
         {a.studio && DRAFT_WORDS[a.studio.status] ? <span className={`draftflag ${a.studio.status}`}>{DRAFT_WORDS[a.studio.status]}</span> : null}
         {a.interview?.date ? <span className="kc-iv">{shortDay(a.interview.date)}{a.interview.time ? ` ${a.interview.time}` : ""}</span> : null}

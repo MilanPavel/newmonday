@@ -130,7 +130,7 @@ export function storeFinds(db: Database, owner: number, person: Person, finds: F
         res.seen++;
         continue;
       }
-      const { sp, unread, fromFeed } = stored({ place: { text: f.place, remote: MCP_SITES.find((x) => x.feed === f.source)?.remote ? true : null } });
+      const { sp, unread, fromFeed } = stored({ title: f.title, place: { text: f.place, remote: MCP_SITES.find((x) => x.feed === f.source)?.remote ? true : null } });
       const { cls, label, step } = classified(sp, person, fromFeed);
       const score = prescore(f.title, person.roles);
       if (!classes.includes(cls) || score < KIND_MIN) {
@@ -165,6 +165,7 @@ const HELD = `(EXISTS (SELECT 1 FROM applications a WHERE a.posting = p.id) OR E
 const erase = (db: Database, ids: number[]): void => {
   for (const id of ids) {
     db.query("DELETE FROM matches WHERE posting = ?").run(id);
+    db.query("DELETE FROM posting_dismissals WHERE posting = ?").run(id);
     db.query("DELETE FROM posting_sources WHERE posting = ?").run(id);
     db.query("DELETE FROM postings WHERE id = ?").run(id);
   }

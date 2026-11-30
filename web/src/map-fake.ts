@@ -13,6 +13,8 @@ export const state = {
   workerUrl: "",
   /** What the map says is in view; tests set it. */
   zoom: 4,
+  /** Pixels a degree: tags closer than a tag's width merge, so a test that opens one tag spreads the map out first. */
+  scale: 1000,
   /** The box the map says it shows: Gent and its surroundings. */
   box: { west: 3.6, south: 50.98, east: 3.85, north: 51.12 },
 };
@@ -94,7 +96,7 @@ export class FakeMap {
   }
   /** A flat map: 1000 px a degree, so two points in one place are at one pixel and a tenth of a degree is far apart. */
   project(ll: [number, number]) {
-    return { x: ll[0] * 1000, y: -ll[1] * 1000 };
+    return { x: ll[0] * state.scale, y: -ll[1] * state.scale };
   }
   unproject(p: [number, number]) {
     return { lng: p[0] / 10, lat: 50 };

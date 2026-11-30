@@ -156,6 +156,42 @@ export function marksFor(area: Area, zoom: number, show: Show): Mark[] {
   return out;
 }
 
+/** A tag on screen: where its point is (the tag stands above it), how big it is and how good its best posting is (-1 when not scored). */
+export type Spot = { key: string; x: number; y: number; w: number; h: number; best: number };
+
+/**
+ * Tags that would overlap on screen at this zoom, in groups: the best-scored tag first, then every free tag whose box touches its box.
+ * A group of one is a tag on its own. Greedy and cheap; zooming in moves the points apart, so the groups split by themselves.
+ */
+export function clusterTags<T extends Spot>(spots: T[]): T[][] {
+  const order = [...spots].sort((a, b) => b.best - a.best || a.key.localeCompare(b.key));
+  const taken = new Set<string>();
+  const groups: T[][] = [];
+  for (const lead of order) {
+    if (taken.has(lead.key)) continue;
+    taken.add(lead.key);
+    const group = [lead];
+    for (const o of order) {
+      if (taken.has(o.key)) continue;
+      // A tag stands above its point: its box reaches from the point up by its height, centred on the point.
+      if (Math.abs(o.x - lead.x) < (o.w + lead.w) / 2 && Math.abs(o.y - lead.y) < (o.h + lead.h) / 2 + 1) {
+        taken.add(o.key);
+        group.push(o);
+      }
+    }
+    groups.push(group);
+  }
+  return groups;
+}
+
+/** One mark for tags that overlap: the best score and "+N" for the other postings; a click on it lists all of them. */
+export function mergeMarks(marks: Mark[]): Mark {
+  const [lead, ...rest] = [...marks].sort((a, b) => (b.text === "–" ? -1 : Number(b.text)) - (a.text === "–" ? -1 : Number(a.text)));
+  const ids = marks.flatMap((m) => m.ids);
+  if (!lead || !rest.length) return lead as Mark;
+  return { ...lead, key: `m|${lead.key}`, ids, sub: `+${ids.length - 1}`, more: ids.length - 1, rough: false, label: `${plus(ids.length, "posting")} close together, best ${lead.text === "–" ? "not scored" : lead.text}. Zoom in to tell them apart.` };
+}
+
 /** The view a map reports can run past the globe; the server wants longitudes in -180..180 and latitudes in -90..90. */
 export function clampBox(b: Box): Box {
   const span = b.east - b.west;

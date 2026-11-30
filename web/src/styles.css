@@ -803,6 +803,11 @@ dl.tiles dd {
   color: var(--faint);
   margin-top: 3px;
 }
+.kc-open .kc-score {
+  display: block;
+  font-size: 10.5px;
+  color: var(--faint);
+}
 .due {
   display: inline-block;
   margin-left: 6px;

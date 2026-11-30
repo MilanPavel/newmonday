@@ -19,7 +19,7 @@ import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import { golemInfo } from "./golem/state.ts";
 import { researcherState } from "./researcher.ts";
 import { cancelRun, relayRun, runRow, startIntake, type RunOut } from "./intake.ts";
-import { postingsInArea, readAreaQuery, refreshEstimates } from "./area.ts";
+import { dismissedPostings, postingsInArea, readAreaQuery, refreshEstimates } from "./area.ts";
 import { DEFAULT_HOUR, profileView, saveProfile } from "./profile.ts";
 import { answerPreparation, cancelPreparation, preparation, relayPreparation, startPreparation, studioOf, waitingCount } from "./studio.ts";
 import { searchPlaces } from "./feeds/places.ts";
@@ -571,6 +571,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       return (await matches(new Request(req.url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }), "/api/matches/score", q)) ?? json({ error: "not found" }, 404);
     }
     if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
+    if (path === "/api/postings/dismissed") return json({ postings: dismissedPostings(db) });
     if (path === "/api/postings/area") {
       try {
         return json(postingsInArea(db, readAreaQuery(q)));

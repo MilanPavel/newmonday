@@ -14,7 +14,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.location.hash = "#today";
   width(1440);
-  Object.assign(state, { map: null, fail: null, protocols: [], markers: [], workerUrl: "", zoom: 4, box: { west: 3.6, south: 50.98, east: 3.85, north: 51.12 } });
+  Object.assign(state, { map: null, fail: null, protocols: [], markers: [], workerUrl: "", zoom: 4, scale: 1000, box: { west: 3.6, south: 50.98, east: 3.85, north: 51.12 } });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -216,6 +216,7 @@ describe("the list follows the map", () => {
     await screen.findByRole("list", { name: "Scored postings, best score first" });
     await waitFor(() => expect(state.map).not.toBeNull());
     state.map!.zoom = 12;
+    state.scale = 60_000; // tags far enough apart not to merge
     await act(async () => state.map!.fire("moveend"));
     const tag = await waitFor(() => {
       const t = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.textContent === "91+1");
@@ -227,6 +228,26 @@ describe("the list follows the map", () => {
     expect(all()).toEqual(["Senior Data Engineer", "Second at the address"]);
     fireEvent.click(screen.getByRole("button", { name: /Show all the postings of this area again/ }));
     expect(await screen.findByText("6 postings in this map area")).toBeTruthy();
+  });
+
+  test("tags that overlap on the map merge into one with the best score and +N; a click lists them; zooming in splits them", async () => {
+    render(<App />);
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
+    await waitFor(() => expect(state.map).not.toBeNull());
+    state.map!.zoom = 12;
+    await act(async () => state.map!.fire("moveend"));
+    const visible = () => [...document.querySelectorAll<HTMLElement>(".mp-wrap")].filter((w) => w.style.display !== "none" && w.querySelector(".mp.tg")).map((w) => w.querySelector(".mp.tg")!.textContent);
+    // the fixtures lie a few pixels apart: one tag, the 91 and the two others
+    await waitFor(() => expect(visible()).toEqual(["91+2"]));
+    const merged = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.textContent === "91+2")!;
+    expect(merged.getAttribute("aria-label")).toContain("3 postings close together, best 91");
+    fireEvent.click(merged);
+    await screen.findByText("3 postings close together on the map");
+    expect(all()).toEqual(["Senior Data Engineer", "Analytics Engineer", "Platform Engineer"]);
+    // zoomed in the points are far apart on screen: each is a tag again
+    state.scale = 60_000;
+    await act(async () => state.map!.fire("zoomend"));
+    expect(visible().sort()).toEqual(["55Fjord Labs", "91Acme", "–Birch"]);
   });
 
   test("the dashed bubble of a city's postings without an address filters the list to them", async () => {
@@ -679,6 +700,35 @@ describe("the drawer", () => {
     expect(fake.calls.some((c) => c.startsWith("GET /api/matches/20"))).toBe(false);
     fireEvent.click(within(drawer).getByRole("button", { name: "Score this posting" }));
     await waitFor(() => expect(fake.body("POST /api/postings/area/score")).toEqual({ posting: 20 }));
+  });
+
+  test("an unscored posting can be taken to the pipeline", async () => {
+    const list = await shown();
+    fireEvent.click(rowOf(list, /Platform Engineer/));
+    const drawer = await screen.findByRole("dialog", { name: "Platform Engineer, Birch" });
+    fireEvent.click(within(drawer).getByRole("button", { name: "To pipeline" }));
+    await waitFor(() => expect(fake.calls).toContain("POST /api/matches/20/pipeline"));
+    expect(await screen.findByText("On the pipeline at “saved”.")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("Not for me on an unscored posting hides it, the dismissed filter shows it, Bring it back undoes it", async () => {
+    const list = await shown();
+    fireEvent.click(rowOf(list, /Platform Engineer/));
+    const drawer = await screen.findByRole("dialog", { name: "Platform Engineer, Birch" });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Not for me" }));
+    await waitFor(() => expect(fake.calls).toContain("POST /api/matches/20/dismiss"));
+    expect(await screen.findByText(/Hidden\. The “dismissed” filter brings it back/)).toBeTruthy();
+    fireEvent.click(group("Show").getByRole("button", { name: "dismissed" }));
+    const gone = await screen.findByRole("list", { name: "Postings not scored yet, best estimate first" });
+    expect(titles(gone)).toContain("Platform Engineer");
+    fireEvent.click(rowOf(gone, /Platform Engineer/));
+    const again = await screen.findByRole("dialog", { name: "Platform Engineer, Birch" });
+    const back = await within(again).findByRole("button", { name: "Bring it back" });
+    expect(within(again).queryByRole("button", { name: "Not for me" })).toBeNull();
+    fireEvent.click(back);
+    await waitFor(() => expect(fake.calls).toContain("POST /api/matches/20/restore"));
+    expect(await screen.findByText("Back in the list.")).toBeTruthy();
   });
 
   test("the drawer of an unscored posting shows the posting: company, place, age, source, the text as plain text and the original link", async () => {
