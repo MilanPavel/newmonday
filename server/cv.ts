@@ -16,7 +16,8 @@ export type Depth = (typeof DEPTHS)[number];
 export type Entry = { what: string; employer: string; tech: string[]; from: number; to: number | null; kind: Kind; edited: boolean };
 /** `last` is the last year the skill was used, null when the CV does not say. */
 export type SkillRow = { name: string; depth: Depth; last: number | null; edited: boolean };
-export type CvEvidence = { entries: Entry[]; skills: SkillRow[] };
+/** `hidden` holds the CV-read lines the person removed: not shown, not sent to the model, and not brought back by a re-read. */
+export type CvEvidence = { entries: Entry[]; skills: SkillRow[]; hidden?: { entries: Entry[]; skills: SkillRow[] } };
 
 export const EMPTY_CV: CvEvidence = Object.freeze({ entries: [], skills: [] }) as CvEvidence;
 export const MAX_ENTRIES = 60;
@@ -91,7 +92,13 @@ export function readCv(raw: unknown, strict: boolean): CvEvidence {
     if (strict && raw !== undefined && raw !== null) throw new Refused("the experience must be an object");
     return { entries: [], skills: [] };
   }
-  return { entries: readEntries(raw["entries"], strict), skills: readSkillRows(raw["skills"], strict) };
+  const out: CvEvidence = { entries: readEntries(raw["entries"], strict), skills: readSkillRows(raw["skills"], strict) };
+  const h = raw["hidden"];
+  if (isObj(h)) {
+    const hidden = { entries: readEntries(h["entries"], strict), skills: readSkillRows(h["skills"], strict) };
+    if (hidden.entries.length || hidden.skills.length) out.hidden = hidden;
+  }
+  return out;
 }
 
 /** How much of an entry's years count as daily work: building and research fully, leading half, managing a quarter. */
@@ -130,9 +137,14 @@ const sameEntry = (a: Entry, b: Entry): boolean => a.from === b.from && ((a.empl
 export function mergeRead(read: CvEvidence, mine: CvEvidence): CvEvidence {
   const keptEntries = mine.entries.filter((e) => e.edited);
   const keptSkills = mine.skills.filter((s) => s.edited);
+  const hid = mine.hidden ?? { entries: [], skills: [] };
+  read = {
+    entries: read.entries.filter((e) => !hid.entries.some((h) => sameEntry(h, e))),
+    skills: read.skills.filter((s) => !hid.skills.some((h) => h.name.toLowerCase() === s.name.toLowerCase())),
+  };
   const entries = [...keptEntries, ...read.entries.filter((e) => !keptEntries.some((k) => sameEntry(k, e)))].sort((a, b) => b.from - a.from || (b.to ?? 9999) - (a.to ?? 9999));
   const skills = [...keptSkills, ...read.skills.filter((s) => !keptSkills.some((k) => k.name.toLowerCase() === s.name.toLowerCase()))];
-  return { entries: entries.slice(0, MAX_ENTRIES), skills: skills.slice(0, MAX_SKILLS) };
+  return { entries: entries.slice(0, MAX_ENTRIES), skills: skills.slice(0, MAX_SKILLS), ...(mine.hidden ? { hidden: mine.hidden } : {}) };
 }
 
 /** From golem's answer: the entries it read and the skill rows they give, with the profile's skill list as the floor. */

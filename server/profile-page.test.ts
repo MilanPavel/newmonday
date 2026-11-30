@@ -197,7 +197,7 @@ describe("export everything", () => {
     expect(res.headers.get("content-type")).toContain("application/json");
     const text = await res.text();
     const out = JSON.parse(text) as any;
-    expect(Object.keys(out)).toEqual(["app", "profile", "cv", "settings", "applications", "matches", "drafts", "prepPacks", "stories", "debriefs", "rehearsals", "drills", "nights", "yourFinds"]);
+    expect(Object.keys(out)).toEqual(["app", "profile", "cvExperience", "cv", "settings", "applications", "matches", "drafts", "prepPacks", "stories", "debriefs", "rehearsals", "drills", "nights", "yourFinds"]);
     expect(out.app).toMatchObject({ name: "newMonday", version: VERSION, exportedAt: NOW.toISOString() });
     expect(out.profile).toMatchObject({ roles: ["Data Engineer"], skills: ["SQL", "Python"], home: "Brno, Czechia", scope: "europe", version: 1 });
     expect(out.cv).toMatchObject({ name: "cv.md", text: "Data engineer, 9 years." });

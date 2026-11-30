@@ -191,6 +191,47 @@ describe("the API", () => {
     expect(skills.some((s) => s.name === "Machine learning theory")).toBe(true);
   });
 
+  test("a removed CV line stays removed after a re-read, is not sent, and comes back when shown", async () => {
+    const runs = new FakeRuns();
+    const { db, json, read } = setup(runs);
+    const first = await read();
+    const exp = first?.["experience"] as CvEvidence;
+    const php = exp.entries.find((e) => e.from === 2012)!;
+    const phpSkill = exp.skills.find((s) => s.name === "PHP")!;
+    const kept = { entries: exp.entries.filter((e) => e !== php), skills: exp.skills.filter((s) => s !== phpSkill), hidden: { entries: [php], skills: [phpSkill] } };
+    const saved = await json("PUT", "/api/profile", { experience: kept });
+    expect(saved.body["experience"].hidden.entries).toHaveLength(1);
+    expect(JSON.stringify(cvFor(db, secretsOf(db)))).not.toContain("PHP");
+    db.query("DELETE FROM runs").run();
+    const second = await read();
+    expect((second?.["experience"] as CvEvidence).entries.some((e) => e.from === 2012)).toBe(false);
+    expect((second?.["experience"] as CvEvidence).skills.some((s) => s.name === "PHP")).toBe(false);
+    expect((second?.["experience"] as CvEvidence).hidden?.entries).toHaveLength(1);
+    // showing them again: the page sends them back as ordinary lines
+    const back = await json("PUT", "/api/profile", { experience: { entries: [...kept.entries, php], skills: [...kept.skills, phpSkill] } });
+    expect(back.body["experience"].hidden).toBeUndefined();
+    expect(JSON.stringify(cvFor(db, secretsOf(db)))).toContain("PHP");
+  });
+
+  test("export everything holds the CV evidence and the employer choice; delete everything clears both", async () => {
+    const { db, json, read } = setup();
+    const first = await read();
+    await json("PUT", "/api/profile", { experience: first?.["experience"], sendEmployers: true });
+    const out = (await (await createApp(db, "/x", { now: () => NOW })(new Request("http://x/api/export"))).json()) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(out["cvExperience"].entries).toHaveLength(3);
+    expect(out["cvExperience"].skills.length).toBeGreaterThan(0);
+    expect(out["cvExperience"].keepEmployerNames).toBe(true);
+    const gone = await json("POST", "/api/data/delete", { confirm: "delete everything" });
+    expect(gone.status).toBe(200);
+    expect(db.query("SELECT COUNT(*) AS n FROM people").get()).toEqual({ n: 0 });
+    const v = await json("GET", "/api/profile");
+    expect(v.body["experience"]).toEqual({ entries: [], skills: [] });
+    expect(v.body["sendEmployers"]).toBe(false);
+    // a new person after the deletion starts clean
+    await json("PUT", "/api/profile", { home: "Brno, Czechia" });
+    expect((await json("GET", "/api/profile")).body["sendEmployers"]).toBe(false);
+  });
+
   test("a golem answer without experience gives none, and the profile still reads", async () => {
     const runs = new FakeRuns();
     runs.result = { profile: PROFILE };

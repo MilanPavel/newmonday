@@ -22,6 +22,20 @@ export function CvExperience({ value, onChange }: { value: CvEvidence; onChange:
   const setSkill = (i: number, patch: Partial<CvSkill>) => onChange({ ...value, skills: value.skills.map((s, j) => (j === i ? { ...s, ...patch, edited: true } : s)) });
   const addEntry = () => onChange({ ...value, entries: [{ what: "", employer: "", tech: [], from: thisYear(), to: null, kind: "hands-on", edited: true }, ...value.entries] });
   const addSkill = () => onChange({ ...value, skills: [...value.skills, { name: "", depth: "basics", last: null, edited: true }] });
+  const hid = value.hidden ?? { entries: [], skills: [] };
+  const hiddenN = hid.entries.length + hid.skills.length;
+  // A line read from the CV that is removed is hidden, so a re-read does not bring it back; a line of the person's own is simply dropped.
+  const dropEntry = (i: number) => {
+    const e = value.entries[i]!;
+    onChange({ ...value, entries: value.entries.filter((_, j) => j !== i), ...(e.edited ? {} : { hidden: { ...hid, entries: [...hid.entries, e] } }) });
+  };
+  const dropSkill = (i: number) => {
+    const s = value.skills[i]!;
+    onChange({ ...value, skills: value.skills.filter((_, j) => j !== i), ...(s.edited ? {} : { hidden: { ...hid, skills: [...hid.skills, s] } }) });
+  };
+  const showAgain = () => {
+    onChange({ entries: [...value.entries, ...hid.entries].sort((a, b) => b.from - a.from), skills: [...value.skills, ...hid.skills] });
+  };
   const empty = value.entries.length === 0 && value.skills.length === 0;
   return (
     <div className="pf-xp">
@@ -45,7 +59,7 @@ export function CvExperience({ value, onChange }: { value: CvEvidence; onChange:
               <div className="xa">
                 <Box className="pf-in" label={`What you did, line ${i + 1}`} placeholder="what you did" value={e.what} onCommit={(what) => setEntry(i, { what })} />
                 <Box label={`Employer, line ${i + 1}`} placeholder="employer" value={e.employer} onCommit={(employer) => setEntry(i, { employer })} />
-                <button type="button" className="pf-x" aria-label={`Remove the line ${years(e)}`} onClick={() => onChange({ ...value, entries: value.entries.filter((_, j) => j !== i) })}>
+                <button type="button" className="pf-x" aria-label={`Remove the line ${years(e)}`} onClick={() => dropEntry(i)}>
                   ×
                 </button>
               </div>
@@ -110,7 +124,7 @@ export function CvExperience({ value, onChange }: { value: CvEvidence; onChange:
                 </td>
                 <td className="src">{s.edited ? "you" : "CV"}</td>
                 <td>
-                  <button type="button" className="pf-x" aria-label={`Remove ${s.name || `skill ${i + 1}`}`} onClick={() => onChange({ ...value, skills: value.skills.filter((_, j) => j !== i) })}>
+                  <button type="button" className="pf-x" aria-label={`Remove ${s.name || `skill ${i + 1}`}`} onClick={() => dropSkill(i)}>
                     ×
                   </button>
                 </td>
@@ -118,6 +132,14 @@ export function CvExperience({ value, onChange }: { value: CvEvidence; onChange:
             ))}
           </tbody>
         </table>
+      ) : null}
+      {hiddenN > 0 ? (
+        <p className="pf-hint">
+          {hiddenN} line{hiddenN === 1 ? "" : "s"} you removed ·{" "}
+          <button type="button" className="lnk" onClick={showAgain}>
+            show them
+          </button>
+        </p>
       ) : null}
     </div>
   );

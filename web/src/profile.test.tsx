@@ -35,7 +35,7 @@ beforeEach(() => {
       if (url === "/api/profile" && method === "GET") return Response.json(view);
       if (url === "/api/profile" && method === "PUT") {
         const b = body as Record<string, never>;
-        view = { ...view, onboarded: b["profile"] ? true : view["onboarded"], profile: b["profile"] ?? view["profile"], home: { ...(view["home"] as object), ...(b["home"] !== undefined ? { place: b["home"], readable: true } : {}), ...(b["scope"] ? { scope: b["scope"] } : {}), ...(b["radiusKm"] ? { radiusKm: b["radiusKm"] } : {}) } };
+        view = { ...view, ...(b["experience"] ? { experience: b["experience"] } : {}), onboarded: b["profile"] ? true : view["onboarded"], profile: b["profile"] ?? view["profile"], home: { ...(view["home"] as object), ...(b["home"] !== undefined ? { place: b["home"], readable: true } : {}), ...(b["scope"] ? { scope: b["scope"] } : {}), ...(b["radiusKm"] ? { radiusKm: b["radiusKm"] } : {}) } };
         return Response.json({ ...view, reclassified: b["home"] !== undefined || b["radiusKm"] !== undefined || b["profile"] !== undefined });
       }
       if (url === "/api/profile/impact") {
@@ -266,6 +266,25 @@ describe("the Profile screen", () => {
       { name: "PHP", depth: "basics", last: 2011, edited: true },
       { name: "", depth: "basics", last: null, edited: true },
     ]);
+  });
+
+  test("a removed CV line is hidden with a quiet control that brings it back; a line of the person's own is just dropped", async () => {
+    const line = { what: "Built the booking API", employer: "", tech: [], from: 2019, to: null, kind: "hands-on", edited: false };
+    view = { ...SAVED, experience: { entries: [line], skills: [{ name: "PHP", depth: "worked", last: 2013, edited: false }, { name: "Mine", depth: "basics", last: null, edited: true }] } };
+    render(<App />);
+    await screen.findByText("Version 4");
+    const cv = screen.getByRole("region", { name: "Your CV" });
+    fireEvent.click(within(cv).getByRole("button", { name: "Remove PHP" }));
+    fireEvent.click(within(cv).getByRole("button", { name: "Remove Mine" }));
+    fireEvent.click(within(cv).getByRole("button", { name: /^Remove the line/ }));
+    expect(within(cv).getByText(/2 lines you removed/)).toBeTruthy();
+    fireEvent.click(within(unsaved()!).getByRole("button", { name: "Save profile" }));
+    await screen.findByText(/Saved/);
+    expect((puts()[0]?.body as { experience: unknown }).experience).toEqual({ entries: [], skills: [], hidden: { entries: [line], skills: [{ name: "PHP", depth: "worked", last: 2013, edited: false }] } });
+    fireEvent.click(within(cv).getByRole("button", { name: "show them" }));
+    expect((within(cv).getByLabelText("What you did, line 1") as HTMLInputElement).value).toBe("Built the booking API");
+    expect(within(cv).getByLabelText("Skill 1")).toBeTruthy();
+    expect(within(cv).queryByText(/lines? you removed/)).toBeNull();
   });
 
   test("an older profile without experience shows the empty note and Add a line", async () => {

@@ -139,7 +139,7 @@ export type Kind = "hands-on" | "lead" | "management" | "research";
 export type Depth = "daily" | "worked" | "basics";
 export type CvEntry = { what: string; employer: string; tech: string[]; from: number; to: number | null; kind: Kind; edited: boolean };
 export type CvSkill = { name: string; depth: Depth; last: number | null; edited: boolean };
-export type CvEvidence = { entries: CvEntry[]; skills: CvSkill[] };
+export type CvEvidence = { entries: CvEntry[]; skills: CvSkill[]; hidden?: { entries: CvEntry[]; skills: CvSkill[] } };
 export const EMPTY_CV: CvEvidence = { entries: [], skills: [] };
 
 export type ProfileView = {
