@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
 import type { Area } from "./api.ts";
 import { mapTilesText, type MapInfo } from "./map-api.ts";
-import { circlePolygon, CITY_ZOOM, clampBox, clusterTags, estimateWord, fromMatch, jumpBounds, marksFor, mergeMarks, scopeBounds, viewOf } from "./map-data.ts";
+import { circlePolygon, CITY_ZOOM, clampBox, clusterTags, estimateWord, fromMatch, jumpBounds, marksFor, mergeMarks, nameMax, tagWidth, scopeBounds, viewOf } from "./map-data.ts";
 import { state } from "./map-fake.ts";
 import { offlineStyle, paperize, type Style } from "./map-style.ts";
 import { areaOf, cityOnly, GENT, post, row, serve } from "./test-server.ts";
@@ -51,10 +51,40 @@ describe("what the map draws", () => {
     expect(one.label).toContain("3 postings close together, best 91");
   });
 
-  test("company names show on the tags from a closer zoom", () => {
+  test("every address tag names its company: score, name, and +N for the others", () => {
+    const at = { lat: post(1).lat, lng: post(1).lng };
     const one = area([post(1, { score: 80, verdict: "strong" as const, company: "Harbor Labs" })]);
-    expect(marksFor(one, 10, "all")[0]!.sub).toBe("");
-    expect(marksFor(one, 14, "all")[0]!.sub).toBe("Harbor Labs");
+    expect(marksFor(one, 10, "all")[0]).toMatchObject({ text: "80", name: "Harbor Labs", sub: "", logoKey: "harbor labs" });
+    // several postings of one company at one address: its name and +N
+    const same = area([post(1, { score: 86, verdict: "strong" as const, company: "Apify" }), post(2, { score: 40, company: "Apify", ...at }), post(3, { company: "Apify", ...at })]);
+    expect(marksFor(same, 12, "all")[0]).toMatchObject({ text: "86", name: "Apify", sub: "+2" });
+    // several companies at one address: the best posting's company
+    const mixed = area([post(1, { score: 30, company: "Low Co" }), post(2, { score: 77, verdict: "strong" as const, company: "Top Co", ...at })]);
+    expect(marksFor(mixed, 12, "all")[0]).toMatchObject({ text: "77", name: "Top Co", sub: "+1" });
+    // not scored: a dash and the name
+    expect(marksFor(area([post(1, { company: "Quiet Co" })]), 12, "all")[0]).toMatchObject({ text: "–", name: "Quiet Co" });
+    // the server's word on logos decides what the page asks for
+    expect(marksFor(area([post(1, { company: "A", hasLogo: false })]), 12, "all")[0]!.hasLogo).toBe(false);
+    expect(marksFor(area([post(1, { company: "A", hasLogo: true })]), 12, "all")[0]!.hasLogo).toBe(true);
+  });
+
+  test("a merged tag keeps the best posting's company; the dashed bubble has no name", () => {
+    const marks = marksFor(area([post(1, { score: 40, verdict: "maybe" as const, company: "Low Co" }), post(2, { score: 91, verdict: "strong" as const, company: "Top Co", lat: post(1).lat! + 0.01 }), cityOnly(3)]), CITY_ZOOM + 1, "all");
+    expect(mergeMarks(marks.filter((m) => m.kind === "tag"))).toMatchObject({ text: "91", name: "Top Co", sub: "+1" });
+    expect(marks.find((m) => m.kind === "bubble")).toMatchObject({ name: "", hasLogo: false });
+  });
+
+  test("names are cut shorter when zoomed out, and the tag width follows what is shown", () => {
+    expect(nameMax(9)).toBeLessThan(nameMax(12));
+    expect(nameMax(12)).toBeLessThan(nameMax(15));
+    const long = { text: "86", name: "Extraordinarily Long Company Name", sub: "+11" };
+    expect(tagWidth(long, 9)).toBeLessThan(tagWidth(long, 15));
+    expect(tagWidth({ ...long, name: "Ab" }, 15)).toBeLessThan(tagWidth(long, 15));
+    expect(tagWidth(long, 12)).toBeGreaterThan(tagWidth({ text: "86", name: "", sub: "" }, 12));
+    // a long name and a short one at 40 px apart: the long tag reaches the short one, so they merge
+    const spot = (key: string, x: number, w: number) => ({ key, x, y: 100, w, h: 26, best: 50 });
+    expect(clusterTags([spot("a", 100, tagWidth(long, 13)), spot("b", 190, tagWidth({ text: "50", name: "Ab", sub: "" }, 13))])).toHaveLength(1);
+    expect(clusterTags([spot("a", 100, tagWidth({ text: "50", name: "Ab", sub: "" }, 13)), spot("b", 190, tagWidth({ text: "50", name: "Ab", sub: "" }, 13))])).toHaveLength(2);
   });
 
   test("a district is a tag of its own, drawn lighter; a place kind nobody knows is the city's bubble; remote postings are not drawn", () => {
@@ -193,7 +223,7 @@ describe("the map on the Today page", () => {
     state.scale = 60_000; // tags far enough apart not to merge
     await act(async () => m.fire("moveend"));
     const tag = await waitFor(() => {
-      const t = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.textContent?.startsWith("91"));
+      const t = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.querySelector(".sc")?.textContent === "91");
       if (!t) throw new Error("no tag");
       return t;
     });

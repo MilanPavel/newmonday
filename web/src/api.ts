@@ -294,6 +294,9 @@ export type AreaPosting = {
   id: number;
   title: string;
   company: string;
+  /** The company's key and whether the server holds its logo (`/api/logo/<key>`). Absent on a server that does not say: the page then tries the logo. */
+  companyKey?: string;
+  hasLogo?: boolean;
   city: string;
   lat: number | null;
   lng: number | null;

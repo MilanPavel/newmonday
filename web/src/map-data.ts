@@ -5,8 +5,22 @@ export type { Box };
 
 /** Below this zoom the map draws one circle per city; from it on, a tag per address and a bubble per city for the postings without one. */
 export const CITY_ZOOM = 8.5;
-/** Company names show next to the tags from this zoom on. */
-export const NAME_ZOOM = 12;
+
+/** The key of a company's logo: its name folded (the server's `companyKey`). */
+export const logoKey = (name: string): string => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
+
+/** How wide a company name may be on a tag, in pixels, at a zoom: short when zoomed out, longer as the map opens. A hovered or selected tag shows it whole. */
+export const nameMax = (zoom: number): number => (zoom < 10 ? 52 : zoom < 11 ? 68 : zoom < 12 ? 88 : zoom < 13 ? 108 : zoom < 14 ? 132 : 160);
+/** About how wide a character of the name is (11 px type). */
+const CHAR_W = 6;
+
+/** A tag's width in pixels, from what it shows: the logo, the score, the name cut to `nameMax`, and "+N". Used to tell which tags overlap. */
+export function tagWidth(m: Pick<Mark, "text" | "name" | "sub">, zoom: number): number {
+  const name = m.name ? Math.min(m.name.length * CHAR_W, nameMax(zoom)) + 6 : 0;
+  const more = m.sub ? m.sub.length * 6 + 6 : 0;
+  // padding 12, border 3, logo 16 + gap 6, the score
+  return 12 + 3 + 22 + m.text.length * 8 + name + more;
+}
 
 const finite = (n: number | null | undefined): n is number => typeof n === "number" && Number.isFinite(n);
 const round = (n: number, d = 5): string => n.toFixed(d);
@@ -23,6 +37,7 @@ export function fromMatch(m: MatchRow): AreaPosting {
     id: m.posting,
     title: m.title,
     company: m.company,
+    companyKey: logoKey(m.company),
     city: (m.place.split(",")[0] ?? "").trim() || m.place,
     lat,
     lng,
@@ -48,8 +63,12 @@ export type Mark = {
   verdict: "strong" | "maybe" | "skip" | "none";
   /** The big text: the best score, or "–". For a circle, the count. */
   text: string;
-  /** The small text: "+2", "best 82", "no score", a company name, "Prague · 6 without address". */
+  /** The small text: "+2" on a tag with more postings, "best 82", "no score" on a circle. */
   sub: string;
+  /** A tag: the company of its best posting, cut by the page to fit; its logo's key and whether the server holds the logo. */
+  name: string;
+  logoKey: string;
+  hasLogo: boolean;
   /** How many more postings are at the same address (tag only). */
   more: number;
   /** Circle: its diameter in pixels. */
@@ -87,6 +106,9 @@ export function marksFor(area: Area, zoom: number, show: Show): Mark[] {
         verdict: "none",
         text: String(n),
         sub: best !== null ? `best ${best}` : "no score",
+        name: "",
+        logoKey: "",
+        hasLogo: false,
         more: 0,
         size: Math.round(34 + Math.sqrt(n) * 9),
         label: `${c.city}: ${plus(n, "posting")}${best !== null ? `, best score ${best}` : ", none scored"}. Zoom in.`,
@@ -125,7 +147,10 @@ export function marksFor(area: Area, zoom: number, show: Show): Mark[] {
       ids: list.map((p) => p.id),
       verdict: verdictOf(top),
       text: top.score === null ? "–" : String(top.score),
-      sub: list.length > 1 ? `+${list.length - 1}` : zoom >= NAME_ZOOM ? top.company : "",
+      sub: list.length > 1 ? `+${list.length - 1}` : "",
+      name: top.company,
+      logoKey: top.companyKey ?? logoKey(top.company),
+      hasLogo: top.hasLogo !== false,
       more: list.length - 1,
       size: 0,
       label: list.length === 1 ? `${top.score ?? "not scored"}: ${top.title}, ${top.company}` : `${plus(list.length, "posting")} at ${companies.size === 1 ? top.company : "this address"}, best ${top.score ?? "not scored"}`,
@@ -144,6 +169,9 @@ export function marksFor(area: Area, zoom: number, show: Show): Mark[] {
       verdict: "none",
       text: `${g.city} · ${g.list.length} without address`,
       sub: "",
+      name: "",
+      logoKey: "",
+      hasLogo: false,
       more: 0,
       size: 0,
       label: `${g.city}: ${plus(g.list.length, "posting")} without an address. Show them in the list.`,

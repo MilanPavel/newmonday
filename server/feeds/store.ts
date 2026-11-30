@@ -4,6 +4,7 @@ import seed from "./data/companies.json";
 import type { Person } from "./home.ts";
 import { classifyVia, readPlaces, readText, stepOf, type Place, type PlaceStep, type StoredPlace } from "./places.ts";
 import { streetAddressIn } from "../placing.ts";
+import { noteFeedLogo } from "../logos.ts";
 import { prescore } from "./prescore.ts";
 import type { FeedPosting, Followed } from "./types.ts";
 import type { ValidatorStore } from "./http.ts";
@@ -69,6 +70,7 @@ export function upsertPosting(db: Database, p: FeedPosting, source: string, run:
   const key = dedupKey(p.company, p.title, p.place.text);
   const address = (p.place.address?.trim() || streetAddressIn(p.place.text)).slice(0, 200);
   const refresh = { now, run };
+  if (p.logo) noteFeedLogo(db, p.company, p.logo);
 
   const byId = db.query("SELECT id FROM postings WHERE feed = ? AND feed_id = ?").get(p.feed, p.feedId) as { id: number } | null;
   if (byId) {

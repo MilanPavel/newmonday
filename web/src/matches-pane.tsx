@@ -1,3 +1,4 @@
+import { CompanyLogo } from "./company-logo.tsx";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { fetchArea, fetchDismissed, fetchDismissedPostings, type Area, type AreaPosting, type Bounds as Box, type BatchView, type Show } from "./api.ts";
 import { BriefStrip } from "./brief-card.tsx";
@@ -80,6 +81,7 @@ const Row = memo(function Row({ p, on, working, onOpen, onScore }: { p: AreaPost
             {p.stale && scored ? <span className="old">old score</span> : null}
           </span>
           <span className="s">
+            <CompanyLogo name={p.company} has={p.hasLogo} big />
             {p.company}
             {where ? ` · ${where}` : ""}
             {!p.remote && !p.hasAddress ? <span className="tag">city only</span> : null}

@@ -219,7 +219,7 @@ describe("the list follows the map", () => {
     state.scale = 60_000; // tags far enough apart not to merge
     await act(async () => state.map!.fire("moveend"));
     const tag = await waitFor(() => {
-      const t = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.textContent === "91+1");
+      const t = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.querySelector(".sc")?.textContent === "91" && b.querySelector(".x")?.textContent === "+1");
       if (!t) throw new Error("no tag");
       return t;
     });
@@ -236,10 +236,10 @@ describe("the list follows the map", () => {
     await waitFor(() => expect(state.map).not.toBeNull());
     state.map!.zoom = 12;
     await act(async () => state.map!.fire("moveend"));
-    const visible = () => [...document.querySelectorAll<HTMLElement>(".mp-wrap")].filter((w) => w.style.display !== "none" && w.querySelector(".mp.tg")).map((w) => w.querySelector(".mp.tg")!.textContent);
+    const visible = () => [...document.querySelectorAll<HTMLElement>(".mp-wrap")].filter((w) => w.style.display !== "none" && w.querySelector(".mp.tg")).map((w) => w.querySelector(".mp.tg .sc")!.textContent! + (w.querySelector(".mp.tg .x")?.textContent ?? ""));
     // the fixtures lie a few pixels apart: one tag, the 91 and the two others
     await waitFor(() => expect(visible()).toEqual(["91+2"]));
-    const merged = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.textContent === "91+2")!;
+    const merged = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.querySelector(".sc")?.textContent === "91" && b.querySelector(".x")?.textContent === "+2")!;
     expect(merged.getAttribute("aria-label")).toContain("3 postings close together, best 91");
     fireEvent.click(merged);
     await screen.findByText("3 postings close together on the map");
@@ -247,7 +247,7 @@ describe("the list follows the map", () => {
     // zoomed in the points are far apart on screen: each is a tag again
     state.scale = 60_000;
     await act(async () => state.map!.fire("zoomend"));
-    expect(visible().sort()).toEqual(["55Fjord Labs", "91Acme", "–Birch"]);
+    expect(visible().sort()).toEqual(["55", "91", "–"]);
   });
 
   test("the dashed bubble of a city's postings without an address filters the list to them", async () => {
@@ -316,7 +316,7 @@ describe("the list follows the map", () => {
     state.map!.zoom = 12;
     await act(async () => state.map!.fire("moveend"));
     const tag = await waitFor(() => {
-      const t = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.textContent?.startsWith("91"));
+      const t = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.querySelector(".sc")?.textContent === "91");
       if (!t) throw new Error("no tag");
       return t;
     });
@@ -602,7 +602,7 @@ describe("the drawer", () => {
     const drawer = await screen.findByRole("dialog");
     await within(drawer).findByText(/bold/);
     expect(drawer.querySelector("pre")!.textContent).toBe('<img src=x onerror="alert(1)"> <b>bold</b>');
-    expect(drawer.querySelector("img, pre b")).toBeNull();
+    expect(drawer.querySelector("pre img, pre b")).toBeNull();
   });
 
   test("a posting scored on its title only, with an old score, says both, and can be scored again", async () => {

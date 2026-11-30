@@ -124,18 +124,26 @@
 .mp.tg.rough {
   border-style: dashed;
 }
+.mp .sc {
+  font-weight: 700;
+}
 .mp .x {
   font-size: 10.5px;
   font-weight: 450;
   opacity: 0.88;
 }
+/* the company on a tag: cut to a width that grows with the zoom (--nm), whole while the tag is hovered or selected */
 .mp .c {
-  max-width: 170px;
+  max-width: var(--nm, 160px);
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 11px;
   font-weight: 450;
   opacity: 0.88;
+}
+.mp.hov .c,
+.mp.sel .c {
+  max-width: 260px;
 }
 /* a city: one circle with its count and its best score */
 .mp.cc {

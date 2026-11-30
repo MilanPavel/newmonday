@@ -25,10 +25,11 @@ const enc = encodeURIComponent;
 /** The street line of a postal address a feed gives (Ashby), when it has one. */
 const street = (a: Obj): string => str(a.streetAddress).trim();
 
-const post = (feed: FeedId, feedId: string, company: string, title: string, url: string, date: unknown, place: PlaceInput, text = ""): FeedPosting | null => {
+const post = (feed: FeedId, feedId: string, company: string, title: string, url: string, date: unknown, place: PlaceInput, text = "", logo = ""): FeedPosting | null => {
   if (!feedId || !title.trim() || !url) return null;
   const plain = toPlainText(text);
-  return { feed, feedId, company: company.trim(), title: title.trim(), url, postedAt: day(date), place, ...(plain ? { text: plain } : {}) };
+  const pic = /^https?:\/\//i.test(logo.trim()) && logo.length <= 500 ? logo.trim() : "";
+  return { feed, feedId, company: company.trim(), title: title.trim(), url, postedAt: day(date), place, ...(plain ? { text: plain } : {}), ...(pic ? { logo: pic } : {}) };
 };
 
 const keep = (xs: (FeedPosting | null)[]): FeedPosting[] => xs.filter((x): x is FeedPosting => x !== null);
@@ -294,7 +295,7 @@ const remotive: Adapter = {
       postings: keep(
         arr(obj(r.json).jobs).map((j) => {
           const o = obj(j);
-          return post("remotive", str(o.id), str(o.company_name), str(o.title), str(o.url), o.publication_date, { text: str(o.candidate_required_location), remote: true }, str(o.description));
+          return post("remotive", str(o.id), str(o.company_name), str(o.title), str(o.url), o.publication_date, { text: str(o.candidate_required_location), remote: true }, str(o.description), str(o.company_logo_url) || str(o.company_logo));
         }),
       ),
     };
@@ -315,7 +316,7 @@ const remoteok: Adapter = {
       postings: keep(
         r.json.slice(1).map((j) => {
           const o = obj(j);
-          return post("remoteok", str(o.id), str(o.company), str(o.position), str(o.url) || str(o.apply_url), o.date, { text: str(o.location), remote: true }, str(o.description));
+          return post("remoteok", str(o.id), str(o.company), str(o.position), str(o.url) || str(o.apply_url), o.date, { text: str(o.location), remote: true }, str(o.description), str(o.company_logo) || str(o.logo));
         }),
       ),
     };
@@ -386,6 +387,7 @@ const himalayas: Adapter = {
             scopeHint: lr.length ? [] : ["WORLD"],
           },
           str(o.description) || str(o.excerpt),
+          str(o.companyLogo),
         );
         if (p) out.push(p);
       }

@@ -34,6 +34,7 @@ import { activeGeocoder, GEOCODERS, geocoderSetting, setGeocoder, type Box, type
 import { clearByHand, companiesIn, PlacesQueue, placeStats, setByHand } from "./placesQueue.ts";
 import { listOffices, officesState, requestOffices } from "./offices.ts";
 import { mapInfo, serveTiles } from "./map.ts";
+import { serveLogo } from "./logos.ts";
 import type { PlacesCaps } from "./placesStep.ts";
 
 export type Stats = {
@@ -595,6 +596,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       return json({ me: me ?? null });
     }
     if (path === "/api/stats") return json(stats(db, now()));
+    const logo = /^\/api\/logo\/([^/]+)$/.exec(path);
+    if (logo) return serveLogo(db, logo[1]!);
     if (path === "/api/map") return json(mapInfo(db, deps.tilesFile));
     if (path === "/api/map/tiles.pmtiles") return serveTiles(req, deps.tilesFile);
     if (path === "/api/sources") return json(sources(db, q.get("scope"), now()));

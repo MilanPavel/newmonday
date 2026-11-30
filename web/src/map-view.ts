@@ -2,7 +2,8 @@
    React (map-pane.tsx) owns the state; this class draws it. The library is passed in, so tests can hand it a fake. */
 import type * as MapLibre from "maplibre-gl";
 import type { MapInfo } from "./map-api.ts";
-import { circlePolygon, clampBox, clusterTags, mergeMarks, type Bounds, type Box, type Mark } from "./map-data.ts";
+import { circlePolygon, clampBox, clusterTags, mergeMarks, nameMax, tagWidth, type Bounds, type Box, type Mark } from "./map-data.ts";
+import { logoSquare } from "./logo-dom.ts";
 import { offlineStyle, paperize, type Style } from "./map-style.ts";
 
 export type Lib = typeof MapLibre;
@@ -29,8 +30,7 @@ type Entry = { marker: MapLibre.Marker; el: HTMLElement; btn: HTMLButtonElement;
 /** A "without address" bubble (about 150 px wide) and a tag (about 40 px wide) both stand above their point: they overlap when the points are this close. */
 const CLASH_X = 95;
 const CLASH_Y = 28;
-/** A tag's size before it is measured (a score and a "+N"). */
-const TAG_W = 46;
+/** A tag's height; its width comes from what it shows (`tagWidth`). */
 const TAG_H = 26;
 
 /** The style for the map: the offline file's, else OpenFreeMap's positron in paper. Throws when it cannot be had. */
@@ -168,10 +168,11 @@ export class MapView {
     // Tags that overlap on screen become one tag (the best score, "+N"); each is its own again once zoomed in far enough.
     const tagEntries = [...this.entries.values()].filter((e) => e.mark.kind === "tag");
     for (const e of tagEntries) e.el.style.display = "";
+    const zoom = this.map.getZoom();
     const spots = tagEntries.map((e) => {
       const p = this.map.project([e.mark.lng, e.mark.lat]);
       const best = e.mark.text === "–" ? -1 : Number(e.mark.text);
-      return { key: e.mark.key, x: p.x, y: p.y, w: e.el.offsetWidth || TAG_W, h: e.el.offsetHeight || TAG_H, best: Number.isFinite(best) ? best : -1, e };
+      return { key: e.mark.key, x: p.x, y: p.y, w: tagWidth(e.mark, zoom), h: TAG_H, best: Number.isFinite(best) ? best : -1, e };
     });
     const hidden = new Set<string>();
     for (const g of clusterTags(spots)) {
@@ -184,10 +185,10 @@ export class MapView {
       }
     }
     for (const e of this.entries.values()) {
-      const sig = `${e.shown.kind}|${e.shown.verdict}|${e.shown.text}|${e.shown.sub}|${e.shown.size}|${e.shown.more}|${e.shown.rough}|${e.shown.label}`;
+      const sig = `${e.shown.kind}|${e.shown.verdict}|${e.shown.text}|${e.shown.sub}|${e.shown.size}|${e.shown.more}|${e.shown.rough}|${e.shown.label}|${e.shown.name}|${e.shown.logoKey}|${e.shown.hasLogo}|${nameMax(zoom)}`;
       if (e.sig !== sig) {
         e.sig = sig;
-        this.draw(e);
+        this.draw(e, zoom);
       }
     }
     const tags = spots.filter((s) => !hidden.has(s.key)).map((s) => ({ x: s.x, y: s.y }));
@@ -215,7 +216,7 @@ export class MapView {
     }
   }
 
-  private draw(e: Entry): void {
+  private draw(e: Entry, zoom: number): void {
     const m = e.shown;
     e.btn.setAttribute("aria-label", m.label);
     e.btn.title = m.label;
@@ -228,8 +229,10 @@ export class MapView {
       e.btn.replaceChildren(document.createTextNode(m.text));
     } else {
       e.btn.className = `mp tg ${m.verdict}${m.rough ? " rough" : ""}`;
-      const nodes: Node[] = [document.createTextNode(m.text)];
-      if (m.sub) nodes.push(el("span", m.more ? "x" : "c", m.sub));
+      e.btn.style.setProperty("--nm", `${nameMax(zoom)}px`);
+      const nodes: Node[] = [logoSquare(m.logoKey, m.name, m.hasLogo), el("b", "sc", m.text)];
+      if (m.name) nodes.push(el("span", "c", m.name));
+      if (m.sub) nodes.push(el("span", "x", m.sub));
       e.btn.replaceChildren(...nodes);
     }
   }
