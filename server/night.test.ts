@@ -72,6 +72,8 @@ class ScoutRuns implements GolemRuns {
   scores = new Map<string, number>();
   /** How many of the sent postings (from the end) the workflow could not score: it leaves them out and lists their ids. */
   unscored = 0;
+  /** Answer as the judging workflow does: the five judgments with each score. */
+  judged = false;
   async start(name: WorkflowName, input: Record<string, unknown>, who: { user: string }) {
     if (this.startError && name !== "mcp_scout" && name !== "find_offices") throw this.startError;
     if (name === "find_offices") {
@@ -106,7 +108,8 @@ class ScoutRuns implements GolemRuns {
     const left = this.unscored > 0 ? sent.slice(-this.unscored) : [];
     const scores = sent.slice(0, sent.length - left.length).map((p, i) => {
       const score = this.scores.get(p.id) ?? 90 - i * 10;
-      return { id: p.id, score, reasons: ["Uses the tools you list", "  Same\n  field "], gaps: ["No streaming experience"], verdict: score >= 70 ? "strong" : score >= 40 ? "maybe" : "skip" };
+      const judgments = this.judged ? { requirements: [{ text: "SQL", must: true, status: "met", basis: "profile", evidence: "skills: sql", last_year: null, value: 1, old: false }], judgments: Object.fromEntries(["must_haves", "kind_of_work", "level", "place_mode", "wishes"].map((k) => [k, { fit: "yes", note: "A sentence.", evidence: "", value: 1, weight: 20 }])), notes: ["A note."] } : {};
+      return { id: p.id, score, reasons: ["Uses the tools you list", "  Same\n  field "], gaps: ["No streaming experience"], verdict: score >= 70 ? "strong" : score >= 40 ? "maybe" : "skip", ...judgments };
     });
     const top = [...scores].sort((a, b) => b.score - a.score).slice(0, 3).map((s) => s.id);
     return { scores, top, headline: this.headline, brief: this.brief, unscored: left.map((p) => p.id) };
@@ -302,7 +305,7 @@ describe("a night", () => {
     const input = runs.started[0]!.input;
     expect(JSON.stringify(input)).not.toContain("anna@example.test");
     expect(input.profile.wishes[0]).toContain("[removed]");
-    expect(Object.keys(input.profile).sort()).toEqual(["avoid", "languages", "roles", "skills", "wishes"]);
+    expect(Object.keys(input.profile).sort()).toEqual(["avoid", "below_level", "languages", "roles", "skills", "wishes"]);
     expect(input.postings).toHaveLength(1);
     expect(Object.keys(input.postings[0]).sort()).toEqual(["company", "id", "place", "text", "title"]);
     expect(input.postings[0].text).toContain("Build pipelines in SQL");
@@ -386,6 +389,21 @@ describe("without golem", () => {
     await shift.runNow();
     await shift.idle();
     expect(shift.current()!.scored).toBe(5);
+  });
+});
+
+describe("a night that judges", () => {
+  test("the judgments are stored with each match, marked new; an answer without them is stored as old", async () => {
+    const { db, shift, runs } = setup();
+    runs.judged = true;
+    await shift.runNow();
+    await shift.idle();
+    expect(count(db, "SELECT COUNT(*) AS n FROM matches WHERE scoring = 'new' AND judged LIKE '%kind_of_work%'")).toBe(5);
+    runs.judged = false;
+    db.run("DELETE FROM matches");
+    await shift.runNow();
+    await shift.idle();
+    expect(count(db, "SELECT COUNT(*) AS n FROM matches WHERE scoring = 'old' AND judged = ''")).toBe(5);
   });
 });
 

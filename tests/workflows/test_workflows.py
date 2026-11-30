@@ -68,7 +68,40 @@ EXPERIENCE = [
         "kind": "lead",
     },
 ]
-SCORE = {"score": 82, "reasons": ["python"], "gaps": ["go"], "verdict": "strong"}
+CV = {
+    "experience": [
+        {"what": "Built the booking API", "tech": ["python", "sql"], "from": 2019, "to": None, "kind": "hands-on"}
+    ],
+    "skills": [{"name": "python", "depth": "daily work", "last": 2026}],
+}
+JUDGED = {**PROFILE, "next": "hands-on backend work", "levels": ["hands-on senior"], "cv": CV}
+
+
+def answer(
+    must: str = "met", kind: str = "yes", relation: str = "same", place: str = "yes", wishes: str = "yes"
+) -> dict[str, Any]:
+    """A model's answer: the requirements and five judgments, no total."""
+    return {
+        "requirements": [
+            {
+                "text": "Python services",
+                "must": True,
+                "status": must,
+                "basis": "profile" if must in ("met", "partly") else "none",
+                "evidence": "skills: python, daily work" if must in ("met", "partly") else "",
+            }
+        ],
+        "judgments": {
+            "must_haves": {"fit": "yes", "note": "Python is shown."},
+            "kind_of_work": {"fit": kind, "note": "Hands-on building, as you want next."},
+            "level": {"fit": "yes", "note": "A senior role.", "relation": relation},
+            "place_mode": {"fit": place, "note": "Remote."},
+            "wishes": {"fit": wishes, "note": "Nothing on your never list."},
+        },
+    }
+
+
+ANSWER = answer()
 DRAFT = {
     "cv_changes": [{"section": "Profile", "before": "a", "after": "b", "reason": "the posting"}],
     "letter": "Dear Acme, hello",
@@ -276,8 +309,16 @@ def test_the_schema_files_are_the_workflows_models() -> None:
 def test_nightly_scout_asks_what_score_one_asks() -> None:
     one, many = module("score_one"), module("nightly_scout")
     a, b = one.Posting(**POSTING), many.Posting(**POSTING)
-    assert one.ask(PROFILE, a) == many.ask(PROFILE, b)
-    assert one.Score.model_json_schema() == many.Score.model_json_schema()
+    assert one.ask(JUDGED, a) == many.ask(JUDGED, b)
+    assert one.Answer.model_json_schema() == many.Answer.model_json_schema()
+    assert block("score_one") == block("nightly_scout")
+
+
+def block(name: str) -> str:
+    """The judging block of a workflow file: the same text in score_one and nightly_scout."""
+    text = (NEWMONDAY / "workflows" / f"{name}.py").read_text()
+    start = text.index("# --- judging")
+    return text[start : text.index("# --- end of judging ---")]
 
 
 # --- intake and score_one -------------------------------------------------------------------
@@ -337,22 +378,55 @@ async def test_intake_fails_on_input_without_a_cv(
     assert world.model.prompts == []
 
 
-async def test_score_one_scores_a_posting(build: Callable[[dict[str, Any]], World]) -> None:
-    world = build({"Score how well": SCORE})
+async def test_score_one_judges_a_posting_and_code_adds_up_the_score(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    # The model's own "score" and "verdict" are not read: code computes both.
+    world = build({"Judge how well": {**ANSWER, "score": 3, "verdict": "skip"}})
     run_id = await world.start(
-        world.service(), "score_one", {"profile": PROFILE, "posting": POSTING}
+        world.service(), "score_one", {"profile": JUDGED, "posting": POSTING}
     )
     await world.until(run_id, "done")
-    assert await world.result(run_id) == SCORE
+    out = await world.result(run_id)
+    assert (out["score"], out["verdict"], out["method"]) == (100, "strong", "judged")
+    assert list(out["judgments"]) == ["must_haves", "kind_of_work", "level", "place_mode", "wishes"]
+    assert out["reasons"] == ["Python services: skills: python, daily work"]
+    assert out["gaps"] == []
     assert len(world.model.prompts) == 1
 
 
-async def test_score_one_fails_on_a_score_out_of_range(
+async def test_score_one_sends_the_cv_as_support_and_never_the_years(
     build: Callable[[dict[str, Any]], World],
 ) -> None:
-    world = build({"Score how well": {**SCORE, "score": 140}})
+    world = build({"Judge how well": ANSWER})
     run_id = await world.start(
-        world.service(), "score_one", {"profile": PROFILE, "posting": POSTING}
+        world.service(), "score_one", {"profile": JUDGED, "posting": POSTING}
+    )
+    await world.until(run_id, "done")
+    prompt = world.model.prompts[0]
+    assert "<cv>" in prompt and "Built the booking API" in prompt
+    assert "order of trust" in prompt and "hands-on backend work" in prompt
+    assert '"years"' not in prompt and "6" not in prompt.split("<profile>")[1].split("</profile>")[0]
+
+
+async def test_score_one_fails_on_a_judgment_outside_the_scale(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    bad = answer()
+    bad["judgments"]["level"]["fit"] = "excellent"
+    world = build({"Judge how well": bad})
+    run_id = await world.start(
+        world.service(), "score_one", {"profile": JUDGED, "posting": POSTING}
+    )
+    assert "does not fit the schema" in await world.failure(run_id)
+
+
+async def test_score_one_fails_on_an_answer_without_judgments(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    world = build({"Judge how well": {"score": 80, "reasons": ["python"], "gaps": []}})
+    run_id = await world.start(
+        world.service(), "score_one", {"profile": JUDGED, "posting": POSTING}
     )
     assert "does not fit the schema" in await world.failure(run_id)
 
@@ -360,11 +434,159 @@ async def test_score_one_fails_on_a_score_out_of_range(
 async def test_score_one_fails_when_the_model_does_not_answer_json(
     build: Callable[[dict[str, Any]], World],
 ) -> None:
-    world = build({"Score how well": "I think it is a good fit."})
+    world = build({"Judge how well": "I think it is a good fit."})
     run_id = await world.start(
-        world.service(), "score_one", {"profile": PROFILE, "posting": POSTING}
+        world.service(), "score_one", {"profile": JUDGED, "posting": POSTING}
     )
     assert "JSON" in await world.failure(run_id)
+
+
+# --- the score is computed by code, by fixed weights ----------------------------------------
+
+YEAR = 2026
+
+
+def judged(
+    profile: dict[str, Any] | None = None, requirements: list[dict[str, Any]] | None = None, **fits: Any
+) -> dict[str, Any]:
+    one = module("score_one")
+    given = answer(**fits)
+    if requirements is not None:
+        given["requirements"] = requirements
+    return one.judge(one.Answer(**given), JUDGED if profile is None else profile, YEAR).model_dump()
+
+
+def req(status: str, basis: str = "profile", year: int | None = None, must: bool = True) -> dict[str, Any]:
+    return {
+        "text": "Go services",
+        "must": must,
+        "status": status,
+        "basis": basis,
+        "evidence": "a line" if basis != "none" else "",
+        "last_year": year,
+    }
+
+
+def test_the_weights_are_one_table_that_adds_up_to_one_hundred() -> None:
+    for name in ("score_one", "nightly_scout"):
+        assert module(name).WEIGHTS == {
+            "must_haves": 35,
+            "kind_of_work": 20,
+            "level": 15,
+            "place_mode": 15,
+            "wishes": 15,
+        }
+        assert sum(module(name).WEIGHTS.values()) == 100
+
+
+@pytest.mark.parametrize(
+    ("what", "got", "score", "verdict"),
+    [
+        ("everything fits", {}, 100, "strong"),
+        ("place unclear, wishes partly", {"place": "unclear", "wishes": "partly"}, 86, "strong"),
+        ("place and wishes fail", {"place": "no", "wishes": "no"}, 70, "strong"),
+        ("the must-have is not shown", {"must": "not_shown"}, 69, "maybe"),
+        ("the must-have is contradicted", {"must": "contradicted"}, 39, "skip"),
+        ("the wrong kind of work", {"kind": "no"}, 39, "skip"),
+        ("above the role's level is a note", {"relation": "role_below"}, 100, "strong"),
+        ("the role is above the person", {"relation": "role_above"}, 90, "strong"),
+        ("level unclear", {"relation": "unclear"}, 96, "strong"),
+    ],
+)
+def test_the_score_and_the_verdict_come_from_the_judgments_by_the_weights(
+    what: str, got: dict[str, Any], score: int, verdict: str
+) -> None:
+    out = judged(**got)
+    assert (out["score"], out["verdict"]) == (score, verdict), what
+
+
+def test_a_requirement_not_shown_costs_less_than_one_the_person_contradicts() -> None:
+    shown = judged(requirements=[req("not_shown", "none")])
+    against = judged(requirements=[req("contradicted", "none")])
+    assert shown["score"] > against["score"]
+    assert shown["gaps"] == ["Go services: not shown"]
+    assert against["gaps"] == ["Go services: against what you said"]
+
+
+def test_the_profile_outranks_the_cv_and_old_cv_evidence_counts_little() -> None:
+    own = judged(requirements=[req("met", "profile")])["judgments"]["must_haves"]["value"]
+    cv = judged(requirements=[req("met", "cv", 2025)])["judgments"]["must_haves"]["value"]
+    old = judged(requirements=[req("met", "cv", 2015)])
+    assert own == 1.0 and 0.8 < cv < 1.0 and old["judgments"]["must_haves"]["value"] < 0.4
+    assert old["requirements"][0]["old"] is True
+    assert any("Old evidence" in n and "2015" in n for n in old["notes"])
+    # five years ago is still recent; six is old.
+    assert judged(requirements=[req("met", "cv", 2021)])["requirements"][0]["old"] is False
+    assert judged(requirements=[req("met", "cv", 2020)])["requirements"][0]["old"] is True
+
+
+def test_a_met_requirement_with_nothing_behind_it_is_not_shown() -> None:
+    out = judged(requirements=[{**req("met", "none"), "evidence": ""}])
+    assert out["requirements"][0]["status"] == "not_shown"
+    assert out["reasons"] == []
+
+
+def test_a_role_below_the_level_is_a_note_unless_such_roles_are_switched_off() -> None:
+    shown = judged(relation="role_below")
+    off = judged(profile={**JUDGED, "below_level": False}, relation="role_below")
+    assert shown["score"] == 100 and any("below your level" in n for n in shown["notes"])
+    assert off["score"] < 90 and any("switched such roles off" in n for n in off["notes"])
+    # With no level in the profile the model cannot place the role: neither rule applies.
+    bare = judged(profile={**JUDGED, "levels": [], "below_level": False}, relation="role_below")
+    assert bare["judgments"]["level"]["relation"] == "unclear" and bare["notes"] == []
+
+
+def test_a_hit_on_the_never_list_is_never_strong() -> None:
+    hit = answer()
+    hit["judgments"]["wishes"] = {"fit": "partly", "note": "On-call is on your never list.", "never_hit": True}
+    one = module("score_one")
+    out = one.judge(one.Answer(**hit), JUDGED, YEAR)
+    assert out.verdict == "maybe" and out.score == 69
+    assert out.judgments["wishes"].never_hit is True
+    assert "On-call is on your never list" in out.gaps
+
+
+@pytest.mark.parametrize(
+    "padding",
+    [
+        "The profile has no location restrictions.",
+        "28 years, well beyond typical requirements.",
+        "Likely overqualified for the role.",
+        "Decades of experience.",
+    ],
+)
+def test_padding_is_dropped_from_the_lists_and_the_sentences(padding: str) -> None:
+    given = answer()
+    given["requirements"].append({**req("met"), "text": padding})
+    given["judgments"]["place_mode"] = {"fit": "partly", "note": padding}
+    out = judged_from(given)
+    assert all(padding not in line for line in out["reasons"] + out["gaps"])
+    assert out["judgments"]["place_mode"]["note"] == ""
+    assert [r["text"] for r in out["requirements"]] == ["Python services"]
+
+
+def judged_from(given: dict[str, Any]) -> dict[str, Any]:
+    one = module("score_one")
+    return one.judge(one.Answer(**given), JUDGED, YEAR).model_dump()
+
+
+def test_a_count_of_years_is_not_a_reason_and_not_a_requirement() -> None:
+    given = answer()
+    given["requirements"] = [
+        {**req("met"), "text": "5+ years of experience"},
+        {**req("met"), "text": "5 years of Python", "evidence": "python, 6 years of daily work"},
+    ]
+    out = judged_from(given)
+    assert [r["text"] for r in out["requirements"]] == ["Python"]
+    assert out["reasons"] == ["Python: python, daily work"]
+
+
+def test_both_workflows_compute_the_same_score() -> None:
+    a, b = module("score_one"), module("nightly_scout")
+    for fits in ({}, {"must": "not_shown"}, {"kind": "no"}, {"relation": "role_above", "place": "unclear"}):
+        one = a.judge(a.Answer(**answer(**fits)), JUDGED, YEAR)
+        two = b.judge(b.Answer(**answer(**fits)), JUDGED, YEAR)
+        assert one.model_dump() == two.model_dump()
 
 
 # --- nightly_scout --------------------------------------------------------------------------
@@ -380,19 +602,21 @@ async def test_nightly_scout_scores_each_posting_and_briefs_the_top(
     world = build(
         {
             "headline: one short": {"headline": "Job 1 stands out.", "brief": "Job 1 fits best."},
-            "Job 0 at": {**SCORE, "score": 30, "verdict": "skip"},
-            "Job 1 at": {**SCORE, "score": 90},
-            "Job 2 at": {**SCORE, "score": 60, "verdict": "maybe"},
-            "Job 3 at": {**SCORE, "score": 75},
+            "Job 0 at": answer(kind="no"),
+            "Job 1 at": answer(),
+            "Job 2 at": answer(must="not_shown"),
+            "Job 3 at": answer(place="unclear", wishes="partly"),
         }
     )
     run_id = await world.start(
-        world.service(), "nightly_scout", {"profile": PROFILE, "postings": postings(4)}
+        world.service(), "nightly_scout", {"profile": JUDGED, "postings": postings(4)}
     )
     await world.until(run_id, "done")
     out = await world.result(run_id)
     assert [s["id"] for s in out["scores"]] == ["p0", "p1", "p2", "p3"]
     assert out["top"] == ["p1", "p3", "p2"]
+    assert [s["verdict"] for s in out["scores"]] == ["skip", "strong", "maybe", "strong"]
+    assert all(s["method"] == "judged" and len(s["judgments"]) == 5 for s in out["scores"])
     assert out["brief"] == "Job 1 fits best."
     assert out["headline"] == "Job 1 stands out."
     assert len(out["headline"]) <= 60
@@ -404,9 +628,9 @@ async def test_nightly_scout_scores_each_posting_and_briefs_the_top(
 async def test_nightly_scout_keeps_a_brief_when_the_model_gives_no_headline(
     build: Callable[[dict[str, Any]], World],
 ) -> None:
-    world = build({"headline: one short": {"brief": "Job 0 fits."}, "Job 0 at": SCORE})
+    world = build({"headline: one short": {"brief": "Job 0 fits."}, "Job 0 at": ANSWER})
     run_id = await world.start(
-        world.service(), "nightly_scout", {"profile": PROFILE, "postings": postings(1)}
+        world.service(), "nightly_scout", {"profile": JUDGED, "postings": postings(1)}
     )
     await world.until(run_id, "done")
     out = await world.result(run_id)
@@ -419,7 +643,7 @@ async def test_nightly_scout_with_no_postings_asks_no_one(
 ) -> None:
     world = build({})
     run_id = await world.start(
-        world.service(), "nightly_scout", {"profile": PROFILE, "postings": []}
+        world.service(), "nightly_scout", {"profile": JUDGED, "postings": []}
     )
     await world.until(run_id, "done")
     assert await world.result(run_id) == {
@@ -431,40 +655,23 @@ async def test_nightly_scout_with_no_postings_asks_no_one(
     }
 
 
-LEAN = {"score": 82, "reasons": ["python"], "gaps": ["go"]}
-
-
-async def test_score_one_takes_an_answer_without_a_verdict_and_sets_it_from_the_score(
-    build: Callable[[dict[str, Any]], World],
-) -> None:
-    for score, verdict in ((70, "strong"), (69, "maybe"), (40, "maybe"), (39, "skip")):
-        world = build({"Score how well": {**LEAN, "score": score}})
-        run_id = await world.start(
-            world.service(), "score_one", {"profile": PROFILE, "posting": POSTING}
-        )
-        await world.until(run_id, "done")
-        assert (await world.result(run_id))["verdict"] == verdict
-    assert "verdict" not in world.model.prompts[0]
-
-
-async def test_nightly_scout_takes_answers_without_a_verdict(
+async def test_nightly_scout_takes_no_total_and_no_verdict_from_the_model(
     build: Callable[[dict[str, Any]], World],
 ) -> None:
     world = build(
         {
             "headline: one short": {"headline": "Job 1 stands out.", "brief": "Job 1 fits."},
-            "Job 0 at": {**LEAN, "score": 30},
-            "Job 1 at": {**LEAN, "score": 90},
+            "Job 0 at": {**answer(kind="no"), "score": 99, "verdict": "strong"},
+            "Job 1 at": answer(),
         }
     )
     run_id = await world.start(
-        world.service(), "nightly_scout", {"profile": PROFILE, "postings": postings(2)}
+        world.service(), "nightly_scout", {"profile": JUDGED, "postings": postings(2)}
     )
     await world.until(run_id, "done")
     out = await world.result(run_id)
-    assert [s["verdict"] for s in out["scores"]] == ["skip", "strong"]
+    assert [(s["score"], s["verdict"]) for s in out["scores"]] == [(39, "skip"), (100, "strong")]
     assert out["unscored"] == []
-    assert "verdict" not in world.model.prompts[0]
 
 
 async def test_nightly_scout_keeps_the_rest_when_one_score_does_not_fit(
@@ -475,12 +682,12 @@ async def test_nightly_scout_keeps_the_rest_when_one_score_does_not_fit(
             "headline: one short": {"headline": "Job 2 stands out.", "brief": "Job 2 fits."},
             "Job 0 at": {"score": 50},
             "Job 1 at": "no json here",
-            "Job 2 at": LEAN,
-            "Job 3 at": {**LEAN, "score": 60},
+            "Job 2 at": ANSWER,
+            "Job 3 at": answer(must="not_shown"),
         }
     )
     run_id = await world.start(
-        world.service(), "nightly_scout", {"profile": PROFILE, "postings": postings(4)}
+        world.service(), "nightly_scout", {"profile": JUDGED, "postings": postings(4)}
     )
     await world.until(run_id, "done")
     out = await world.result(run_id)
@@ -496,7 +703,7 @@ async def test_nightly_scout_fails_in_plain_words_when_no_posting_can_be_scored(
 ) -> None:
     world = build({"Job 0 at": {"score": 50}, "Job 1 at": {"reasons": []}})
     run_id = await world.start(
-        world.service(), "nightly_scout", {"profile": PROFILE, "postings": postings(2)}
+        world.service(), "nightly_scout", {"profile": JUDGED, "postings": postings(2)}
     )
     reason = await world.failure(run_id)
     assert "No posting could be scored: the model's answers could not be used" in reason
@@ -509,7 +716,7 @@ async def test_nightly_scout_names_the_real_reason_when_every_posting_fails_othe
     down = RuntimeError("the model is unreachable\nsecond line")
     world = build({"Job 0 at": down, "Job 1 at": down})
     run_id = await world.start(
-        world.service(), "nightly_scout", {"profile": PROFILE, "postings": postings(2)}
+        world.service(), "nightly_scout", {"profile": JUDGED, "postings": postings(2)}
     )
     reason = await world.failure(run_id)
     assert "No posting could be scored: the model is unreachable" in reason
