@@ -70,6 +70,8 @@ class ScoutRuns implements GolemRuns {
   headline: unknown = "Two roles stand out.";
   brief = "Two roles stand out: the platform one for its SQL work, the analytics one for the team.";
   scores = new Map<string, number>();
+  /** How many of the sent postings (from the end) the workflow could not score: it leaves them out and lists their ids. */
+  unscored = 0;
   async start(name: WorkflowName, input: Record<string, unknown>, who: { user: string }) {
     if (this.startError && name !== "mcp_scout" && name !== "find_offices") throw this.startError;
     if (name === "find_offices") {
@@ -101,12 +103,13 @@ class ScoutRuns implements GolemRuns {
     }
     const sent = this.started.find((s) => s.id === id)?.input.postings as { id: string }[];
     if (this.garbage) return { nonsense: true };
-    const scores = sent.map((p, i) => {
+    const left = this.unscored > 0 ? sent.slice(-this.unscored) : [];
+    const scores = sent.slice(0, sent.length - left.length).map((p, i) => {
       const score = this.scores.get(p.id) ?? 90 - i * 10;
       return { id: p.id, score, reasons: ["Uses the tools you list", "  Same\n  field "], gaps: ["No streaming experience"], verdict: score >= 70 ? "strong" : score >= 40 ? "maybe" : "skip" };
     });
     const top = [...scores].sort((a, b) => b.score - a.score).slice(0, 3).map((s) => s.id);
-    return { scores, top, headline: this.headline, brief: this.brief };
+    return { scores, top, headline: this.headline, brief: this.brief, unscored: left.map((p) => p.id) };
   }
   async *events(id: string): AsyncGenerator<RunEvent> {
     const site = this.searched.find((s) => s.id === id)?.input.sites[0] as string | undefined;
@@ -367,6 +370,32 @@ describe("without golem", () => {
   });
 });
 
+describe("postings golem could not score", () => {
+  test("the scored matches are stored, the night line says so in plain words, and the rest are picked again", async () => {
+    const { db, shift, runs } = setup();
+    runs.unscored = 2;
+    await shift.runNow();
+    await shift.idle();
+    const n = shift.current()!;
+    expect(n.status).toBe("done");
+    expect(n.picked).toBe(5);
+    expect(n.scored).toBe(3);
+    expect(count(db, "SELECT COUNT(*) AS n FROM matches")).toBe(3);
+    expect(n.unscoredLine).toBe("2 postings could not be scored");
+    expect(n.steps[3]).toMatchObject({ status: "done", unscored: 2 });
+    expect(n.steps[3]!.short).toBe("3 of 5 scored, brief written, 2 postings could not be scored");
+    expect(n.brief).toContain("Two roles stand out");
+
+    runs.unscored = 0;
+    await shift.runNow();
+    await shift.idle();
+    expect(runs.started[1]!.input.postings).toHaveLength(2);
+    expect(shift.current()!.scored).toBe(2);
+    expect(shift.current()!.unscoredLine).toBe("");
+    expect(count(db, "SELECT COUNT(*) AS n FROM matches")).toBe(5);
+  });
+});
+
 describe("a failure", () => {
   test("of nightly_scout is recorded with its reason, scores stay unsaved, and the next night tries again", async () => {
     const { db, shift, runs } = setup();
@@ -386,6 +415,28 @@ describe("a failure", () => {
     await shift.idle();
     expect(shift.current()!.status).toBe("done");
     expect(shift.current()!.scored).toBe(5);
+  });
+
+  test("of a run whose model answers did not fit the schema says it in plain words, never the raw text", async () => {
+    const { shift, runs, db } = setup();
+    runs.state = "failed";
+    runs.error = "run.llm: the answer does not fit the schema (1 validation error for Score\nverdict\n  Field required [type=missing])";
+    await shift.runNow();
+    await shift.idle();
+    const step = shift.current()!.steps[3]!;
+    expect(step).toMatchObject({ status: "failed", note: "the model's answers could not be used" });
+    expect(step.short).not.toContain("validation");
+    expect(db.query("SELECT error FROM runs WHERE kind = 'nightly_scout'").get()).toEqual({ error: "the model's answers could not be used" });
+    expect(count(db, "SELECT COUNT(*) AS n FROM matches")).toBe(0);
+  });
+
+  test("of a run where no posting could be scored for another reason shows that reason", async () => {
+    const { shift, runs } = setup();
+    runs.state = "failed";
+    runs.error = "No posting could be scored: the model is unreachable";
+    await shift.runNow();
+    await shift.idle();
+    expect(shift.current()!.steps[3]).toMatchObject({ status: "failed", note: "No posting could be scored: the model is unreachable" });
   });
 
   test("of a run that returns nothing usable", async () => {

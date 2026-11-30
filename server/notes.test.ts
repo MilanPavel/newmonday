@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cleanHeadline, firstSentence, madeHeadline, plainReason, shortNote, siteShort, stripSkippedSites } from "./notes.ts";
+import { scoutReason, unscoredLine, cleanHeadline, firstSentence, madeHeadline, plainReason, shortNote, siteShort, stripSkippedSites } from "./notes.ts";
 import { emptyRun, MCP_SITES } from "./mcp.ts";
 
 test("the first sentence, on one line, cut at a word when it is longer than the limit", () => {
@@ -54,4 +54,14 @@ test("the paragraph of job sites not searched is cut from a stored brief, in the
   expect(stripSkippedSites(text)).toBe(text);
   // the words in the middle of a sentence are golem's own text and stay
   expect(stripSkippedSites("It said job sites not searched tonight: none, good.")).toBe("It said job sites not searched tonight: none, good.");
+});
+
+test("a schema miss is said plainly, one posting or many, and other reasons stay as they are", () => {
+  const raw = "run.llm: the answer does not fit the schema (1 validation error for Score\nverdict\n  Field required)";
+  expect(scoutReason(raw)).toBe("the model's answers could not be used");
+  expect(shortNote("scout", raw, [])).toBe("the model's answers could not be used");
+  expect(scoutReason("the model did not answer")).toBe("the model did not answer");
+  expect(unscoredLine(0)).toBe("");
+  expect(unscoredLine(1)).toBe("1 posting could not be scored");
+  expect(unscoredLine(3)).toBe("3 postings could not be scored");
 });

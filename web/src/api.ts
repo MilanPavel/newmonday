@@ -432,6 +432,7 @@ export type Night = {
   steps: NightStep[];
   /** What the offices reading adds to the night's line ("2 offices found", "offices not read: …"); "" or absent when there is nothing to say. */
   officesLine?: string;
+  unscoredLine?: string;
   feeds: number;
   added: number;
   picked: number;

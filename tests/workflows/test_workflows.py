@@ -89,6 +89,8 @@ class Model:
         self.wishes.append(wish)
         for phrase, reply in self.replies.items():
             if phrase in prompt:
+                if isinstance(reply, Exception):
+                    raise reply
                 text = reply if isinstance(reply, str) else json.dumps(reply)
                 return LlmAnswer(text=text, model="fake/model", cost_usd=0.0)
         raise AssertionError(f"no scripted reply for: {prompt[:80]}")
@@ -375,17 +377,98 @@ async def test_nightly_scout_with_no_postings_asks_no_one(
         world.service(), "nightly_scout", {"profile": PROFILE, "postings": []}
     )
     await world.until(run_id, "done")
-    assert await world.result(run_id) == {"scores": [], "top": [], "headline": "", "brief": ""}
+    assert await world.result(run_id) == {
+        "scores": [],
+        "top": [],
+        "headline": "",
+        "brief": "",
+        "unscored": [],
+    }
 
 
-async def test_nightly_scout_fails_when_one_score_does_not_fit(
+LEAN = {"score": 82, "reasons": ["python"], "gaps": ["go"]}
+
+
+async def test_score_one_takes_an_answer_without_a_verdict_and_sets_it_from_the_score(
     build: Callable[[dict[str, Any]], World],
 ) -> None:
-    world = build({"Job 0 at": SCORE, "Job 1 at": {"score": 50}})
+    for score, verdict in ((70, "strong"), (69, "maybe"), (40, "maybe"), (39, "skip")):
+        world = build({"Score how well": {**LEAN, "score": score}})
+        run_id = await world.start(
+            world.service(), "score_one", {"profile": PROFILE, "posting": POSTING}
+        )
+        await world.until(run_id, "done")
+        assert (await world.result(run_id))["verdict"] == verdict
+    assert "verdict" not in world.model.prompts[0]
+
+
+async def test_nightly_scout_takes_answers_without_a_verdict(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    world = build(
+        {
+            "headline: one short": {"headline": "Job 1 stands out.", "brief": "Job 1 fits."},
+            "Job 0 at": {**LEAN, "score": 30},
+            "Job 1 at": {**LEAN, "score": 90},
+        }
+    )
     run_id = await world.start(
         world.service(), "nightly_scout", {"profile": PROFILE, "postings": postings(2)}
     )
-    assert "does not fit the schema" in await world.failure(run_id)
+    await world.until(run_id, "done")
+    out = await world.result(run_id)
+    assert [s["verdict"] for s in out["scores"]] == ["skip", "strong"]
+    assert out["unscored"] == []
+    assert "verdict" not in world.model.prompts[0]
+
+
+async def test_nightly_scout_keeps_the_rest_when_one_score_does_not_fit(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    world = build(
+        {
+            "headline: one short": {"headline": "Job 2 stands out.", "brief": "Job 2 fits."},
+            "Job 0 at": {"score": 50},
+            "Job 1 at": "no json here",
+            "Job 2 at": LEAN,
+            "Job 3 at": {**LEAN, "score": 60},
+        }
+    )
+    run_id = await world.start(
+        world.service(), "nightly_scout", {"profile": PROFILE, "postings": postings(4)}
+    )
+    await world.until(run_id, "done")
+    out = await world.result(run_id)
+    assert [s["id"] for s in out["scores"]] == ["p2", "p3"]
+    assert out["unscored"] == ["p0", "p1"]
+    assert out["top"] == ["p2", "p3"]
+    assert out["brief"] == "Job 2 fits."
+    assert "Job 0" not in world.model.prompts[-1]
+
+
+async def test_nightly_scout_fails_in_plain_words_when_no_posting_can_be_scored(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    world = build({"Job 0 at": {"score": 50}, "Job 1 at": {"reasons": []}})
+    run_id = await world.start(
+        world.service(), "nightly_scout", {"profile": PROFILE, "postings": postings(2)}
+    )
+    reason = await world.failure(run_id)
+    assert "No posting could be scored: the model's answers could not be used" in reason
+    assert "schema" not in reason and "validation" not in reason.lower()
+
+
+async def test_nightly_scout_names_the_real_reason_when_every_posting_fails_otherwise(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    down = RuntimeError("the model is unreachable\nsecond line")
+    world = build({"Job 0 at": down, "Job 1 at": down})
+    run_id = await world.start(
+        world.service(), "nightly_scout", {"profile": PROFILE, "postings": postings(2)}
+    )
+    reason = await world.failure(run_id)
+    assert "No posting could be scored: the model is unreachable" in reason
+    assert "second line" not in reason
 
 
 # --- prepare_application --------------------------------------------------------------------
