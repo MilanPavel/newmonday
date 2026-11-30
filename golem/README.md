@@ -50,7 +50,7 @@ The app's side of this is in the README at the root: `GOLEM_URL`, `GOLEM_KEY`, c
 
 ## The two job sites (MCP)
 
-`config.toml` has `[mcp.startupjobs]` and `[mcp.hitprace]` with `approval = "read-only"`, and `.golem/config.toml` has the same two tables for a golem on a Mac (a trusted folder may add `[mcp.*]` there and nothing else). A test fails when the two lists differ. A site's tools run without a question only when the site marks them `readOnlyHint`; StartupJobs does, Hitprace does not (so its calls are denied on a served golem, and `mcp_scout` names it in `errors`; details in `docs/sources.md`). `just try-mcp` runs `mcp_scout` once against the real sites (a few requests, no model).
+`config.toml` has `[mcp.startupjobs]` and `[mcp.hitprace]` with `approval = "read-only"`, and `.golem/config.toml` has the same two tables for a golem on a Mac (a trusted folder may add `[mcp.*]` there and nothing else). A test fails when the two lists differ. Each server lists only its two public tools (`tools.include`), so the others cannot be called. StartupJobs marks its tools read-only, so `read-only` is enough. Hitprace marks none, so it has `approval = "allow"` for those two tools; details in `docs/sources.md`. `just try-mcp` runs `mcp_scout` once against the real sites (a few requests, no model).
 
 ## Try it
 

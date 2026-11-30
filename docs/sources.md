@@ -67,15 +67,17 @@ One search and one read per site, on 2026-11-30 (recorded in `tests/workflows/fi
 | Freshness | `publishedAt` from the read: the one read was published 2026-11-13 | `date_posted` on the card: the four cards were posted 2026-06-24, 2026-08-20, 2026-09-22 and 2026-09-27, all still valid until December, so an ad can be five months old; two of the four were the same title from one agency |
 | Permission in golem | Allowed by `approval = "read-only"` | Denied: see below |
 
-## What blocked
+## What blocked, and what was done
 
-On a served golem, over HTTP, Hitprace's tools are denied, because the server marks none of them read-only, and golem allows a `read-only` server's tools only when the tool says `readOnlyHint`:
+First try, on a served golem over HTTP: Hitprace's tools were denied, because the server marks none read-only and golem allows a `read-only` server's tools only when the tool says `readOnlyHint`:
 
 ```
 hp search 1: mcp__hitprace__search_jobs is denied by built-in default (balanced); nobody is attached to answer
 ```
 
-StartupJobs ran the same way with no question. The workflow keeps the failed site in `errors` and returns the other site's postings. Ways forward (not done here, a choice for the owner): ask Hitprace to add `readOnlyHint` to its tools, or add an `allow` rule for the exact tools (`mcp__hitprace__search_jobs`, `mcp__hitprace__get_job_public_content`) where golem reads its rules.
+Fix, in settings only (both config files): Hitprace has `approval = "allow"` with `[mcp.hitprace.tools] include = ["search_jobs", "get_job_public_content"]`. golem puts a tool outside `include` out of its registry (`mcp/supervisor.py`, `_list`: only the shown tools are registered), so the other five cannot be called through `run.tool`, not only hidden from a model. StartupJobs keeps `approval = "read-only"` and gets `include = ["search_offers", "get_offer"]`, so the tools that need a login can never run. A test compares these fields in the two files.
+
+Second try, same isolated served golem, `searches=1, reads=1` (2 calls per site): no permission question; both sites returned a posting with text (StartupJobs 4,304 characters, Hitprace 1,726), `found` 10 and 10, `errors` empty. golem listed 2 tools for each server.
 
 ## The socket (a golem daemon on a Mac)
 

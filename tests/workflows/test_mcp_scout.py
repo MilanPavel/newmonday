@@ -184,8 +184,12 @@ def test_both_config_files_list_the_same_read_only_servers() -> None:
     assert served == on_a_mac
     assert set(served) == {"startupjobs", "hitprace"}
     for table in served.values():
-        assert table["approval"] == "read-only"
         assert table["url"].startswith("https://")
+    # Only the public read tools are exposed: a tool outside `include` is not in run.tool at all.
+    assert served["startupjobs"]["approval"] == "read-only"
+    assert served["startupjobs"]["tools"] == {"include": ["search_offers", "get_offer"]}
+    assert served["hitprace"]["approval"] == "allow"
+    assert served["hitprace"]["tools"] == {"include": ["search_jobs", "get_job_public_content"]}
 
 
 def test_the_file_calls_no_model_and_no_agent() -> None:

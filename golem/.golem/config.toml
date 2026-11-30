@@ -3,7 +3,14 @@
 [mcp.startupjobs]
 url = "https://back.startupjobs.cz/api/mcp"
 approval = "read-only"
+# Only the two public tools are callable, so the tools that need a login can never run.
+[mcp.startupjobs.tools]
+include = ["search_offers", "get_offer"]
 
 [mcp.hitprace]
 url = "https://www.hitprace.cz/api/v1/mcp"
-approval = "read-only"
+# The site marks no tool read-only, so "read-only" would deny every call. Only its two public read tools are
+# exposed (golem keeps the other tools out of run.tool, not just out of a model's list), and those run without a question.
+approval = "allow"
+[mcp.hitprace.tools]
+include = ["search_jobs", "get_job_public_content"]
