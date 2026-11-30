@@ -34,6 +34,43 @@ describe("the words of the page", () => {
   });
 });
 
+/** jsdom has no layout: say a paragraph's text is taller than its box, as three lines of a long brief are. */
+function clampedIf(tall: boolean) {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("t-brief") && tall ? 120 : 40;
+  });
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
+}
+
+describe("the brief is at most three lines", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  test("a long brief shows more, which opens the rest in place and less closes it", async () => {
+    clampedIf(true);
+    render(<App />);
+    const b = await band();
+    const para = b.querySelector(".t-brief") as HTMLElement;
+    expect(para.classList.contains("open")).toBe(false);
+    const more = within(b).getByRole("button", { name: "more" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(more.getAttribute("aria-controls")).toBe(para.id);
+    fireEvent.click(more);
+    expect(para.classList.contains("open")).toBe(true);
+    const less = within(b).getByRole("button", { name: "less" });
+    expect(less.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(less);
+    expect(para.classList.contains("open")).toBe(false);
+  });
+
+  test("a brief that fits shows no control", async () => {
+    clampedIf(false);
+    render(<App />);
+    const b = await band();
+    expect(within(b).queryByRole("button", { name: "more" })).toBeNull();
+    expect(within(b).queryByRole("button", { name: "less" })).toBeNull();
+  });
+});
+
 describe("the headline: golem's brief", () => {
   test("the headline is golem's short one, the brief is text under it, under today's date", async () => {
     render(<App />);
@@ -204,8 +241,15 @@ describe("the night line", () => {
     expect(fake.calls).toContain("POST /api/night/run");
     const running = night({ id: 4, status: "running", brief: "", top: [], steps: [{ key: "ingest", title: "Read the feeds", status: "done", note: "4 of 4 feeds answered, 9 postings new" }, { key: "pick", title: "Pick what to score", status: "running", note: "" }, { key: "scout", title: "golem scores and writes the brief", status: "waiting", note: "" }] });
     act(() => fake.push(running));
-    expect(await within(b).findByText("the night is running")).toBeTruthy();
-    const steps = within(b).getByRole("list", { name: "The night's steps" });
+    // one line: the step the night is at, and "details" for the list
+    expect(await within(b).findByText("the night is running · step 2 of 3: Pick what to score")).toBeTruthy();
+    const steps = within(b).getByRole("list", { name: "The night's steps", hidden: true });
+    expect((steps.parentElement as HTMLElement).hidden).toBe(true);
+    const details = within(b).getByRole("button", { name: "details" });
+    expect(details.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(details);
+    expect(details.getAttribute("aria-expanded")).toBe("true");
+    expect((steps.parentElement as HTMLElement).hidden).toBe(false);
     expect(within(steps).getByText(/4 of 4 feeds answered, 9 postings new/)).toBeTruthy();
     const listCalls = fake.calls.filter(isList).length;
 
@@ -214,7 +258,7 @@ describe("the night line", () => {
       fake.push(night({ id: 4, trigger: "manual" }));
       fake.end();
     });
-    await waitFor(() => expect(within(b).queryByText("the night is running")).toBeNull());
+    await waitFor(() => expect(within(b).queryByText(/the night is running/)).toBeNull());
     expect(fake.calls.filter((c) => c === "GET /api/today")).toHaveLength(2);
     await waitFor(() => expect(fake.calls.filter(isList).length).toBeGreaterThan(listCalls));
   });

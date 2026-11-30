@@ -143,7 +143,7 @@ export function App() {
       <Header route={route} stats={stats} trouble={trouble} />
       {route === "today" ? (
         // Today runs edge to edge: the brief is its headline, and the list with the map below it needs the whole width.
-        <main className="main fill">
+        <main className="main fill scroll">
           <section className="view" data-route="today" aria-label="Today">
             <TodayScreen stats={stats} onChange={refresh} />
           </section>

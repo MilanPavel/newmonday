@@ -1,11 +1,11 @@
-description = "nightly_scout: the headline is one short sentence of at most 60 characters with no score numbers, and the brief is plain text"
+description = "nightly_scout: the headline is one short sentence of at most 60 characters with no score numbers, and the brief is plain text of at most 60 words"
 # Both cases must pass: each checks the shape the page reads.
 pass_mark = 1.0
 
 [[case]]
 name = "headline is short and has no numbers"
 workflow = "nightly_scout"
-matches = '"headline": "[^"\d]{1,60}"'
+matches = '"headline": "[^"\d]{1,60}"(?s:.*)"brief": "[^"\s]+(?: [^"\s]+){0,59}"'
 [case.inputs]
 top = 2
 [case.inputs.profile]

@@ -1335,6 +1335,14 @@ a.btn {
   flex-direction: column;
   overflow: hidden;
 }
+/* Today's page scrolls when the top block and the list + map area do not both fit; the map area never gets smaller than .t-work says. */
+.main.fill.scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.main.fill.scroll > .view {
+  flex: 1 0 auto;
+}
 .main.fill > .view {
   flex: 1;
   min-height: 0;
@@ -1345,8 +1353,7 @@ a.btn {
   padding: 0;
 }
 .t-page {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
 }
@@ -1366,9 +1373,9 @@ a.btn {
 .t-band {
   flex: none;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-columns: minmax(0, 1fr) 340px;
   gap: 32px;
-  padding: 22px 24px 18px;
+  padding: 14px 24px 12px;
   border-bottom: 1px solid var(--line);
 }
 .t-lead {
@@ -1380,9 +1387,16 @@ a.btn {
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+.t-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
 .t-lead h1 {
-  margin: 4px 0 10px;
-  font-size: var(--t-page);
+  margin: 0;
+  font-size: 20px;
   font-weight: 780;
   letter-spacing: -0.025em;
   overflow-wrap: anywhere;
@@ -1393,12 +1407,41 @@ a.btn {
   line-clamp: 2;
   overflow: hidden;
 }
-.t-brief {
+.t-briefbox {
+  position: relative;
   max-width: 74ch;
+}
+.t-brief {
   font-size: var(--t-lead);
-  line-height: 1.7;
+  line-height: 1.55;
   white-space: pre-line;
   overflow-wrap: anywhere;
+  /* at most three lines; "more" opens the rest in place */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.t-brief.open {
+  display: block;
+  max-height: 40vh;
+  overflow: auto;
+}
+.t-bmore {
+  margin-top: 2px;
+  font-size: var(--t-small);
+}
+/* closed: "more" sits at the end of the third line, over the clamp's ellipsis */
+.t-briefbox:not(.open) .t-bmore {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  padding-left: 14px;
+  line-height: 1.55;
+  background: var(--bg);
+  box-shadow: -10px 0 8px var(--bg);
 }
 .t-inline,
 .t-tlink {
@@ -1428,7 +1471,7 @@ a.btn {
   flex-wrap: wrap;
   gap: 4px 14px;
   align-items: center;
-  margin-top: 10px;
+  margin-top: 8px;
   color: var(--faint);
   font-size: var(--t-small);
 }
@@ -1478,8 +1521,12 @@ a.btn {
 .t-nnote.warn {
   color: var(--amber);
 }
+.t-band .t-steps {
+  max-height: 9.5em;
+  overflow: auto;
+}
 .t-steps {
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   padding: 0;
   list-style: none;
   color: var(--muted);
@@ -1499,6 +1546,8 @@ a.btn {
 }
 .t-full {
   display: block;
+  max-height: 8em;
+  overflow: auto;
   max-width: 74ch;
   margin: 4px 0 4px 18px;
   padding-left: 10px;
@@ -1526,7 +1575,7 @@ a.btn {
 
 /* needs you */
 .t-needs h2 {
-  margin: 4px 0 8px;
+  margin: 2px 0 6px;
   font-size: var(--t-label);
   font-weight: 500;
   letter-spacing: 0.1em;
@@ -1538,8 +1587,10 @@ a.btn {
   font-weight: 700;
 }
 .t-needs ul {
+  max-height: 104px;
   margin: 0;
   padding: 0;
+  overflow: auto;
   list-style: none;
 }
 .t-need {
@@ -1590,7 +1641,14 @@ a.btn {
   border: 1px dashed var(--line2);
 }
 
-/* the filter bar */
+/* the filter bar and the area under it: the list, the map, the drawer. One block that never gets small. */
+.t-work {
+  /* basis 0: the room is what is left under the top block, never what the rows would need */
+  flex: 1 1 0;
+  min-height: max(520px, 60vh);
+  display: flex;
+  flex-direction: column;
+}
 .t-bar {
   flex: none;
   display: flex;
@@ -1646,7 +1704,7 @@ a.btn {
 
 /* the list, the map and the drawer */
 .t-split {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
   display: grid;
   grid-template-columns: 420px minmax(0, 1fr);
@@ -1974,6 +2032,14 @@ a.btn {
   margin-left: 0;
 }
 
+/* the run-by-golem badge sits bottom right: the last row of the wide list and the end of the drawer stay clear of it */
+.t-split.l-list .t-rows ul {
+  padding-bottom: 64px;
+}
+.t-drawer .t-db {
+  padding-bottom: 80px;
+}
+
 /* the drawer: over the map, at the side of the list, a full-screen sheet on a phone */
 .t-drawer {
   position: absolute;
@@ -2238,13 +2304,30 @@ a.btn {
 @media (max-width: 900px) {
   .t-band {
     grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
+    gap: 10px;
+  }
+  .t-needs ul {
+    max-height: 84px;
+  }
+}
+/* a bar never scrolls inside itself: on a phone a group of buttons wraps to a second row */
+@media (max-width: 480px) {
+  .t-seg {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .t-seg button {
+    border-bottom: 1px solid var(--line);
   }
 }
 @media (max-width: 720px) {
   .main.fill {
     display: block;
     overflow: auto;
+  }
+  .t-work {
+    display: block;
+    min-height: 0;
   }
   .main.fill > .view,
   .t-page {

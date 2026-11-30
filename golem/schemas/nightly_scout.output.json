@@ -67,6 +67,7 @@
       "type": "string"
     },
     "brief": {
+      "description": "Plain text, at most 60 words.",
       "title": "Brief",
       "type": "string"
     }

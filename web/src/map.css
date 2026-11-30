@@ -392,6 +392,13 @@
   }
 }
 
+/* a narrow map has no room for the hint next to the legend and the zoom buttons */
+@media (max-width: 1000px) {
+  .mp-hint {
+    display: none;
+  }
+}
+
 /* a phone: the map is its own view, full width under the filters, and the pane has the height of the screen */
 @media (max-width: 720px) {
   .t-split.l-map .t-map {

@@ -10,7 +10,7 @@ import { candidates, personScope, type Pick } from "./matches.ts";
 import type { NightPrep, PrepBuilder } from "./prep.ts";
 import { purgeFinds, type SiteRun } from "./mcp.ts";
 import { McpScout, scoutLine } from "./scout.ts";
-import { cleanHeadline, plainReason, shortNote } from "./notes.ts";
+import { cleanHeadline, shortNote, stripSkippedSites } from "./notes.ts";
 import { activeGeocoder, type Geocoder } from "./geocode.ts";
 import { placesStep, type PlacesCaps } from "./placesStep.ts";
 import { DEFAULT_BUDGET, DEFAULT_HOUR, MAX_BUDGET, ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
@@ -160,7 +160,7 @@ function view(r: Row): NightView {
     scored: r.scored,
     cost: r.cost,
     headline: r.headline ?? "",
-    brief: r.brief,
+    brief: stripSkippedSites(r.brief),
     top: json<number[]>(r.top, []),
     mcp,
     prep: ((p) => (p && "packs" in p ? p : null))(json<NightPrep | null>(r.prep, null)),
@@ -347,8 +347,6 @@ export class NightShift {
       } catch {
         // retention is tried again at the next search
       }
-      const brief = this.skippedLine(l.night);
-      if (brief && l.night.brief) l.night.brief = `${l.night.brief}\n\n${brief}`;
       const failed = l.night.steps.some((s) => s.status === "failed") || l.night.error !== null;
       // A step that never got its turn is not left looking as if it were about to run.
       const steps = l.night.steps.map((s) => (s.status === "waiting" || s.status === "running" ? { ...s, status: "skipped" as const, note: s.note || "not reached" } : s));
@@ -387,12 +385,6 @@ export class NightShift {
     } catch (e) {
       this.save(l, { prep: { day: null, cap: 0, packs: [], note: `the packs were not refreshed: ${reason(e)}` } });
     }
-  }
-
-  /** One line for the brief naming the job sites that were not searched, and why. Null when every site that is on was searched. */
-  private skippedLine(n: NightView): string | null {
-    const out = n.mcp.filter((s) => s.status === "failed" || (s.status === "skipped" && s.reason !== "switched off on Sources"));
-    return out.length ? `Job sites not searched tonight: ${out.map((s) => `${s.name} (${s.reason ? plainReason(s.reason) : "not reached"})`).join("; ")}.` : null;
   }
 
   /**
