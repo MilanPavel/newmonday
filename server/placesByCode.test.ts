@@ -10,7 +10,7 @@ import { NightShift } from "./night.ts";
 import { cityBox, lookupOsm, sameName, candidatePairs } from "./osm.ts";
 import { PlacesQueue, placeStats, setByHand } from "./placesQueue.ts";
 import { placesStep } from "./placesStep.ts";
-import { placePostings } from "./placing.ts";
+import { placeColumns, placeOut, placePostings } from "./placing.ts";
 import { ensurePerson, saveProfile } from "./profile.ts";
 import { saveMatch } from "./scoring.ts";
 import { addressInText, districtInPlace } from "./textAddress.ts";
@@ -157,6 +157,23 @@ describe("OpenStreetMap by company and city", () => {
     db.run("INSERT INTO company_offices (company_key, company, label, address, city, city_key, country, lat, lon, found_at, source) VALUES ('birchwood labs', 'Birchwood Labs', 'HQ', 'Far Road 1', 'Brno', 'brno', 'Czechia', 49.1951, 16.6068, '2026-12-01', 'page')");
     placePostings(db, NOW);
     expect(where(db, id).how).toBe("city");
+  });
+
+  test("two offices of one source in the city: the posting is pinned to the nearer the centre, and says it is one of two", () => {
+    const { db } = world();
+    const id = job(db);
+    const add = (label: string, lat: number, lon: number, source: string) =>
+      db.run("INSERT INTO company_offices (company_key, company, label, address, city, city_key, country, lat, lon, found_at, source) VALUES ('birchwood labs', 'Birchwood Labs', ?, ?, 'Prague', 'prague', 'Czechia', ?, ?, '2026-12-01', ?)", [label, `${label} Road 1`, lat, lon, source]);
+    add("Far", 50.2, 14.6, "page");
+    add("Near", 50.09, 14.43, "page");
+    placePostings(db, NOW);
+    expect(where(db, id)).toMatchObject({ how: "office", source: "page", lat: 50.09, lon: 14.43 });
+    const raw = db.query(`SELECT ${placeColumns("p")} FROM postings p WHERE p.id = ?`).get(id) as Parameters<typeof placeOut>[0];
+    expect(placeOut(raw)).toMatchObject({ placeApprox: true, office: "Near" });
+    // One office is no guess.
+    db.run("DELETE FROM company_offices WHERE label = 'Far'");
+    placePostings(db, NOW);
+    expect(placeOut(db.query(`SELECT ${placeColumns("p")} FROM postings p WHERE p.id = ?`).get(id) as Parameters<typeof placeOut>[0]).placeApprox).toBe(false);
   });
 
   test("a service that does not answer keeps nothing", async () => {

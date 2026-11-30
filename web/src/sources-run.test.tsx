@@ -82,7 +82,8 @@ describe("Sources, the Run tab", () => {
     const links = within(tabs).getAllByRole("link");
     expect(links[0]?.textContent).toBe("Run");
     expect(links[0]?.getAttribute("aria-current")).toBe("true");
-    expect(links[1]?.textContent).toContain("Overview");
+    expect(links[1]?.textContent).toBe("Places");
+    expect(links[2]?.textContent).toContain("Overview");
     expect(await screen.findByRole("heading", { name: /Next run/ })).toBeTruthy();
   });
 
@@ -272,7 +273,7 @@ describe("Sources, the Run tab", () => {
     fireEvent.change(await screen.findByLabelText("Runs at"), { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText(/Postings scored in a run/), { target: { value: "30" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(bodies["PUT /api/run/settings"]).toEqual({ hour: 5, budget: 30, searches: 2, offices: 5 }));
+    await waitFor(() => expect(bodies["PUT /api/run/settings"]).toEqual({ hour: 5, budget: 30, searches: 2, offices: 5, places: 40 }));
     expect(await screen.findByText(/Saved/)).toBeTruthy();
     refuse["PUT /api/run/settings"] = { status: 400, error: "the companies read for offices is a whole number from 0 to 10" };
     fireEvent.change(screen.getByLabelText(/Companies read for offices/), { target: { value: "99" } });

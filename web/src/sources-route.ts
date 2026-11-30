@@ -3,6 +3,7 @@ import { isScope, type Scope } from "./sources-api.ts";
 /** The tabs of the Sources screen, in order. Each has its own hash: `#sources/feeds`. */
 export const TABS = [
   { key: "run", label: "Run" },
+  { key: "addresses", label: "Places" },
   { key: "overview", label: "Overview" },
   { key: "feeds", label: "Feeds" },
   { key: "sites", label: "Job sites" },

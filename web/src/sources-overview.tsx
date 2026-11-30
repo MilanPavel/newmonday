@@ -1,5 +1,5 @@
 import { ResearcherRefused } from "./researcher.tsx";
-import { CityMap, NightChart, citiesIn } from "./sources-charts.tsx";
+import { NightChart } from "./sources-charts.tsx";
 import type { FeedRow, FunnelStep, Overview, Scope } from "./sources-api.ts";
 import { fmt, scopeLabel, Status, tookShort } from "./sources-ui.tsx";
 
@@ -41,9 +41,7 @@ export function nightLine(f: FeedRow): string {
 }
 
 export function OverviewTab({ data, scope, openFeed }: { data: Overview; scope: Scope; openFeed: (feed: string) => string }) {
-  const { home, map } = data;
-  const shown = citiesIn(map.cities, scope, home);
-  const placed = shown.reduce((t, c) => t + c.open, 0);
+  const { home } = data;
   const none = data.feeds.every((f) => f.status === "unread");
   return (
     <div className="grid2">
@@ -62,13 +60,6 @@ export function OverviewTab({ data, scope, openFeed }: { data: Overview; scope: 
           </span>
         </h2>
         <NightChart nights={data.nights} />
-      </section>
-      <section className="card" aria-labelledby="ov-map">
-        <h2 className="ct" id="ov-map">
-          Where the open postings are<span className="r">{fmt(placed)} placed · {fmt(map.remote)} remote · {fmt(map.notRead)} not read</span>
-        </h2>
-        <CityMap cities={map.cities} home={home} scope={scope} />
-        <p className="note">One circle per city, its area the number of open postings. Scroll or use the buttons to zoom; drag to move. Hover a circle for the count.</p>
       </section>
       <section className="card" aria-labelledby="ov-health">
         <h2 className="ct" id="ov-health">

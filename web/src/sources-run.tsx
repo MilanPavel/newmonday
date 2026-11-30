@@ -210,11 +210,11 @@ function Said({ text }: { text: string | null }) {
 }
 
 function Settings({ s, left, onSaved, limitRef }: { s: RunSettings; left: number; onSaved: () => void; limitRef: React.RefObject<HTMLInputElement | null> }) {
-  const [edit, setEdit] = useState<Partial<Pick<RunSettings, "hour" | "budget" | "searches" | "offices">>>({});
-  const draft = { hour: s.hour, budget: s.budget, searches: s.searches, offices: s.offices, ...edit };
+  const [edit, setEdit] = useState<Partial<Pick<RunSettings, "hour" | "budget" | "searches" | "offices" | "places">>>({});
+  const draft = { hour: s.hour, budget: s.budget, searches: s.searches, offices: s.offices, places: s.places, ...edit };
   const setDraft = (d: typeof draft) => setEdit(d);
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
-  const num = (key: "budget" | "searches" | "offices", v: string) => setEdit({ ...edit, [key]: v === "" ? 0 : Number(v) });
+  const num = (key: "budget" | "searches" | "offices" | "places", v: string) => setEdit({ ...edit, [key]: v === "" ? 0 : Number(v) });
   const save = async () => {
     try {
       await saveRunSettings(draft);
@@ -248,6 +248,11 @@ function Settings({ s, left, onSaved, limitRef }: { s: RunSettings; left: number
           <span>Companies read for offices</span>
           <input type="number" min={0} max={s.maxOffices} value={draft.offices} onChange={(e) => num("offices", e.target.value)} />
           <small>0 to {s.maxOffices}; each is one golem run that reads web pages</small>
+        </label>
+        <label>
+          <span>Addresses looked up per night</span>
+          <input type="number" min={0} max={s.maxPlaces} value={draft.places} onChange={(e) => num("places", e.target.value)} />
+          <small>0 to {s.maxPlaces}; each is one OpenStreetMap request, no model; 0 turns it off</small>
         </label>
         <label>
           <span>Searches a day on each job site</span>

@@ -50,7 +50,7 @@ export type RunInfo = {
   now?: Now | null;
 };
 
-export type RunSettings = { hour: number; budget: number; maxBudget: number; searches: number; maxSearches: number; offices: number; maxOffices: number };
+export type RunSettings = { hour: number; budget: number; maxBudget: number; searches: number; maxSearches: number; offices: number; maxOffices: number; /** OpenStreetMap lookups per night. */ places: number; maxPlaces: number };
 
 export type RunState = {
   running: boolean;
@@ -84,7 +84,7 @@ export async function getNow(): Promise<Now | null> {
 export const startRun = () => call<{ run: RunInfo }>("POST", "/api/run");
 export const startStage = (stage: StageKey) => call<{ run: RunInfo }>("POST", `/api/run/stage/${stage === "pick" ? "score" : stage}`);
 export const stopRun = (mode: "after" | "now") => call<{ ok: boolean; note: string }>("POST", "/api/run/stop", { mode });
-export const saveRunSettings = async (s: Partial<Pick<RunSettings, "hour" | "budget" | "searches" | "offices">>) => (await call<{ settings: RunSettings }>("PUT", "/api/run/settings", s)).settings;
+export const saveRunSettings = async (s: Partial<Pick<RunSettings, "hour" | "budget" | "searches" | "offices" | "places">>) => (await call<{ settings: RunSettings }>("PUT", "/api/run/settings", s)).settings;
 
 /** Follow the run's server-sent events: a snapshot per change (of the run, and of the smaller jobs), until they end or `signal` aborts. */
 export type RunEvent = { kind: "night"; night: RunInfo } | { kind: "jobs"; jobs: JobView[]; now: Now | null };
