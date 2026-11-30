@@ -1,0 +1,42 @@
+{
+  "properties": {
+    "roles": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5,
+      "minItems": 1,
+      "title": "Roles",
+      "type": "array"
+    },
+    "place": {
+      "default": "",
+      "title": "Place",
+      "type": "string"
+    },
+    "remote": {
+      "default": false,
+      "title": "Remote",
+      "type": "boolean"
+    },
+    "searches": {
+      "default": 2,
+      "maximum": 3,
+      "minimum": 1,
+      "title": "Searches",
+      "type": "integer"
+    },
+    "reads": {
+      "default": 3,
+      "maximum": 5,
+      "minimum": 0,
+      "title": "Reads",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "roles"
+  ],
+  "title": "Input",
+  "type": "object"
+}

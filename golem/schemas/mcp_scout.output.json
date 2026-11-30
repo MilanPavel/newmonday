@@ -1,0 +1,82 @@
+{
+  "$defs": {
+    "Posting": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "company": {
+          "default": "",
+          "title": "Company",
+          "type": "string"
+        },
+        "link": {
+          "title": "Link",
+          "type": "string"
+        },
+        "place": {
+          "default": "",
+          "title": "Place",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "posted": {
+          "default": "",
+          "title": "Posted",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "link",
+        "source"
+      ],
+      "title": "Posting",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "postings": {
+      "items": {
+        "$ref": "#/$defs/Posting"
+      },
+      "title": "Postings",
+      "type": "array"
+    },
+    "found": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Found",
+      "type": "object"
+    },
+    "errors": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Errors",
+      "type": "array"
+    }
+  },
+  "required": [
+    "postings",
+    "found",
+    "errors"
+  ],
+  "title": "Output",
+  "type": "object"
+}
