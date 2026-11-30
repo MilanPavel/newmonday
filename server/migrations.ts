@@ -695,6 +695,21 @@ CREATE TABLE posting_dismissals (
 );
 `,
   },
+  {
+    // 22.28.2. A small logo per company, served by the app itself: the feed's own URL when it gives one, else the icon of the company's website.
+    // image is NULL while none is known; tried_at says when the last try found none (it is tried again after 30 days).
+    id: 27,
+    sql: `
+CREATE TABLE company_logos (
+  company_key TEXT PRIMARY KEY,
+  feed_url TEXT NOT NULL DEFAULT '',
+  mime TEXT NOT NULL DEFAULT '',
+  image BLOB,
+  tried_at TEXT,
+  fetched_at TEXT
+);
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

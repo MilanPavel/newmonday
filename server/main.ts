@@ -11,6 +11,7 @@ import { connectRuns } from "./golem/socket.ts";
 import { resolveSocketPath } from "@golem/client/node";
 import { tilesPathFor } from "./map.ts";
 import { PERSON } from "./profile.ts";
+import { LogoFetcher } from "./logos.ts";
 
 const port = Number(process.env["NEWMONDAY_PORT"] ?? 4747);
 const file = dataPath();
@@ -42,12 +43,16 @@ const server = Bun.serve({ hostname: "127.0.0.1", port, idleTimeout: 120, fetch:
 // The night shift and the hourly read: the timers start here, never in createApp, so a test never has one running.
 app.night.start();
 app.hourly.start();
+// Company logos: one slow fetch at a time, only for companies with an address or a score.
+const logos = new LogoFetcher({ db });
+logos.start();
 let closing = false;
 const close = (): void => {
   if (closing) return;
   closing = true;
   app.night.stop();
   app.hourly.stop();
+  logos.stop();
   void server.stop().then(() => {
     db.close();
     process.exit(0);

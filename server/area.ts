@@ -3,7 +3,8 @@ import { Refused } from "./applications.ts";
 import { resolveHome } from "./feeds/home.ts";
 import { explainPrescore } from "./feeds/prescore.ts";
 import { EUROPE, km, titleScope, type Place } from "./feeds/places.ts";
-import { PLACE_HOWS, type PlaceHow } from "./placing.ts";
+import { companyKey, PLACE_HOWS, type PlaceHow } from "./placing.ts";
+import { logoKeys } from "./logos.ts";
 import { EMPTY_PROFILE, PERSON, stored, type Profile } from "./profile.ts";
 import { verdictOf, type Verdict } from "./matches.ts";
 
@@ -136,6 +137,10 @@ export type AreaPosting = {
   id: number;
   title: string;
   company: string;
+  /** The company's key (its name folded), the address of its logo: `/api/logo/<key>`. */
+  companyKey: string;
+  /** True when the app holds a logo for the company; the page asks for no other. */
+  hasLogo: boolean;
   /** The posting's first city (as the feed named it), or its place text. */
   city: string;
   /** The point to draw: the posting's own (address or office), else its city's; null when none is known. */
@@ -206,7 +211,7 @@ type Placed = { post: AreaPosting; city: { name: string; lat: number; lng: numbe
 /** Rank: scored first (best first), then not scored by estimate (best first), the remote jobs closed to the person's country last of those; the newest posting wins a tie. */
 const byRank = (a: AreaPosting, b: AreaPosting): number => (b.score ?? -1) - (a.score ?? -1) || Number(a.away) - Number(b.away) || b.estimate - a.estimate || b.id - a.id;
 
-function place(r: Row, home: { lat: number; lon: number } | null, cc: string): Placed {
+function place(r: Row, home: { lat: number; lon: number } | null, cc: string, logos: Set<string>): Placed {
   const places = parsePlaces(r.places);
   const named = places.find((p) => p.city) ?? null;
   const cityPoint = places.find((p) => p.city && p.lat !== null && p.lon !== null) ?? null;
@@ -219,6 +224,8 @@ function place(r: Row, home: { lat: number; lon: number } | null, cc: string): P
     id: r.id,
     title: r.title,
     company: r.company,
+    companyKey: companyKey(r.company),
+    hasLogo: logos.has(companyKey(r.company)),
     city: named?.city ?? r.label,
     lat,
     lng,
@@ -247,6 +254,7 @@ export function postingsInArea(db: Database, q: AreaQuery): AreaResult {
   const person = resolveHome(db);
   const home = person.isDefault ? null : { lat: person.lat, lon: person.lon };
   const rows = db.query(LOAD).all() as Row[];
+  const logos = logoKeys(db);
   const inArea: AreaPosting[] = [];
   const remote: AreaPosting[] = [];
   const bubbles = new Map<string, CityBubble>();
@@ -254,12 +262,12 @@ export function postingsInArea(db: Database, q: AreaQuery): AreaResult {
   for (const r of rows) {
     if (r.remote === 1) {
       remoteCount++;
-      if (q.remote) remote.push(place(r, home, person.cc).post);
+      if (q.remote) remote.push(place(r, home, person.cc, logos).post);
       continue;
     }
     // A cheap test first: a posting with its own point outside the bounds needs nothing more.
     if (q.bounds && r.lat !== null && r.lon !== null && !inside(q.bounds, r.lat, r.lon)) continue;
-    const { post, city } = place(r, home, person.cc);
+    const { post, city } = place(r, home, person.cc, logos);
     if (q.bounds && (post.lat === null || post.lng === null || !inside(q.bounds, post.lat, post.lng))) continue;
     inArea.push(post);
     if (city) {
@@ -302,7 +310,8 @@ export function dismissedPostings(db: Database): AreaPosting[] {
        WHERE p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = ${PERSON}) AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.posting = p.id AND m.person = ${PERSON})`,
     )
     .all() as Row[];
-  return rows.map((r) => place(r, home, person.cc).post).sort(byRank);
+  const logos = logoKeys(db);
+  return rows.map((r) => place(r, home, person.cc, logos).post).sort(byRank);
 }
 
 /** The query of `GET /api/postings/area`, checked. */

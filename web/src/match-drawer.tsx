@@ -1,3 +1,4 @@
+import { CompanyLogo } from "./company-logo.tsx";
 import { forwardRef, useEffect, useState } from "react";
 import { dismissMatch, fetchMatch, markSeen, moveToPipeline, restoreMatch, type MatchDetail } from "./api.ts";
 import { ageWords, CLASS_WORDS, message } from "./words.ts";
@@ -122,6 +123,7 @@ export const MatchDrawer = forwardRef<HTMLDivElement, Props>(function MatchDrawe
             <div className="t-dtitle">
               <h2>{m!.title}</h2>
               <p className="t-ds">
+                <CompanyLogo name={m!.company} big />
                 {m!.company}
                 {m!.place ? ` · ${m!.place}` : ""} · {postedWords(m!.ageDays)}
               </p>

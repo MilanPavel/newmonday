@@ -44,6 +44,8 @@ export type FeedPosting = {
   place: PlaceInput;
   /** The posting's text as plain text, when the list call already carries it. */
   text?: string;
+  /** The company's logo URL, when the feed gives one (Himalayas, Remotive, Remote OK). It is only a source for the server's own copy. */
+  logo?: string;
 };
 
 export type FetchResult = {
