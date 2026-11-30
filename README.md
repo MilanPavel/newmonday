@@ -18,6 +18,7 @@ Today the app is at step 0: the shell, the data, six screens, golem's five workf
 - `golem/`: workflows, agents and schemas that golem runs (see `golem/README.md`).
 - `golem/measure/`: the Measure sets (see Measure before you change a prompt).
 - `tests/workflows/`: Python tests of the workflows with a scripted model.
+- `docs/test-plan.md`: the owner's test plan, a cookbook for testing the whole app by hand from an empty database.
 
 ## Setup
 
