@@ -26,6 +26,8 @@ export type Stage = {
   /** One plain sentence on how the stage went; "" before it ran. */
   note: string;
   problems: Problem[];
+  /** Neutral lines that are no problem (a site whose daily searches are used); shown plain, never counted as problems. */
+  notes: string[];
   /** golem's run ids this stage started. */
   golemRuns: string[];
   /** Model calls and cost in dollars where golem reports them; null otherwise. */
@@ -40,7 +42,7 @@ export const STAGES: { key: StageKey; title: string }[] = [
   { key: "sites", title: "Search the job sites" },
   { key: "pick", title: "Pick what is worth scoring" },
   { key: "score", title: "golem scores the postings" },
-  { key: "places", title: "Find offices, place the jobs" },
+  { key: "places", title: "Place the jobs" },
   { key: "brief", title: "Write the brief, refresh prep packs" },
 ];
 
@@ -58,6 +60,7 @@ export const emptyStage = (key: StageKey, status: StageStatus = "waiting"): Stag
   detail: {},
   note: "",
   problems: [],
+  notes: [],
   golemRuns: [],
   calls: null,
   cost: null,

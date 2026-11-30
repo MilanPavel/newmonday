@@ -219,7 +219,7 @@ export function capOf(db: Database, person = PERSON): number {
  * True when an error text says golem itself refused the call or did not have the tool, so no request reached the job site
  * (the words of golem's own errors; a site's error answer or a timeout is not one). Such a run counts no searches.
  */
-export const golemRefused = (why: string): boolean => /unknown tool|no such tool|is denied by|needs the user's approval|was not approved|cannot ask for approval|run\.tool is not available/i.test(why);
+export const golemRefused = (why: string): boolean => /unknown tool|no such tool|is denied by|needs the user's approval|was not approved|cannot ask for approval|run\.tool is not available|mcp server .{0,60}is not connected/i.test(why);
 
 /** The number of searches a run really made, from `mcp_scout`'s `searches_made` for the site. An output without it (an older workflow) counts the asked ones. */
 export function searchesMade(out: unknown, feed: string, asked: number): number {

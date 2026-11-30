@@ -1355,6 +1355,12 @@
       color: var(--ink);
       overflow-wrap: anywhere;
     }
+    .site-state {
+      grid-column: 1 / -1;
+      color: var(--muted);
+      font-size: var(--t-small);
+      overflow-wrap: anywhere;
+    }
     ul.q {
       grid-column: 1 / -1;
       margin: 2px 0 0 var(--s4);

@@ -107,7 +107,7 @@ export function runState(night: NightShift, db: Database, now: Date, activity: A
     if (run && mine && mine.status !== "idle") return { ...mine, run: run.id };
     const earlier = past.find((n) => n.id !== run?.id && n.stages.some((s) => s.key === def.key && s.status !== "idle" && s.status !== "waiting"));
     const found = earlier?.stages.find((s) => s.key === def.key);
-    return earlier && found ? { ...found, run: earlier.id } : { ...(mine ?? { key: def.key, title: def.title, status: "idle", startedAt: null, finishedAt: null, counts: {}, detail: {}, note: "", problems: [], golemRuns: [], calls: null, cost: null, model: null }), run: null };
+    return earlier && found ? { ...found, run: earlier.id } : { ...(mine ?? { key: def.key, title: def.title, status: "idle", startedAt: null, finishedAt: null, counts: {}, detail: {}, note: "", problems: [], notes: [], golemRuns: [], calls: null, cost: null, model: null }), run: null };
   });
   const cap = capOf(db);
   return {

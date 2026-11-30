@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
-import { FAILED, FEEDING, FINISHED, HISTORY, IDLE_WITH_JOBS, JOB_RUNNING, JOB_RUNNING_NOW, LIVE, LOG, NOTHING, NOW_SCORING, REFUSED, RUNNING, STOPPED } from "./run-fixtures.ts";
+import { FAILED, FEEDING, FINISHED, HISTORY, IDLE_WITH_JOBS, JOB_RUNNING, JOB_RUNNING_NOW, LIVE, LOG, NOTHING, SITES_MIXED, NOW_SCORING, REFUSED, RUNNING, STOPPED } from "./run-fixtures.ts";
 import type { JobView, RunInfo, RunState } from "./run-api.ts";
 
 let state: RunState = NOTHING;
@@ -173,6 +173,31 @@ describe("Sources, the Run tab", () => {
     expect(within(row(2)).getByText('"typescript" remote')).toBeTruthy();
     expect(within(row(2)).getAllByText(/kept as new/).length).toBe(1);
     expect(row(2).textContent).not.toMatch(/new to you/);
+  });
+
+  test("a site not connected and a site at its cap: the step is done, the cap is a plain note, the other site a problem, each site shows its state", async () => {
+    open("#sources", SITES_MIXED);
+    await screen.findByRole("heading", { name: /Next run/ });
+    const r = row(2);
+    expect(r.querySelector(".state")?.textContent).toMatch(/^done/);
+    const note = within(r).getByRole("note");
+    expect(note.textContent).toBe("Hitprace.cz: today's 6 searches are used; the next ones run tomorrow. The limit is in the settings below.");
+    expect(note.closest(".rn-fix")).toBeNull();
+    const fix = within(r).getAllByRole("group", { name: "A problem" });
+    expect(fix).toHaveLength(1);
+    expect(fix[0]!.textContent).toContain("StartupJobs.cz: golem is not connected to this site's server right now.");
+    expect(fix[0]!.textContent).toContain("What to do: Golem reconnects by itself; search again in a minute. If it stays, open golem → Settings → MCP servers and check 'startupjobs'.");
+    fireEvent.click(within(r).getByText(/Each site and its searches/));
+    expect(within(r).getByText("not connected · 0 of 6 searches used today · last result: failed, golem is not connected to this site's server")).toBeTruthy();
+    expect(within(r).getByText("connected · 6 of 6 searches used today · last result: answered")).toBeTruthy();
+  });
+
+  test("the places step names what it does now: code first, golem only for strong matches", async () => {
+    open("#sources", NOTHING);
+    await screen.findByRole("heading", { name: /Next run/ });
+    expect(row(5).textContent).toContain("Place the jobs");
+    expect(row(5).textContent).toContain("addresses from the posting text and OpenStreetMap, by code; golem reads a company page only for strong matches");
+    expect(row(5).textContent).not.toContain("researcher reads company pages");
   });
 
   test("cost, calls and the model that golem did not report are not shown as 0 or null", async () => {

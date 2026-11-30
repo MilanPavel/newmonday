@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import { RefusedHelp } from "./researcher.tsx";
-import { companyLines, feedLines, namedLines, notPicked, siteLines, type RunProblem, type RunSettings, type RunStage, type StageKey } from "./run-api.ts";
+import { companyLines, feedLines, namedLines, notPicked, siteLines, type RunProblem, type RunSettings, type RunStage, type SiteLine, type StageKey } from "./run-api.ts";
 import { fmt, hhmm, readWords, took } from "./sources-ui.tsx";
 
 /** What each stage does, in one line, before it has done anything. */
@@ -12,7 +12,7 @@ const DOES: Record<StageKey, (s: RunStage) => string> = {
   },
   pick: () => "by place and by your roles, no model",
   score: () => "golem reads each picked posting against your profile and scores it",
-  places: () => "golem's researcher reads company pages for offices",
+  places: () => "addresses from the posting text and OpenStreetMap, by code; golem reads a company page only for strong matches",
   brief: () => "golem writes the brief, then the prep packs for the next interviews are refreshed",
 };
 
@@ -55,6 +55,14 @@ export function ProblemLine({ p }: { p: RunProblem }) {
       ) : null}
     </div>
   );
+}
+
+/** One site's state today in a line: connected or not, searches used of the cap, the last result. */
+export function siteState(x: SiteLine): string {
+  const conn = x.connection === "not connected" ? "not connected" : x.connection === "connected" ? "connected" : "connection not known yet";
+  const used = x.used !== null && x.cap !== null ? `${x.used} of ${x.cap} searches used today` : "";
+  const last = x.last === "failed" ? `last result: failed${x.lastReason ? `, ${x.lastReason}` : ""}` : x.last === "done" ? "last result: answered" : "not searched yet";
+  return [conn, used, last].filter(Boolean).join(" · ");
 }
 
 function Details({ summary, tone, children, count }: { summary: string; tone?: "bad" | "warn"; children: ReactNode; count: number }) {
@@ -149,6 +157,7 @@ function Counts({ s, set }: { s: RunStage; set: RunSettings }) {
                   {x.searches} searches, {x.found} found, {x.added} kept
                 </span>
                 {x.reason ? <span className="why">{x.reason}</span> : null}
+                <span className="site-state">{siteState(x)}</span>
                 {x.queries.length ? (
                   <ul className="q">
                     {x.queries.map((q, i) => (
@@ -399,7 +408,12 @@ export function StageRow({ s, index, set, current, past, from, actions }: { s: R
         ) : (
           <Counts s={s} set={set} />
         )}
-        {s.note && (shown === "failed" || shown === "skipped" || shown === "stopped") ? <div className="rn-live">{s.note}</div> : null}
+        {s.note && !(s.notes ?? []).length && (shown === "failed" || shown === "skipped" || shown === "stopped") ? <div className="rn-live">{s.note}</div> : null}
+        {(s.notes ?? []).map((t, i) => (
+          <div key={`n${i}`} className="rn-live rn-note" role="note">
+            {t}
+          </div>
+        ))}
         {s.problems.map((p, i) => (
           <ProblemLine key={i} p={p} />
         ))}

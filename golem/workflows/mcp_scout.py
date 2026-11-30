@@ -115,6 +115,7 @@ GOLEM_SIDE = (
     "was not approved",  # the person said no
     "cannot ask for approval",  # a helper's call that needs approval
     "run.tool is not available",  # this golem has no tools for workflows
+    "is not connected",  # golem's MCP server is not connected (golem's own text: "MCP server '<x>' is not connected: <why>")
 )
 
 
