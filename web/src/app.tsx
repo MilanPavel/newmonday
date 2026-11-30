@@ -2,11 +2,10 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { fetchProfile, fetchSources, fetchStats, NO_STATS, type ProfileView, type Stats } from "./api.ts";
 import { GolemBadge } from "./golem-badge.tsx";
 import { Mark, Wordmark } from "./logo.tsx";
-import { MatchesScreen } from "./matches.tsx";
 import { PipelineScreen } from "./pipeline.tsx";
 import { ProfileScreen } from "./profile.tsx";
 import { PrepScreen } from "./rehearsal.tsx";
-import { MATCHES, NAV, NAV_OF, prepOf, ROUTES, routeOf, SIDE, START, STUDIO, studioOf, type RouteKey } from "./routes.ts";
+import { NAV, NAV_OF, prepOf, ROUTES, routeOf, SIDE, START, STUDIO, studioOf, type RouteKey } from "./routes.ts";
 import { SourcesScreen } from "./sources.tsx";
 import { StartScreen } from "./start.tsx";
 import { StudioScreen } from "./studio.tsx";
@@ -136,40 +135,40 @@ export function App() {
   const { stats, live, tick, refresh } = useStats();
   const trouble = useFeedTrouble(tick);
   const profile = useFirstRun(tick);
-  const current = route === START.key ? START : route === STUDIO.key ? STUDIO : route === MATCHES.key ? MATCHES : (ROUTES.find((r) => r.key === route) ?? ROUTES[0]);
+  const current = route === START.key ? START : route === STUDIO.key ? STUDIO : (ROUTES.find((r) => r.key === route) ?? ROUTES[0]);
 
   return (
     <div className="app">
       <Header route={route} stats={stats} trouble={trouble} />
-      <main className="main">
-        <section className="view" data-route={route} aria-labelledby="view-title">
-          <h1 className="page-title" id="view-title">
-            {current.title}
-          </h1>
-          {route === "today" ? (
-            <TodayScreen onChange={refresh} />
-          ) : route === "matches" ? (
-            <>
-              <p className="back">
-                <a href="#today">Back to Today</a>
-              </p>
-              <MatchesScreen onChange={refresh} />
-            </>
-          ) : route === "sources" ? (
-            <SourcesScreen stats={stats} />
-          ) : route === "pipeline" ? (
-            <PipelineScreen onChange={refresh} />
-          ) : route === "profile" ? (
-            <ProfileScreen onChange={refresh} stats={stats} live={live} />
-          ) : route === "prep" ? (
-            <PrepScreen posting={card} onChange={refresh} />
-          ) : route === "studio" && posting !== null ? (
-            <StudioScreen key={posting} posting={posting} onChange={refresh} />
-          ) : (
-            <StartScreen view={profile} onSaved={refresh} />
-          )}
-        </section>
-      </main>
+      {route === "today" ? (
+        // Today runs edge to edge: the brief is its headline, and the list with the map below it needs the whole width.
+        <main className="main fill">
+          <section className="view" data-route="today" aria-label="Today">
+            <TodayScreen stats={stats} onChange={refresh} />
+          </section>
+        </main>
+      ) : (
+        <main className="main">
+          <section className="view" data-route={route} aria-labelledby="view-title">
+            <h1 className="page-title" id="view-title">
+              {current.title}
+            </h1>
+            {route === "sources" ? (
+              <SourcesScreen stats={stats} />
+            ) : route === "pipeline" ? (
+              <PipelineScreen onChange={refresh} />
+            ) : route === "profile" ? (
+              <ProfileScreen onChange={refresh} stats={stats} live={live} />
+            ) : route === "prep" ? (
+              <PrepScreen posting={card} onChange={refresh} />
+            ) : route === "studio" && posting !== null ? (
+              <StudioScreen key={posting} posting={posting} onChange={refresh} />
+            ) : (
+              <StartScreen view={profile} onSaved={refresh} />
+            )}
+          </section>
+        </main>
+      )}
       <GolemBadge />
     </div>
   );

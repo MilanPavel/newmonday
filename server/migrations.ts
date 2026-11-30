@@ -405,6 +405,14 @@ CREATE TABLE geocode_cache (
 `,
   },
   {
+    id: 13,
+    sql: `
+-- Today (22.23.2): a strong match the person has not opened yet shows a blue dot. NULL is unseen; every score that exists now counts as seen.
+ALTER TABLE matches ADD COLUMN seen_at TEXT;
+UPDATE matches SET seen_at = scored_at;
+`,
+  },
+  {
     id: 14,
     sql: `
 -- Interview prep packs (22.23.8). The card's interview: date (YYYY-MM-DD), time (HH:MM), length in minutes, round and total, kind and place (free text; the place never goes to golem).

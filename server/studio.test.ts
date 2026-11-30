@@ -271,7 +271,6 @@ describe("start", () => {
     const s = setup();
     await s.ready();
     s.db.query("INSERT INTO matches (person, posting, score, verdict, profile_version, scored_at) VALUES (1, ?, 90, 'strong', 1, 'x')").run(s.posting);
-    expect((await s.call("GET", "/api/stats")).body.needsYou).toBe(1);
     await s.prepare();
     const board = (await s.call("GET", "/api/applications")).body;
     expect(board.applications).toHaveLength(1);

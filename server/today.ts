@@ -22,14 +22,14 @@ export type Today = {
   fresh: string;
   brief: { text: string; at: string; night: number } | null;
   top: TodayMatch[];
-  needs: { strong: TodayMatch[]; drafts: DraftWaiting[]; due: CardDue[] };
+  needs: { drafts: DraftWaiting[]; due: CardDue[] };
   log: NightView[];
 };
 
 const MATCH = `SELECT m.posting, p.title, p.company, p.place_label AS place, m.score, m.verdict, m.state
   FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = m.person)`;
 
-/** What the Today screen shows: the brief and the top of the last good night, what needs the person, the last nights. */
+/** What the Today page shows: the brief and the top of the last good night (the brief links to them), what needs the person, the last nights. */
 export function today(db: Database, night: NightShift, now: Date): Today {
   const person = db.query("SELECT confirmed_at AS c, night_budget AS budget FROM people WHERE id = ?").get(PERSON) as { c: string | null; budget: number } | null;
   const log = night.recent(7);
@@ -37,7 +37,6 @@ export function today(db: Database, night: NightShift, now: Date): Today {
   const top = withBrief
     ? withBrief.top.flatMap((id) => (db.query(`${MATCH} AND m.posting = ? AND m.state <> 'dismissed'`).get(PERSON, id) as TodayMatch | null) ?? [])
     : [];
-  const strong = db.query(`${MATCH} AND m.verdict = 'strong' AND m.state = 'new' ORDER BY m.score DESC, m.posting DESC LIMIT 10`).all(PERSON) as TodayMatch[];
   const drafts = db.query("SELECT q.id, q.posting, p.title, p.company FROM preparations q JOIN postings p ON p.id = q.posting WHERE q.status = 'waiting' ORDER BY q.id DESC LIMIT 10").all() as DraftWaiting[];
   const due = db
     .query(
@@ -55,7 +54,7 @@ export function today(db: Database, night: NightShift, now: Date): Today {
     fresh: freshLine(db, now),
     brief: withBrief ? { text: withBrief.brief, at: withBrief.startedAt, night: withBrief.id } : null,
     top,
-    needs: { strong, drafts, due },
+    needs: { drafts, due },
     log,
   };
 }

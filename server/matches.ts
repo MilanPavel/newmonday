@@ -45,9 +45,14 @@ export type MatchRow = {
   firstSeen: string;
   /** First seen today, local time. */
   newToday: boolean;
+  /** The person has opened the match. A strong match that is not seen yet gets a blue dot. */
+  seen: boolean;
+  /** golem's first reason, for the list row; empty when it gave none. */
+  firstReason: string;
 } & PlaceOut;
 
-export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string };
+/** `adClosed`: the feed does not list the ad any more (a posting added by hand is never closed). */
+export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string; adClosed: boolean };
 
 export type Candidate = { posting: number; title: string; company: string; place: string; cls: string; url: string | null; postedAt: string | null; ageDays: number | null; source: string; sourceName: string; alsoOn: { feed: string; name: string }[]; prescore: number; stale: boolean };
 
@@ -71,13 +76,16 @@ const list = (v: string): string[] => {
 };
 
 const COLUMNS = `m.posting, p.title, p.company, p.place_label AS place, p.scope_class AS cls, p.url, p.posted_at AS postedAt, p.feed AS source, p.prescore, p.first_seen AS firstSeen,
-  m.score, m.verdict, m.state, m.had_text AS hadText, m.scored_at AS scoredAt,
+  m.score, m.verdict, m.state, m.had_text AS hadText, m.scored_at AS scoredAt, m.seen_at IS NOT NULL AS seen, m.reasons,
   m.profile_version <> (SELECT profile_version FROM people WHERE id = m.person) AS stale, ${placeColumns("p")}`;
 const FROM = "FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = m.person)";
 
-type Raw = Omit<MatchRow, "ageDays" | "url" | "stale" | "hadText" | "newToday" | "sourceName" | "alsoOn" | keyof PlaceOut> & PlaceRaw & { url: string; stale: number; hadText: number };
+type Raw = Omit<MatchRow, "ageDays" | "url" | "stale" | "hadText" | "newToday" | "sourceName" | "alsoOn" | "seen" | "firstReason" | keyof PlaceOut> & PlaceRaw & { url: string; stale: number; hadText: number; seen: number; reasons: string };
 
-const shape = (r: Raw, now: Date, also: Map<number, { feed: string; name: string }[]>): MatchRow => ({ ...withPlace(r), url: safeUrl(r.url), ageDays: ageOf(r.postedAt, now), stale: r.stale === 1, hadText: r.hadText === 1, newToday: dayOf(new Date(r.firstSeen)) === dayOf(now), sourceName: feedName(r.source), alsoOn: also.get(r.posting) ?? [] });
+const shape = (raw: Raw, now: Date, also: Map<number, { feed: string; name: string }[]>): MatchRow => {
+  const { reasons, ...r } = raw;
+  return { ...withPlace(r), url: safeUrl(r.url), ageDays: ageOf(r.postedAt, now), stale: r.stale === 1, hadText: r.hadText === 1, seen: r.seen === 1, firstReason: list(reasons)[0]?.trim() ?? "", newToday: dayOf(new Date(r.firstSeen)) === dayOf(now), sourceName: feedName(r.source), alsoOn: also.get(r.posting) ?? [] };
+};
 
 export type Counts = { all: number; strong: number; maybe: number; skip: number; dismissed: number; stale: number; waiting: number };
 
@@ -112,11 +120,21 @@ export function listMatches(db: Database, q: { scope: Scope; verdict: Verdict | 
   return { scope: q.scope, matches: rows.map((r) => shape(r, now, also)), counts, candidates: waiting.map((c) => ({ posting: c.id, title: c.title, company: c.company, place: c.place, cls: c.cls, url: safeUrl(c.url), postedAt: c.postedAt, ageDays: ageOf(c.postedAt, now), source: c.feed, sourceName: feedName(c.feed), alsoOn: also.get(c.id) ?? [], prescore: c.prescore, stale: c.stale })) };
 }
 
+/** One match with its reasons, gaps and text. An ad the feed has closed since still opens, marked `adClosed`: a brief or an open page may name it. */
 export function matchDetail(db: Database, posting: number, now: Date): MatchDetail {
-  const r = db.query(`SELECT ${COLUMNS}, m.reasons, m.gaps, p.text ${FROM} AND m.posting = ?`).get(PERSON, posting) as (Raw & { reasons: string; gaps: string; text: string }) | null;
+  const r = db
+    .query(`SELECT ${COLUMNS}, m.gaps, p.text, p.closed_at IS NOT NULL AND p.feed <> 'manual' AS adClosed
+      FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND (p.owner IS NULL OR p.owner = m.person) AND m.posting = ?`)
+    .get(PERSON, posting) as (Raw & { gaps: string; text: string; adClosed: number }) | null;
   if (!r) throw new Refused("no such match", 404);
-  const { reasons, gaps, text, ...row } = r;
-  return { ...shape(row, now, alsoFound(db, [posting])), reasons: list(reasons), gaps: list(gaps), text };
+  const { gaps, text, adClosed, ...row } = r;
+  return { ...shape(row, now, alsoFound(db, [posting])), reasons: list(r.reasons), gaps: list(gaps), text, adClosed: adClosed === 1 };
+}
+
+/** The person has opened a match: its blue dot goes. Opening it again changes nothing. */
+export function markSeen(db: Database, posting: number, now: Date): void {
+  const r = db.query("UPDATE matches SET seen_at = COALESCE(seen_at, ?) WHERE person = ? AND posting = ?").run(now.toISOString(), PERSON, posting);
+  if (!r.changes) throw new Refused("no such match", 404);
 }
 
 /** What a scoring run needs from a posting. */
@@ -148,11 +166,6 @@ function waitingCount(db: Database, scope: Scope): number {
   const sql = `SELECT COUNT(*) AS n FROM postings p LEFT JOIN matches m ON m.posting = p.id AND m.person = ${PERSON}
     WHERE p.closed_at IS NULL AND ${VISIBLE} AND ${scopeSql(scope, "p.scope_class")} AND p.prescore >= ${KIND_MIN} AND ${NOT_YET}`;
   return (db.query(sql).get() as { n: number }).n;
-}
-
-/** Matches with a strong verdict that are neither moved nor sent away: what NEEDS YOU counts. */
-export function strongWaiting(db: Database): number {
-  return (db.query("SELECT COUNT(*) AS n FROM matches m JOIN postings p ON p.id = m.posting WHERE m.verdict = 'strong' AND m.state = 'new' AND p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = m.person)").get() as { n: number }).n;
 }
 
 /** Put the match on the board at "saved" and take it off the list. A posting already on the board is not added twice. */

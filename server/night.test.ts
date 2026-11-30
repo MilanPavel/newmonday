@@ -566,7 +566,7 @@ describe("the API", () => {
     const { call, clock } = make();
     const { status, body } = await call("GET", "/api/today");
     expect(status).toBe(200);
-    expect(body).toMatchObject({ confirmed: true, budget: 20, hour: 2, night: null, brief: null, top: [], log: [], needs: { strong: [], drafts: [], due: [] }, golem: { available: true } });
+    expect(body).toMatchObject({ confirmed: true, budget: 20, hour: 2, night: null, brief: null, top: [], log: [], needs: { drafts: [], due: [] }, golem: { available: true } });
     expect(body.nextAt).toBe(at(2, 2).toISOString());
     expect(+new Date(body.nextAt)).toBeGreaterThan(+clock.t);
   });
@@ -582,11 +582,11 @@ describe("the API", () => {
     expect(t.brief.text).toContain("Two roles stand out");
     expect(t.top).toHaveLength(3);
     expect(t.top[0]).toMatchObject({ score: 90, verdict: "strong" });
-    expect(t.needs.strong.length).toBe(3);
+    expect(t.needs.strong).toBeUndefined();
     expect(t.log).toHaveLength(1);
     const header = (await call("GET", "/api/stats")).body;
     expect(header.nightHour).toBe(2);
-    expect(header.needsYou).toBe(3);
+    expect(header.needsYou).toBe(0);
     expect(header.nextNight).toBe(at(2, 2).toISOString());
   });
 

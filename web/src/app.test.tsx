@@ -18,13 +18,14 @@ describe("routes", () => {
   test("a hash names a route, anything else is today", () => {
     expect(routeOf("#profile")).toBe("profile");
     expect(routeOf("#/profile")).toBe("profile");
-    expect(routeOf("#today/matches")).toBe("matches");
+    expect(routeOf("#today/matches")).toBe("today");
     expect(routeOf("#nope")).toBe("today");
     expect(routeOf("")).toBe("today");
   });
 
-  test("the old #matches leads to Today", () => {
+  test("the old #matches and #today/matches lead to Today: it holds the match list now", () => {
     expect(routeOf("#matches")).toBe("today");
+    expect(routeOf("#today/matches")).toBe("today");
   });
 });
 

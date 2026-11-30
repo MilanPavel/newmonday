@@ -240,8 +240,16 @@ export type MatchRow = {
   /** When newmonday first saw the ad, and whether that was today. */
   firstSeen: string;
   newToday: boolean;
+  /** Where the ad came from: a feed's id or a job site's ("mcp:startupjobs"), its name, and the other sources that held the same ad. */
+  source: string;
+  sourceName: string;
+  alsoOn: { feed: string; name: string }[];
+  /** The person has opened the match; a strong match that is not seen has a blue dot. */
+  seen: boolean;
+  /** golem's first reason, shown on a row in list mode. */
+  firstReason: string;
 };
-export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string };
+export type MatchDetail = MatchRow & { reasons: string[]; gaps: string[]; text: string; adClosed: boolean };
 export type Candidate = { posting: number; title: string; company: string; place: string; cls: string; url: string | null; postedAt: string | null; ageDays: number | null; prescore: number; stale: boolean };
 
 export type BatchItem = { posting: number; title: string; company: string; status: "queued" | "text" | "scoring" | "done" | "failed" | "canceled"; score?: number; verdict?: Verdict; error?: string; hadText?: boolean };
@@ -284,6 +292,8 @@ export const stopScoring = () => call<{ batch: BatchView | null }>("POST", "/api
 export const moveToPipeline = (id: number) => call<{ ok: boolean }>("POST", `/api/matches/${id}/pipeline`);
 export const dismissMatch = (id: number) => call<{ ok: boolean }>("POST", `/api/matches/${id}/dismiss`);
 export const restoreMatch = (id: number) => call<{ ok: boolean }>("POST", `/api/matches/${id}/restore`);
+/** The match was opened: its blue dot goes. */
+export const markSeen = (id: number) => call<{ ok: boolean }>("POST", `/api/matches/${id}/seen`);
 
 /** Follow the batch's server-sent events: a snapshot per change, until the batch ends or `signal` aborts. */
 export async function followBatch(on: (batch: BatchView) => void, signal: AbortSignal): Promise<void> {
@@ -426,7 +436,6 @@ export type Today = {
   brief: { text: string; at: string; night: number } | null;
   top: TodayMatch[];
   needs: {
-    strong: TodayMatch[];
     drafts: { id: number; posting: number; title: string; company: string }[];
     due: { id: number; posting: number; title: string; company: string; stage: string; nextStep: string; nextDate: string }[];
   };
@@ -561,4 +570,59 @@ export async function runRehearsalTurn(id: number, what: { text?: string; end?: 
   }
   if (buffer.trim()) take(buffer);
   if (!ended && !signal.aborted) on({ kind: "error", message: "the connection to newmonday ended before the answer did", kept: null, restore: null });
+}
+
+// ---- the job sites, searched over MCP ("Search more sources") ------------------------------------------------------------
+
+export type SiteRun = {
+  site: string;
+  name: string;
+  status: "waiting" | "running" | "done" | "skipped" | "failed";
+  searches: number;
+  found: number;
+  read: number;
+  added: number;
+  duplicates: number;
+  dropped: number;
+  reason: string;
+  /** True when the day's cap stopped it. */
+  capped: boolean;
+};
+export type SearchView = { state: "running" | "done"; trigger: "night" | "manual"; startedAt: string; finishedAt: string | null; sites: SiteRun[] };
+export type McpSiteView = { id: string; name: string; enabled: boolean; remainingToday: number; searchedToday: number };
+export type McpState = { mcp: { cap: number; sites: McpSiteView[] }; search: SearchView | null };
+
+const isMcp = (v: unknown): v is McpState => isObj(v) && isObj(v["mcp"]) && Array.isArray((v["mcp"] as Record<string, unknown>)["sites"]);
+
+export async function fetchMcp(): Promise<McpState> {
+  const v = await call<unknown>("GET", "/api/mcp");
+  if (!isMcp(v)) throw new ApiError("/api/mcp: not the answer expected");
+  return v;
+}
+
+/** Start a search of the job sites. Fails with the server's reason only when one is running already. */
+export const startSearch = async () => (await call<{ search: SearchView }>("POST", "/api/mcp/search")).search;
+
+/** Follow the search's server-sent events: a snapshot per change, until it ends or `signal` aborts. */
+export async function followSearch(on: (search: SearchView) => void, signal: AbortSignal): Promise<void> {
+  const res = await fetch("/api/mcp/events", { signal });
+  if (!res.ok || !res.body) throw new ApiError(`the search's events: ${res.status}`);
+  const reader = res.body.getReader();
+  const decode = new TextDecoder();
+  let buffer = "";
+  const take = (block: string) => {
+    const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("\n");
+    if (!data) return;
+    const out = JSON.parse(data) as { kind: string; search?: SearchView };
+    if (out.kind === "search" && out.search) on(out.search);
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += decode.decode(value, { stream: true });
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop() ?? "";
+    blocks.forEach(take);
+    if (done) break;
+  }
+  if (buffer.trim()) take(buffer);
 }

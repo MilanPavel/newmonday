@@ -78,12 +78,6 @@ a {
   flex-direction: column;
   height: 100vh;
 }
-.sp {
-  flex: 1;
-}
-.dim {
-  color: var(--faint);
-}
 
 /* header: 52 px, the mark and the wordmark, the daily pages, then the small things at the right */
 .top {
@@ -305,10 +299,6 @@ a {
 .sub b {
   color: var(--ink);
   font-weight: 600;
-}
-.back {
-  margin: calc(var(--s1) * -2) 0 var(--s4);
-  font-size: 12px;
 }
 .lede {
   font-size: var(--t-lead);
@@ -1113,154 +1103,21 @@ textarea.inp.cv {
   max-width: 760px;
 }
 
-/* matches */
-.view[data-route="matches"] {
-  max-width: none;
-}
-.mbar {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-.scorebar {
-  margin: 12px 0 14px;
-}
-.scorebar .row {
-  flex-wrap: wrap;
-}
-.howmany {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  color: var(--muted);
-}
-.inp.num {
-  flex: none;
-  width: 64px;
-}
+/* shared by the studio, the pipeline and the interview prep */
 .btn.quiet {
   color: var(--ink);
   background: var(--paper);
   border-color: var(--line2);
-}
-.msplit {
-  display: grid;
-  grid-template-columns: minmax(300px, 400px) 1fr;
-  gap: 18px;
-  align-items: start;
-  margin: 14px 0;
-}
-.mlist {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--line2);
-  background: var(--paper);
-  max-height: 640px;
-  overflow: auto;
-}
-.mlist li + li {
-  border-top: 1px solid var(--line);
-}
-.mrow {
-  display: grid;
-  grid-template-columns: 44px 1fr auto;
-  gap: 10px;
-  align-items: center;
-  width: 100%;
-  padding: 8px 10px;
-  font: inherit;
-  text-align: left;
-  color: var(--ink);
-  background: none;
-  border: 0;
-  cursor: pointer;
-}
-.mrow:hover,
-.mrow.on {
-  background: var(--accent-soft);
-}
-.mrow.on {
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-.mrow:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-.mscore {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  line-height: 1.1;
-}
-.mscore b {
-  font-size: 18px;
-  color: var(--accent);
-}
-.mscore small {
-  font-size: 9px;
-  color: var(--faint);
-}
-.mmain {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-.mtitle {
-  font-size: 12.5px;
-  color: var(--ink);
-}
-.tag.verdict {
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-size: 10px;
-}
-.tag.verdict.strong {
-  color: var(--green);
-  border-color: var(--green);
-}
-.tag.verdict.maybe {
-  color: var(--amber);
-  border-color: var(--amber);
 }
 .tag.warn {
   color: var(--amber);
   border-color: var(--amber);
   background: var(--paper);
 }
-.detail {
-  min-width: 0;
-}
-.dhead {
-  align-items: flex-start;
-}
 .dtitle {
   margin: 0 0 4px;
   font-size: 20px;
   line-height: 1.2;
-}
-.bigscore {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 70px;
-  padding: 6px 10px;
-  border: 1px solid var(--line2);
-  background: var(--paper);
-}
-.bigscore b {
-  font-size: 28px;
-  line-height: 1.1;
-  color: var(--accent);
-}
-.bigscore small {
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--muted);
 }
 .block {
   margin-top: 18px;
@@ -1287,10 +1144,6 @@ textarea.inp.cv {
   border-left: 3px solid var(--green);
   background: var(--accent-soft);
 }
-.plain.gaps li {
-  border-left-color: var(--rose);
-  background: var(--sunk);
-}
 .ptext {
   margin: 0;
   max-height: 280px;
@@ -1302,23 +1155,6 @@ textarea.inp.cv {
   font-size: 12px;
   background: var(--paper);
   border: 1px solid var(--line);
-}
-.actions {
-  flex-wrap: wrap;
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line2);
-}
-.pad {
-  padding: 10px 12px 0;
-}
-.card.flush .cmt.pad {
-  padding-bottom: 10px;
-}
-@media (max-width: 900px) {
-  .msplit {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* application studio */
@@ -1493,42 +1329,1053 @@ a.btn {
   margin: 10px 0 8px;
 }
 
-/* today: the brief, the top of the night, what needs you, the last nights */
-.view[data-route="today"] .card {
-  margin-bottom: 14px;
+/* today: the brief, what needs you, and one list of matches with its map and drawer. Edge to edge, as the v2 design. */
+.main.fill {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
-.view[data-route="today"] .card .lede {
-  max-width: 68ch;
-  margin-bottom: 12px;
+.main.fill > .view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  margin: 0;
+  padding: 0;
 }
-.brief {
-  max-width: 68ch;
-  margin: 4px 0 8px;
-  font-size: 15px;
-  line-height: 1.65;
+.t-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.t-load {
+  padding: 28px 24px;
+  color: var(--faint);
+}
+.t-faint {
+  color: var(--faint);
+}
+.t-err {
+  color: var(--rose);
+  font-size: var(--t-small);
+}
+
+/* the band: the date, golem's headline, its short text and the night line; what needs you beside it */
+.t-band {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 32px;
+  padding: 22px 24px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.t-lead {
+  min-width: 0;
+}
+.t-date {
+  color: var(--faint);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.t-lead h1 {
+  margin: 4px 0 10px;
+  font-size: var(--t-page);
+  font-weight: 780;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+.t-brief {
+  max-width: 74ch;
+  font-size: var(--t-lead);
+  line-height: 1.7;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-a.mrow {
-  text-decoration: none;
+.t-inline,
+.t-tlink {
+  padding: 0;
+  font: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-underline-offset: 3px;
 }
-.todo li {
-  border-left-color: var(--amber);
+.t-inline {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-align: left;
 }
-.nightlog li {
-  border-left-color: var(--line2);
-  background: var(--sunk);
-  font-size: 12px;
-  line-height: 1.5;
+.t-tlink {
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
 }
-.nightlog li.bad {
-  border-left-color: var(--rose);
+.t-tlink:hover {
+  color: var(--accent);
 }
-.nightlog .bad {
+.t-night {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: center;
+  margin-top: 10px;
+  color: var(--faint);
+  font-size: var(--t-small);
+}
+.t-night .mk.ok {
+  color: var(--green);
+}
+.t-night.bad,
+.t-night .mk.bad {
   color: var(--rose);
 }
-.view[data-route="today"] .row .faint {
+.t-pulse {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 7px;
+  vertical-align: 1px;
+  background: var(--accent);
+  animation: blink 2.4s steps(2) infinite;
+}
+.t-hist {
+  margin-top: 8px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line2);
+  color: var(--muted);
+  font-size: var(--t-small);
+}
+.t-hist[hidden] {
+  display: none;
+}
+.t-hist ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.t-hist li.bad {
+  color: var(--rose);
+}
+.t-nnote {
+  max-width: 74ch;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: var(--t-small);
+}
+.t-nnote.bad {
+  color: var(--rose);
+}
+.t-nnote.warn {
+  color: var(--amber);
+}
+.t-steps {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--t-small);
+}
+.t-steps li {
+  padding: 2px 0;
+}
+.t-steps i {
+  margin-right: 6px;
+  font-style: normal;
+  font-weight: 700;
+}
+.t-steps li.ok i {
+  color: var(--green);
+}
+.t-steps li.now i {
+  color: var(--accent);
+}
+.t-steps li.bad,
+.t-steps li.bad i {
+  color: var(--rose);
+}
+.t-steps li.warn {
+  color: var(--amber);
+}
+
+/* needs you */
+.t-needs h2 {
+  margin: 4px 0 8px;
+  font-size: var(--t-label);
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.t-needs h2 b {
+  color: var(--accent);
+  font-weight: 700;
+}
+.t-needs ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.t-need {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin-bottom: 6px;
+  padding: 8px 10px;
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.t-need:hover {
+  border-color: var(--accent);
+}
+.t-need:focus-visible {
+  outline-offset: 0;
+}
+.t-need .k {
+  flex: none;
+  min-width: 44px;
+  padding: 0 5px;
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid currentColor;
+}
+.t-need .k-draft {
+  color: var(--accent);
+}
+.t-need .k-due {
+  color: var(--amber);
+}
+.t-need span:last-child {
+  min-width: 0;
+}
+.t-need small {
+  display: block;
+  color: var(--faint);
+  font-size: 11px;
+}
+.t-nonee {
+  padding: 10px 12px;
+  color: var(--faint);
+  font-size: var(--t-small);
+  border: 1px dashed var(--line2);
+}
+
+/* the filter bar */
+.t-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line2);
+}
+.t-seg {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  background: var(--paper);
+  border: 1px solid var(--line2);
+}
+.t-seg button {
+  flex: none;
+  padding: 4px 10px;
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-right: 1px solid var(--line);
+  cursor: pointer;
+}
+.t-seg button:last-child {
+  border-right: 0;
+}
+.t-seg button:hover {
+  color: var(--ink);
+}
+.t-seg button:focus-visible {
+  outline-offset: -2px;
+}
+.t-seg button.on {
+  color: var(--paper);
+  background: var(--ink);
+}
+.t-seg button small {
+  margin-left: 4px;
+  font-size: inherit;
+  color: var(--faint);
+}
+.t-seg button.on small {
+  color: var(--paper);
+  opacity: 0.7;
+}
+.t-vt {
+  margin-left: auto;
+}
+
+/* the list, the map and the drawer */
+.t-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 420px minmax(0, 1fr);
+  position: relative;
+  overflow: hidden;
+}
+.t-split.l-list,
+.t-split.l-map {
+  grid-template-columns: minmax(0, 1fr);
+}
+.t-split.l-list .t-map,
+.t-split.l-map .t-list {
+  display: none;
+}
+.t-split.l-list.has-drawer .t-list {
+  margin-right: min(480px, 100%);
+}
+.t-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+  border-right: 1px solid var(--line2);
+}
+.t-split.l-list .t-list {
+  border-right: 0;
+}
+.t-rows {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  container-type: inline-size;
+}
+.t-rows:focus {
+  outline: none;
+}
+.t-rows:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.t-rows[aria-busy="true"] ul {
+  opacity: 0.6;
+}
+.t-rows ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.t-empty {
+  padding: 28px 16px;
+  color: var(--faint);
+}
+.t-empty p + .t-gbtn,
+.t-empty p + .t-tlink {
+  margin-top: 10px;
+}
+
+.t-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-areas: "sc main a" "sc wy wy";
+  column-gap: 10px;
+  align-items: center;
+  position: relative;
+  width: 100%;
+  padding: 10px 16px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.t-row:hover {
+  background: var(--paper);
+}
+.t-row.sel {
+  background: var(--paper);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.t-row:focus-visible {
+  outline-offset: -2px;
+}
+.t-row .sc {
+  grid-area: sc;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  text-align: right;
+  color: var(--accent);
+}
+.t-row .sc.maybe {
+  color: var(--amber);
+}
+.t-row .sc.skip {
+  color: var(--faint);
+}
+.t-row .rmain {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.t-row .t {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-weight: 620;
+}
+.t-row .tt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.t-row .new {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+.t-row .old {
+  flex: none;
+  margin-left: 6px;
+  padding: 0 3px;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--amber);
+  border: 1px solid var(--amber);
+}
+.t-row .s {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--t-small);
+}
+.t-row .wy {
+  grid-area: wy;
+  display: none;
+  gap: 6px;
+  margin-top: 3px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--t-small);
+}
+.t-row .wy .tick {
+  flex: none;
+  color: var(--green);
+}
+.t-row .wy .wyt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-width: 0;
+}
+.t-split.l-list .t-row .wy:not(:empty) {
+  display: flex;
+}
+.t-row .a {
+  grid-area: a;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.t-row .age {
+  white-space: nowrap;
+}
+.t-row .nt {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 4px;
+  font-size: 9.5px;
+  font-style: normal;
+  line-height: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+.t-row .src {
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+}
+.t-row .also {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* only the list view shows golem's first reason: beside the title when there is room, under it when not */
+@container (min-width: 760px) {
+  .t-split.l-list .t-row {
+    grid-template-columns: 52px minmax(240px, 380px) minmax(0, 1fr) auto;
+    grid-template-areas: "sc main wy a";
+    column-gap: 14px;
+    padding: 11px 24px;
+  }
+  .t-split.l-list .t-row .wy {
+    margin-top: 0;
+  }
+  .t-split.l-list .t-row .wy .wyt {
+    -webkit-line-clamp: 1;
+  }
+  .t-split.l-list .t-row .src {
+    max-width: none;
+  }
+  .t-split.l-list .t-row .also {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+  .t-split.l-list .t-empty {
+    padding: 28px 24px;
+  }
+}
+
+/* the line under the list */
+.t-foot {
+  flex: none;
+  max-height: 50%;
+  overflow: auto;
+  background: var(--bg);
+  border-top: 1px solid var(--line2);
+}
+.t-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 10px 16px;
+  color: var(--muted);
+  font-size: var(--t-small);
+}
+.t-wtxt b {
+  color: var(--ink);
+}
+.t-wbtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.t-pbtn,
+.t-gbtn {
+  padding: 4px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.t-pbtn {
+  color: var(--on-accent);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+}
+.t-pbtn:hover {
+  filter: brightness(1.1);
+}
+.t-gbtn {
+  color: var(--muted);
+  background: var(--paper);
+  border: 1px solid var(--line2);
+}
+.t-gbtn:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+.t-pbtn[aria-busy="true"],
+.t-gbtn[aria-busy="true"] {
+  cursor: progress;
+}
+.t-fnote {
+  flex: 0 0 100%;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.t-fpad {
+  padding: 8px 16px 0;
+}
+.t-job {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--t-small);
+}
+.t-jobhead {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.t-jobhead b {
+  font-weight: 650;
+}
+.t-jobhead .t-tlink {
+  margin-left: auto;
+}
+.t-job .t-steps {
+  margin-top: 6px;
+}
+.t-scroll {
+  max-height: 132px;
+  overflow: auto;
+}
+.t-split.l-list .t-waiting,
+.t-split.l-list .t-job {
+  padding-left: 24px;
+  padding-right: 24px;
+}
+/* the run-by-golem badge sits bottom right: in the wide list the buttons stay at the left, clear of it */
+.t-split.l-list .t-wbtns {
+  margin-left: 0;
+}
+
+/* the map's place, until the map arrives */
+.t-map {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 24px;
+  overflow: hidden;
+  background: var(--sea);
+}
+.t-split.has-drawer .t-map {
+  padding-right: 504px;
+}
+/* the paper map: a faint grid and the scope's rings, drawn with borders, so no library is needed */
+.t-map {
+  background-color: var(--sea);
+  background-image: linear-gradient(#d9dad4 1px, transparent 1px), linear-gradient(90deg, #d9dad4 1px, transparent 1px);
+  background-size: 56px 56px;
+  background-position: center;
+}
+.t-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border: 1px dashed var(--accent);
+  border-radius: 50%;
+  opacity: 0.4;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.t-ring.r1 {
+  width: 300px;
+  height: 300px;
+}
+.t-ring.r2 {
+  width: 520px;
+  height: 520px;
+  opacity: 0.2;
+}
+.t-mapcard {
+  position: relative;
+  max-width: 340px;
+  padding: 18px 22px 20px;
+  text-align: center;
+  background: var(--paper);
+  border: 1px solid var(--line2);
+}
+.t-mapcard h2 {
+  margin: 8px 0 6px;
+  font-size: 13.5px;
+  font-weight: 720;
+}
+.t-mapcard p {
+  color: var(--muted);
   font-size: 12px;
+  line-height: 1.6;
+}
+.t-mapcard .t-btn {
+  margin-top: 14px;
+}
+.t-pin {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+/* the drawer: over the map, at the side of the list, a full-screen sheet on a phone */
+.t-drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  width: min(480px, 100%);
+  overflow: auto;
+  background: var(--paper);
+  border-left: 1px solid var(--line2);
+  box-shadow: -12px 0 32px #0000000f;
+  animation: t-slide 0.22s ease;
+}
+.t-drawer:focus {
+  outline: none;
+}
+.t-drawer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@keyframes t-slide {
+  from {
+    transform: translateX(102%);
+  }
+}
+.t-dh {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 28px;
+  gap: 14px 12px;
+  padding: 18px 18px 14px 22px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.t-dtitle {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+.t-dtitle h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 760;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.t-ds {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--t-small);
+}
+.t-big {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  padding: 4px 12px;
+  text-align: center;
+  border: 1px solid var(--line2);
+}
+.t-big b {
+  display: block;
+  font-size: 26px;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: var(--accent);
+}
+.t-big.maybe b {
+  color: var(--amber);
+}
+.t-big.skip b {
+  color: var(--faint);
+}
+.t-big small {
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.t-close {
+  grid-column: 3;
+  grid-row: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: -6px 0 0;
+  padding: 0;
+  color: var(--faint);
+  background: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.t-close:hover {
+  color: var(--ink);
+  background: var(--bg);
+  border-color: var(--line2);
+}
+.t-close svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.t-acts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.t-wide {
+  grid-column: 1 / -1;
+}
+.t-btn {
+  display: inline-block;
+  padding: 6px 12px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+  background: none;
+  border: 1px solid var(--ink);
+  cursor: pointer;
+}
+.t-btn.p {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.t-btn.g {
+  color: var(--muted);
+  font-weight: 450;
+  border-color: var(--line2);
+}
+.t-btn:hover {
+  filter: brightness(1.1);
+}
+.t-db {
+  padding: 16px 22px 28px;
+}
+.t-db h3 {
+  margin: 16px 0 8px;
+  font-size: var(--t-label);
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.t-flags + h3,
+.t-db h3:first-child {
+  margin-top: 0;
+}
+.t-flag {
+  margin-bottom: 6px;
+  padding: 7px 10px;
+  font-size: 12px;
+  border-left: 2px solid var(--amber);
+  background: var(--amber-soft);
+}
+.t-flag b {
+  color: var(--amber);
+  font-weight: 650;
+}
+.t-flags {
+  margin-bottom: 16px;
+}
+.t-why {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.t-why li {
+  margin-bottom: 4px;
+  padding: 6px 10px;
+  border-left: 2px solid var(--green);
+  background: #1c7c3a0a;
+}
+.t-why.miss li {
+  border-left-color: var(--rose);
+  background: #c81e3a08;
+}
+.t-where {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--muted);
+  font-size: var(--t-small);
+}
+.t-where b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.t-db details {
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.t-db summary {
+  padding: 8px 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.t-db details pre {
+  margin: 0;
+  padding: 4px 12px 12px;
+  font: inherit;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.t-nodoc {
+  padding: 0 12px 10px;
+}
+.t-dnote {
+  margin-top: 6px;
+  color: var(--faint);
+  font-size: 11px;
+}
+.t-orig {
+  margin-top: 12px;
+}
+.t-dloading {
+  position: relative;
+  padding: 22px;
+}
+.t-dloading .t-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  margin: 0;
+}
+.t-dhint {
+  margin-bottom: 8px;
+  padding-right: 40px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.t-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 60;
+  margin: 0;
+  padding: 7px 14px;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  opacity: 0;
+  transform: translate(-50%, 10px);
+  transition: 0.2s;
+  pointer-events: none;
+}
+.t-toast[data-on] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (max-width: 900px) {
+  .t-band {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+}
+@media (max-width: 720px) {
+  .main.fill {
+    display: block;
+    overflow: auto;
+  }
+  .main.fill > .view,
+  .t-page {
+    display: block;
+  }
+  .t-band {
+    padding: 18px 16px 14px;
+  }
+  .t-lead h1 {
+    font-size: 20px;
+  }
+  .t-bar {
+    padding: 10px 16px;
+  }
+  .t-vt {
+    margin-left: 0;
+  }
+  .t-seg button {
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+  .t-acts .t-btn.p {
+    flex: 1 0 100%;
+    text-align: center;
+  }
+  .t-acts .t-btn:not(.p) {
+    flex: 1;
+    text-align: center;
+  }
+  .t-vt button.wide {
+    display: none;
+  }
+  .t-split {
+    display: block;
+    overflow: visible;
+  }
+  .t-split.l-map .t-list {
+    display: none;
+  }
+  .t-split.l-split .t-map {
+    display: none;
+  }
+  .t-map {
+    min-height: 60vh;
+  }
+  .t-list {
+    display: block;
+    border-right: 0;
+  }
+  .t-rows {
+    overflow: visible;
+  }
+  .t-foot {
+    max-height: none;
+    padding-bottom: 72px;
+  }
+  .t-split.l-list.has-drawer .t-list {
+    margin-right: 0;
+  }
+  .t-split.has-drawer .t-map {
+    padding-right: 24px;
+  }
+  .t-drawer {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    width: auto;
+    border-left: 0;
+    box-shadow: none;
+  }
+  .t-dh {
+    padding: 14px 14px 12px 16px;
+  }
+  .t-db {
+    padding: 14px 16px 90px;
+  }
+  .t-close {
+    width: 36px;
+    height: 36px;
+    margin: -8px -4px 0 0;
+  }
+  .t-toast {
+    bottom: 80px;
+    max-width: calc(100% - 32px);
+  }
 }
 
 /* interview prep: the cards, the rehearsal, the summary */
