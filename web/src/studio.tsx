@@ -415,8 +415,8 @@ export function StudioScreen({ posting, onChange }: { posting: number; onChange:
   return (
     <>
       <p className="backline">
-        <a className="lnk" href="#matches">
-          ← back to matches
+        <a className="lnk" href="#today/matches">
+          ← all matches
         </a>{" "}
         <a className="lnk" href="#pipeline">
           pipeline

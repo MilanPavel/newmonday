@@ -74,7 +74,7 @@ export function StartScreen({ view, onSaved }: { view: ProfileView | null; onSav
 
   return (
     <>
-      <p className="lede">No fields to fill beyond three. newmonday has golem read your CV, you correct what it got wrong, and the night shift has something to work from.</p>
+      <p className="sub">No fields to fill beyond three. newmonday has golem read your CV, you correct what it got wrong, and the night shift has something to work from.</p>
       <form className="card startform" onSubmit={(e) => void read(e)}>
         <h2 className="ptitle">1 · Three questions</h2>
         <PlaceSearch value={place} onChange={setPlace} />

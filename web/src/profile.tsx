@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchProfile, saveProfile, type Profile, type ProfileView, type Scope } from "./api.ts";
+import { fetchProfile, saveProfile, type Profile, type ProfileView, type Scope, type Stats } from "./api.ts";
 import { CvInput, PlaceSearch, ProfileFields, ScopePick } from "./fields.tsx";
 import { RunSteps, useIntake } from "./intake.tsx";
 
@@ -177,7 +177,46 @@ function Cv({ view, onSaved }: { view: ProfileView; onSaved: (v: ProfileView | n
 }
 
 /** The Profile screen: home, wanted roles and the rest, all editable by hand; the CV can be read again. */
-export function ProfileScreen({ onChange }: { onChange: () => void }) {
+const SCOPE_WORDS: Record<string, string> = { near: "near me", country: "my country", europe: "Europe", anywhere: "anywhere" };
+
+/** The night shift as it stands (it left the sidebar), and where the data lives (it left the footer). */
+function Facts({ stats, live, view }: { stats: Stats; live: boolean; view: ProfileView }) {
+  const hour = `${String(view.night.hour).padStart(2, "0")}:00`;
+  return (
+    <>
+      <section className="card" aria-labelledby="night-h">
+        <h2 className="ptitle" id="night-h">
+          <span className="dot" aria-hidden="true" />
+          Night shift
+        </h2>
+        <dl className="kv">
+          <dt>sweep</dt>
+          <dd>{hour}</dd>
+          <dt>feeds</dt>
+          <dd>{stats.feeds.toLocaleString("en")}</dd>
+          <dt>scope</dt>
+          <dd>{live ? (SCOPE_WORDS[stats.scope] ?? stats.scope) : "not set"}</dd>
+        </dl>
+        <p className="note">The hour and the budget are set under Where you are.</p>
+      </section>
+      <section className="card" aria-labelledby="data-h">
+        <h2 className="ptitle" id="data-h">
+          Privacy and data
+        </h2>
+        <dl className="kv">
+          <dt>data</dt>
+          <dd>{live ? "this machine" : "waiting for the server"}</dd>
+          <dt>snapshot</dt>
+          <dd>{stats.snapshot ? stats.snapshot.slice(0, 10) : "none"}</dd>
+          <dt>version</dt>
+          <dd>newmonday v0.1</dd>
+        </dl>
+      </section>
+    </>
+  );
+}
+
+export function ProfileScreen({ onChange, stats, live }: { onChange: () => void; stats: Stats; live: boolean }) {
   const [view, setView] = useState<ProfileView | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -206,13 +245,12 @@ export function ProfileScreen({ onChange }: { onChange: () => void }) {
         <p className="hidnote">
           Nothing here yet. <a href="#start">Start with your CV</a>, or fill this in by hand; the rest of newmonday follows either way.
         </p>
-      ) : (
-        <p className="lede">Everything newmonday uses to judge a role is on this page. Change it, and the Sources screen follows.</p>
-      )}
+      ) : null}
       <div className="pgrid">
         <div className="col">
           <Home key={JSON.stringify([view.home, view.night])} view={view} note={notes.home} onSaved={saved("home")} />
           <Cv view={view} onSaved={saved("about")} />
+          <Facts stats={stats} live={live} view={view} />
         </div>
         <About key={JSON.stringify(view.profile)} view={view} note={notes.about} onSaved={saved("about")} />
       </div>

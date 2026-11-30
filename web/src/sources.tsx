@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { fetchPostings, fetchSources, followCompany, SCOPES, type Counted, type FeedRow, type FollowResult, type PostingRow, type Scope, type Sources } from "./api.ts";
+import { fetchPostings, fetchSources, followCompany, SCOPES, type Counted, type FeedRow, type FollowResult, type PostingRow, type Scope, type Sources, type Stats } from "./api.ts";
 
 const fmt = (n: number) => n.toLocaleString("en");
 const city = (place: string) => place.split(",")[0] ?? place;
@@ -267,7 +267,33 @@ function Raw({ scope, reload }: { scope: Scope; reload: number }) {
 }
 
 /** The Sources screen: what each feed gave, the funnel to the roles worth reading, the raw postings with links. */
-export function SourcesScreen() {
+/** The numbers that left the header: what was read, how much is in the area, how much is your kind. */
+function Counters({ stats }: { stats: Stats }) {
+  const tiles: [string, number][] = [
+    ["read", stats.read],
+    ["in area", stats.inArea],
+    ["your kind", stats.yourKind],
+    ["feeds", stats.feeds],
+  ];
+  return (
+    <section className="card" aria-labelledby="counters-h">
+      <h2 className="ptitle" id="counters-h">
+        What was read
+      </h2>
+      <dl className="tiles">
+        {tiles.map(([label, n]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{fmt(n)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="note">{stats.read > 0 ? `${fmt(stats.read)} ads from ${fmt(stats.feeds)} feeds` : "Waiting for the first sweep."}</p>
+    </section>
+  );
+}
+
+export function SourcesScreen({ stats }: { stats: Stats }) {
   const [scope, setScope] = useState<Scope | null>(null);
   const [reload, setReload] = useState(0);
   const [data, setData] = useState<Sources | null>(null);
@@ -289,11 +315,11 @@ export function SourcesScreen() {
   const s = data;
   return (
     <>
-      <p className="lede">
-        Home base: <b>{s.home.place}</b>
-        {s.home.isDefault ? " (the default, until you tell newmonday who you are)" : ""}. You see jobs within {s.home.radiusKm} km, remote jobs open to people there, and what your scope below lets through. Everything on this screen was
-        read from the live feeds.
+      <p className="sub">
+        Home base <b>{s.home.place}</b>
+        {s.home.isDefault ? " (the default, until you tell newmonday who you are)" : ""}, within {s.home.radiusKm} km.
       </p>
+      <Counters stats={stats} />
       <div className="scope" role="group" aria-label="Scope">
         {SCOPES.map((o) => (
           <button key={o.key} type="button" className={o.key === wanted ? "on" : undefined} aria-pressed={o.key === wanted} onClick={() => setScope(o.key)}>

@@ -1,82 +1,36 @@
-export const ROUTES = [
-  {
-    key: "today",
-    label: "today",
-    cmd: "brief --today",
-    title: "What the night found.",
-    lede: "Each morning this page holds the few jobs that made the cut, and what golem did overnight to find them.",
-    hint: "Tell newmonday who you are first, and the night shift has something to work from.",
-  },
-  {
-    key: "matches",
-    label: "matches",
-    cmd: "matches --sort fit",
-    title: "The roles worth reading, best fit first.",
-    lede: "Roles that fit your profile, best fit first, each with the reasons and the honest gaps.",
-    hint: "Press the button to have golem score the best of what the feeds gave.",
-  },
-  {
-    key: "pipeline",
-    label: "pipeline",
-    cmd: "pipeline --board",
-    title: "Everything in motion.",
-    lede: "Applications you prepared and sent, from saved to offer, so you can see where each one stands.",
-    hint: "Nothing is sent without you.",
-  },
-  {
-    key: "prep",
-    label: "interview prep",
-    cmd: "rehearse --next",
-    title: "Say it out loud before they ask.",
-    lede: "Pick a card from your pipeline. golem plays the interviewer for that posting, one question at a time.",
-    hint: "Nothing you say here is sent to the company.",
-  },
-  {
-    key: "sources",
-    label: "sources",
-    cmd: "feeds --status",
-    title: "Where I look. No secret sauce.",
-    lede: "The job feeds newmonday reads each night, and how many ads each one gave.",
-    hint: "Run `just ingest` and this page fills.",
-  },
-  {
-    key: "profile",
-    label: "profile",
-    cmd: "whoami --everything",
-    title: "What newmonday knows about you.",
-    lede: "Your home place, how far you will go, the roles you want, and your CV. Change any of it.",
-    hint: "Start with your CV, or fill it in by hand.",
-  },
+/** The daily pages, in the header's nav. */
+export const NAV = [
+  { key: "today", label: "Today", title: "Today" },
+  { key: "pipeline", label: "Pipeline", title: "Pipeline" },
+  { key: "prep", label: "Interview prep", title: "Interview prep" },
 ] as const;
 
-/** The first run. It is not in the rail: the page sends a person without a profile here once. */
-export const START = {
-  key: "start",
-  label: "start",
-  cmd: "init --first-run",
-  title: "Start with your CV. That's the whole form.",
-  lede: "",
-  hint: "",
-} as const;
+/** Sources and Profile sit at the right of the header: always one click away, out of the morning's path. */
+export const SIDE = [
+  { key: "sources", label: "Sources", title: "Sources" },
+  { key: "profile", label: "Profile", title: "Profile" },
+] as const;
 
-/** The application studio of one posting, `#studio/12`. It is not in the rail: a match or a card leads to it. */
-export const STUDIO = {
-  key: "studio",
-  label: "application studio",
-  cmd: "apply --prepare --review",
-  title: "A draft by golem, for you to check.",
-  lede: "",
-  hint: "",
-} as const;
+export const ROUTES = [...NAV, ...SIDE] as const;
 
-export type RouteKey = (typeof ROUTES)[number]["key"] | typeof START.key | typeof STUDIO.key;
+/** Every match, `#today/matches`. Until Today and Matches are one page, Today leads here; it is not in the nav. */
+export const MATCHES = { key: "matches", label: "All matches", title: "All matches" } as const;
+
+/** The first run. It is not in the nav: the page sends a person without a profile here once. */
+export const START = { key: "start", label: "Start", title: "Start with your CV. That's the whole form." } as const;
+
+/** The application studio of one posting, `#studio/12`. It is not in the nav: a match or a card leads to it. */
+export const STUDIO = { key: "studio", label: "Application studio", title: "Application studio" } as const;
+
+export type RouteKey = (typeof ROUTES)[number]["key"] | typeof MATCHES.key | typeof START.key | typeof STUDIO.key;
 
 export const DEFAULT_ROUTE: RouteKey = "today";
 
-/** The route a location hash names; anything else is the default. */
+/** The route a location hash names; anything else (the old `#matches` too) is Today. */
 export function routeOf(hash: string): RouteKey {
   const key = hash.replace(/^#\/?/, "");
   if (key === START.key) return START.key;
+  if (key === "today/matches") return MATCHES.key;
   if (prepOf(hash) !== null) return "prep";
   if (studioOf(hash) !== null) return STUDIO.key;
   return ROUTES.find((r) => r.key === key)?.key ?? DEFAULT_ROUTE;
@@ -93,3 +47,6 @@ export function prepOf(hash: string): number | null {
   const m = /^#\/?prep\/(\d{1,9})$/.exec(hash);
   return m ? Number(m[1]) : null;
 }
+
+/** The nav item a route lights up: the matches and the studio belong to Today. */
+export const NAV_OF: Record<RouteKey, RouteKey | null> = { today: "today", pipeline: "pipeline", prep: "prep", sources: "sources", profile: "profile", matches: "today", studio: "today", start: null };
