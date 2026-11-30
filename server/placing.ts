@@ -1,16 +1,18 @@
 import type { Database } from "bun:sqlite";
-import { cached, type GeoQuery } from "./geocode.ts";
+import { cached, MAX_FROM_CITY_KM, type GeoQuery } from "./geocode.ts";
+import { addressInText, districtInPlace } from "./textAddress.ts";
 import { countryCode, countryName, fold, gazetteer, km, readText, type Place } from "./feeds/places.ts";
 
 /**
  * Where a posting is, as exactly as newmonday knows. In this order of trust:
  *   address: a street address in the posting itself (a feed field, or one found in its place text), geocoded;
  *   office:  the company's office in the posting's city (only when that city has exactly one office of the company);
+ *   district: only a district named in the posting (the point is the district's, not a street's);
  *   city:    only the city: no point of its own, the city's coordinates come separately as cityLat and cityLon;
  *   "":      nothing to place (a remote job, or a place that was not read).
  * A pin is never put where the place is not known.
  */
-export const PLACE_HOWS = ["address", "office", "city"] as const;
+export const PLACE_HOWS = ["address", "office", "district", "city"] as const;
 export type PlaceHow = (typeof PLACE_HOWS)[number] | "";
 
 // ---- reading an address out of a place string -----------------------------------------------------------------------
@@ -24,7 +26,7 @@ const STREET_WORD = /\b(street|st\.?|road|rd\.?|avenue|ave\.?|lane|drive|square|
 const NOT_STREET = /^(floor|level|office|room|zone|utc|gmt|week|day|days|team|region|district|area|plan|unit|group|phase|step|tier|grade|class|part|building|block|suite|apt|apartment|hybrid|remote|home|days? in office)\b/i;
 
 /** Is this one comma-separated part a street and a number? */
-function isStreetPart(part: string): boolean {
+export function isStreetPart(part: string): boolean {
   const t = part.trim();
   if (t.length > 60) return false;
   if (STREET_NUMBER.test(t)) {
@@ -110,9 +112,13 @@ export function officeQuery(o: { address: string; city: string; country: string 
 
 // ---- placing the postings ---------------------------------------------------------------------------------------------
 
-type Row = { id: number; company: string; places: string; remote: number | null; cc_hint: string | null; place_address: string; place_raw: string; lat: number | null; lon: number | null; place_how: string; office_id: number | null };
-type Office = { id: number; city_key: string; lat: number; lon: number };
+type Row = { id: number; company: string; places: string; remote: number | null; cc_hint: string | null; place_address: string; place_raw: string; lat: number | null; lon: number | null; place_how: string; office_id: number | null; place_source: string; text_address: string; text_district: string; text_read: number; text: string; text_len: number };
+type Office = { id: number; city_key: string; lat: number; lon: number; source?: string };
 type Spot = { lat: number; lon: number };
+
+/** Where a point came from, as the API says it. */
+export const PLACE_SOURCES = ["text", "osm", "page", "hand"] as const;
+export type PlaceSource = (typeof PLACE_SOURCES)[number] | "";
 
 const parse = (s: string): Place[] => {
   try {
@@ -123,7 +129,7 @@ const parse = (s: string): Place[] => {
   }
 };
 
-/** The offices of a company that are in the posting's city: those whose cleaned city is that city, else those whose point lies within CITY_KM of the city's point (the model's city text may be a district, a suburb or a postcode). */
+/** The offices of a company that are in the posting's city: those whose cleaned city is that city, else those whose point lies within CITY_KM of the city's point (the model's city text may be a district, a suburb or a postcode). An office elsewhere is never one of them. */
 export function officesIn<T extends Office>(mine: T[], keys: Set<string>, places: Place[]): T[] {
   const byName = mine.filter((o) => keys.has(o.city_key));
   if (byName.length) return byName;
@@ -133,45 +139,88 @@ export function officesIn<T extends Office>(mine: T[], keys: Set<string>, places
 
 export const companyKey = (name: string): string => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
 
+/** The query for a district in a posting's city. */
+export function districtQuery(district: string, p: PostingPlace): { query: GeoQuery; near: { lat: number; lon: number } | null } {
+  return postingQuery(district, p);
+}
+
+/** Of the offices in the posting's city, the one to use: the person's own typed address first; else, among the page's and OpenStreetMap's, the first kind that has exactly one office. Two offices of a kind are a guess, and a guess is not a pin. */
+export function officeFor<T extends Office>(there: T[]): T | undefined {
+  const hand = there.filter((o) => o.source === "hand");
+  if (hand.length) return hand.sort((a, b) => b.id - a.id)[0];
+  for (const kind of ["page", "osm"]) {
+    const of = there.filter((o) => (o.source ?? "page") === kind);
+    if (of.length) return of.length === 1 ? of[0] : undefined;
+  }
+  return undefined;
+}
+
 /**
  * Decide where every open posting is, from what is already known: the geocode cache and the offices. It asks no one, so it is
- * cheap and can run after every change. Returns how many postings have a point of their own.
+ * cheap and can run after every change. In this order: the person's typed address of the company in that city; an address in the
+ * posting (its field, its place, its text); the company's office in the city (found on its page, else in OpenStreetMap); the
+ * district named in the posting; only the city. An office in another city is never used. Returns how many postings have a point.
  */
 export function placePostings(db: Database, now: Date): number {
   const rows = db
-    .query("SELECT id, company, places, remote, cc_hint, place_address, place_raw, lat, lon, place_how, office_id FROM postings WHERE closed_at IS NULL")
+    .query(
+      `SELECT id, company, places, remote, cc_hint, place_address, place_raw, lat, lon, place_how, office_id, place_source, text_address, text_district, text_read,
+         CASE WHEN length(text) <> text_read THEN text ELSE '' END AS text, length(text) AS text_len FROM postings WHERE closed_at IS NULL`,
+    )
     .all() as Row[];
   const offices = new Map<string, Office[]>();
-  for (const o of db.query("SELECT id, company_key AS k, city_key, lat, lon FROM company_offices WHERE lat IS NOT NULL AND lon IS NOT NULL").all() as (Office & { k: string })[]) {
+  for (const o of db.query("SELECT id, company_key AS k, city_key, lat, lon, source FROM company_offices WHERE lat IS NOT NULL AND lon IS NOT NULL").all() as (Office & { k: string })[]) {
     const list = offices.get(o.k) ?? [];
     list.push(o);
     offices.set(o.k, list);
   }
-  const update = db.query("UPDATE postings SET lat = ?, lon = ?, place_how = ?, office_id = ?, place_address = ? WHERE id = ?");
+  const update = db.query("UPDATE postings SET lat = ?, lon = ?, place_how = ?, office_id = ?, place_address = ?, place_source = ? WHERE id = ?");
+  const readText = db.query("UPDATE postings SET text_address = ?, text_district = ?, text_read = ? WHERE id = ?");
   let pointed = 0;
   db.transaction(() => {
     for (const r of rows) {
       const places = parse(r.places);
-      const address = r.place_address || streetAddressIn(r.place_raw);
+      // What the text says is read once per text (by code, no one is asked).
+      if (r.text_len !== r.text_read) {
+        const t = addressInText(r.text);
+        r.text_address = t.address;
+        r.text_district = t.district;
+        r.text_read = r.text_len;
+        readText.run(t.address, t.district, r.text_len, r.id);
+      }
+      const address = r.place_address || streetAddressIn(r.place_raw) || r.text_address;
+      const district = r.text_district || districtInPlace(r.place_raw);
       let how: PlaceHow = "";
+      let source: PlaceSource = "";
       let lat: number | null = null;
       let lon: number | null = null;
       let office: number | null = null;
       if (r.remote !== 1) {
+        const mine = offices.get(companyKey(r.company));
+        const keys = new Set(places.map(placeKey).filter((k): k is string => k !== null));
+        // Offices in the posting's own city. The posting names exactly one city, else none is used.
+        const there = mine && keys.size === 1 ? officesIn(mine, keys, places) : [];
+        const typed = there.filter((o) => o.source === "hand");
         const hit = address ? cached(db, postingQuery(address, { places, ccHint: r.cc_hint }).query, now) : null;
-        if (hit?.found) ({ how, lat, lon } = { how: "address", lat: hit.lat, lon: hit.lon });
+        const place = { places, ccHint: r.cc_hint };
+        const inCity = (h: { lat: number; lon: number }): boolean => {
+          const c = places.find((p) => p.city && p.lat !== null && p.lon !== null);
+          return !c || km(c.lat as number, c.lon as number, h.lat, h.lon) <= MAX_FROM_CITY_KM;
+        };
+        const dist = district ? cached(db, districtQuery(district, place).query, now) : null;
+        if (typed.length) {
+          const o = officeFor(typed) as Office;
+          ({ how, lat, lon, office, source } = { how: "office", lat: o.lat, lon: o.lon, office: o.id, source: "hand" });
+        } else if (hit?.found) ({ how, source, lat, lon } = { how: "address", source: "text", lat: hit.lat, lon: hit.lon });
         else {
-          const mine = offices.get(companyKey(r.company));
-          const keys = new Set(places.map(placeKey).filter((k): k is string => k !== null));
-          // Offices in the posting's own cities. The posting names exactly one city and the company has exactly one office there: the posting's office. Anything else is a guess, and a guess is not a pin.
-          const there = mine && keys.size === 1 ? officesIn(mine, keys, places) : [];
-          const only = there.length === 1 ? there[0] : undefined;
-          if (only) ({ how, lat, lon, office } = { how: "office", lat: only.lat, lon: only.lon, office: only.id });
+          const only = officeFor(there);
+          if (only) ({ how, lat, lon, office, source } = { how: "office", lat: only.lat, lon: only.lon, office: only.id, source: (only.source === "osm" ? "osm" : "page") as PlaceSource });
+          else if (dist?.found && inCity(dist)) ({ how, source, lat, lon } = { how: "district", source: "text", lat: dist.lat, lon: dist.lon });
           else if (places.some((p) => p.city)) how = "city";
         }
       }
-      if (how === "address" || how === "office") pointed++;
-      if (how !== r.place_how || lat !== r.lat || lon !== r.lon || office !== r.office_id || address !== r.place_address) update.run(lat, lon, how, office, address, r.id);
+      if (how === "address" || how === "office" || how === "district") pointed++;
+      if (how !== r.place_how || lat !== r.lat || lon !== r.lon || office !== r.office_id || address !== r.place_address || source !== r.place_source) update.run(lat, lon, how, office, address, source, r.id);
     }
   })();
   return pointed;
@@ -181,15 +230,15 @@ export function placePostings(db: Database, now: Date): number {
 
 /** The columns a query adds to a posting's row. `p` is the posting table's name or alias. */
 export const placeColumns = (p: string): string =>
-  `${p}.lat AS lat, ${p}.lon AS lon, ${p}.place_how AS placeHow, ${p}.places AS placesJson, (SELECT o.label FROM company_offices o WHERE o.id = ${p}.office_id) AS office`;
+  `${p}.lat AS lat, ${p}.lon AS lon, ${p}.place_how AS placeHow, ${p}.place_source AS placeSource, ${p}.places AS placesJson, (SELECT o.label FROM company_offices o WHERE o.id = ${p}.office_id) AS office`;
 
-export type PlaceRaw = { lat: number | null; lon: number | null; placeHow: string; placesJson: string; office: string | null };
+export type PlaceRaw = { lat: number | null; lon: number | null; placeHow: string; placeSource?: string; placesJson: string; office: string | null };
 
 /**
  * A posting's place as the API gives it. lat and lon are the posting's own point (null when placeHow is "city" or empty);
  * cityLat and cityLon are its city's point, for a "no address" mark: a city level point, never to be drawn as a place of its own.
  */
-export type PlaceOut = { lat: number | null; lon: number | null; placeHow: PlaceHow; office: string | null; cityLat: number | null; cityLon: number | null };
+export type PlaceOut = { lat: number | null; lon: number | null; placeHow: PlaceHow; /** Where the point came from: text, osm, page or hand; empty without a point. */ placeSource: PlaceSource; office: string | null; cityLat: number | null; cityLon: number | null };
 
 export function placeOut(r: PlaceRaw): PlaceOut {
   const city = parse(r.placesJson).find((p) => p.city && p.lat !== null && p.lon !== null);
@@ -197,6 +246,7 @@ export function placeOut(r: PlaceRaw): PlaceOut {
     lat: r.lat,
     lon: r.lon,
     placeHow: (PLACE_HOWS as readonly string[]).includes(r.placeHow) ? (r.placeHow as PlaceHow) : "",
+    placeSource: (PLACE_SOURCES as readonly string[]).includes(r.placeSource ?? "") ? (r.placeSource as PlaceSource) : "",
     office: r.office,
     cityLat: city?.lat ?? null,
     cityLon: city?.lon ?? null,

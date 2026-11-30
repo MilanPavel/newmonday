@@ -1485,6 +1485,10 @@ describe("one stage alone", () => {
     await shift.idle();
     const whole = runs.officed.length;
     db.run("DELETE FROM company_offices");
+    // golem reads only the companies of strong matches that have no address yet.
+    db.run("UPDATE matches SET verdict = 'strong' WHERE verdict <> 'strong'");
+    db.run("UPDATE postings SET place_how = 'city'");
+    db.run("DELETE FROM company_office_runs");
     await shift.runStage("places");
     await shift.idle();
     expect(shift.current()!.stages.map((s) => s.status)).toEqual(["idle", "idle", "idle", "idle", "done", "idle"]);
@@ -1493,6 +1497,8 @@ describe("one stage alone", () => {
     expect(first - whole).toBeLessThanOrEqual(5);
     db.run("UPDATE people SET offices_cap = 1");
     db.run("DELETE FROM company_offices");
+    db.run("DELETE FROM company_office_runs");
+    db.run("UPDATE postings SET place_how = 'city'");
     await shift.runStage("places");
     await shift.idle();
     expect(runs.officed.length - first).toBe(1);
@@ -1564,7 +1570,7 @@ describe("the run API", () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ running: false, run: null, missed: null, next: { hour: 2 }, history: [] });
     expect(r.body.stages.map((s: any) => [s.key, s.status, s.run])).toEqual(["feeds", "sites", "pick", "score", "places", "brief"].map((k) => [k, "idle", null]));
-    expect(r.body.settings).toEqual({ hour: 2, budget: 20, maxBudget: 60, searches: 6, maxSearches: 6, offices: 5, maxOffices: 10 });
+    expect(r.body.settings).toEqual({ hour: 2, budget: 20, maxBudget: 60, searches: 6, maxSearches: 6, offices: 5, maxOffices: 10, places: 40, maxPlaces: 200 });
   });
 
   test("POST /api/run starts a run by the person; GET shows its stages; a stage alone shows the last results of the others", async () => {

@@ -603,6 +603,48 @@ ALTER TABLE postings ADD COLUMN estimate INTEGER;
 CREATE INDEX postings_estimate ON postings(closed_at, estimate);
 `,
   },
+  {
+    // 22.26.4 (21 and 23 are other changes'). Places by code: where an address came from, what was read from a posting's text, what OpenStreetMap said, and the queue of areas and companies the person asked for.
+    id: 22,
+    sql: `
+-- Where an office came from: "page" (golem read the company's site), "osm" (OpenStreetMap), "hand" (the person typed it).
+ALTER TABLE company_offices ADD COLUMN source TEXT NOT NULL DEFAULT 'page';
+-- Where a posting's point came from: "text" (an address or district in the posting), "osm", "page", "hand"; empty when it has no point.
+ALTER TABLE postings ADD COLUMN place_source TEXT NOT NULL DEFAULT '';
+-- What the posting's text holds, read by code once per text (text_read is the length of the text that was read).
+ALTER TABLE postings ADD COLUMN text_address TEXT NOT NULL DEFAULT '';
+ALTER TABLE postings ADD COLUMN text_district TEXT NOT NULL DEFAULT '';
+ALTER TABLE postings ADD COLUMN text_read INTEGER NOT NULL DEFAULT 0;
+-- Every OpenStreetMap lookup of a company in a city, kept for good: found = 0 is "not found", asked again after 30 days.
+CREATE TABLE osm_lookups (
+  company_key TEXT NOT NULL,
+  city_key TEXT NOT NULL,
+  company TEXT NOT NULL,
+  city TEXT NOT NULL,
+  found INTEGER NOT NULL,
+  address TEXT NOT NULL DEFAULT '',
+  lat REAL,
+  lon REAL,
+  fetched_at TEXT NOT NULL,
+  PRIMARY KEY (company_key, city_key)
+);
+-- What the person asked to be looked up now: an area (the four bounds), a company (with a city, or a posting), or a company for golem to read.
+CREATE TABLE places_queue (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,
+  company_key TEXT NOT NULL DEFAULT '',
+  company TEXT NOT NULL DEFAULT '',
+  city_key TEXT NOT NULL DEFAULT '',
+  posting INTEGER,
+  west REAL, south REAL, east REAL, north REAL,
+  requested_at TEXT NOT NULL,
+  done_at TEXT,
+  note TEXT NOT NULL DEFAULT ''
+);
+-- OpenStreetMap lookups one night may send (0 turns them off).
+ALTER TABLE people ADD COLUMN places_cap INTEGER NOT NULL DEFAULT 40;
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */
