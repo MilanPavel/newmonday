@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { cached, type GeoQuery } from "./geocode.ts";
-import { countryCode, countryName, fold, gazetteer, readText, type Place } from "./feeds/places.ts";
+import { countryCode, countryName, fold, gazetteer, km, readText, type Place } from "./feeds/places.ts";
 
 /**
  * Where a posting is, as exactly as newmonday knows. In this order of trust:
@@ -52,10 +52,31 @@ export function streetAddressIn(text: string): string {
 
 const REGION_CODES = new Set(["EU", "XX"]);
 
-/** The folded city a gazetteer would name for `city` in the country: "Praha" and "Prague" meet in one key. */
+/** How near an office's point must be to a posting's city point for the office to be in that city. */
+export const CITY_KM = 25;
+
+const POSTCODE = [/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/g, /\b\d{3}\s\d{2}\b/g, /\b\d{4,5}(?:-\d{3,4})?\b/g];
+
+/**
+ * A city name without what a street address adds to it: the postcode ("110 00 Prague 1", "SW1A 1AA London"), a district number
+ * ("Prague 8") and a district name after a dash ("Brno-Veveri": the part before the dash, when that is a city the gazetteer knows).
+ */
+export function cleanCity(city: string, country?: string | null): string {
+  let t = city;
+  for (const re of POSTCODE) t = t.replace(re, " ");
+  t = t.replace(/\b\d+\b/g, " ").replace(/\s+/g, " ").replace(/^[\s,.\-–]+|[\s,.\-–]+$/g, "");
+  if (!t) return city.trim();
+  const known = (x: string): boolean => readText(country ? `${x}, ${country}` : x).places.some((p) => p.city);
+  if (known(t)) return t;
+  for (const part of t.split(/\s*[-–/,(]\s*/)) if (part && known(part)) return part;
+  return t;
+}
+
+/** The folded city a gazetteer would name for `city` in the country: "Praha" and "Prague" meet in one key, and "110 00 Prague 1" is "prague". */
 export function cityKey(city: string, country: string | null | undefined): string {
-  const read = readText(country ? `${city}, ${country}` : city).places.find((p) => p.city);
-  return fold(read?.city ?? city).trim();
+  const clean = cleanCity(city, country);
+  const read = readText(country ? `${clean}, ${country}` : clean).places.find((p) => p.city);
+  return fold(read?.city ?? clean).trim();
 }
 
 /** The city key of a posting's place, from the name the feed gave. */
@@ -91,6 +112,7 @@ export function officeQuery(o: { address: string; city: string; country: string 
 
 type Row = { id: number; company: string; places: string; remote: number | null; cc_hint: string | null; place_address: string; place_raw: string; lat: number | null; lon: number | null; place_how: string; office_id: number | null };
 type Office = { id: number; city_key: string; lat: number; lon: number };
+type Spot = { lat: number; lon: number };
 
 const parse = (s: string): Place[] => {
   try {
@@ -100,6 +122,14 @@ const parse = (s: string): Place[] => {
     return [];
   }
 };
+
+/** The offices of a company that are in the posting's city: those whose cleaned city is that city, else those whose point lies within CITY_KM of the city's point (the model's city text may be a district, a suburb or a postcode). */
+export function officesIn<T extends Office>(mine: T[], keys: Set<string>, places: Place[]): T[] {
+  const byName = mine.filter((o) => keys.has(o.city_key));
+  if (byName.length) return byName;
+  const spots: Spot[] = places.filter((p) => p.city && p.lat !== null && p.lon !== null).map((p) => ({ lat: p.lat as number, lon: p.lon as number }));
+  return mine.filter((o) => spots.some((s) => km(s.lat, s.lon, o.lat, o.lon) <= CITY_KM));
+}
 
 export const companyKey = (name: string): string => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -134,7 +164,7 @@ export function placePostings(db: Database, now: Date): number {
           const mine = offices.get(companyKey(r.company));
           const keys = new Set(places.map(placeKey).filter((k): k is string => k !== null));
           // Offices in the posting's own cities. The posting names exactly one city and the company has exactly one office there: the posting's office. Anything else is a guess, and a guess is not a pin.
-          const there = mine && keys.size === 1 ? mine.filter((o) => keys.has(o.city_key)) : [];
+          const there = mine && keys.size === 1 ? officesIn(mine, keys, places) : [];
           const only = there.length === 1 ? there[0] : undefined;
           if (only) ({ how, lat, lon, office } = { how: "office", lat: only.lat, lon: only.lon, office: only.id });
           else if (places.some((p) => p.city)) how = "city";

@@ -106,6 +106,12 @@ export function MapPane(p: Props) {
   const { tray } = onTheMap(pins, view.zoom, view.box);
 
   useEffect(() => void mv?.setPins(onMap), [mv, onMap]);
+  // The map opens on the pins of the scope: once, when the first pins come; after that the person moves it, or presses "fit to matches".
+  const framed = useRef(false);
+  useEffect(() => {
+    if (!mv || framed.current || !pins.length) return;
+    framed.current = mv.fitPins(pins, false);
+  }, [mv, pins]);
   useEffect(() => mv?.setScope(p.scope), [mv, p.scope]);
   useEffect(() => mv?.setSelected(p.opened, p.drawer), [mv, p.opened, p.drawer]);
   useEffect(() => mv?.setHover(p.hover), [mv, p.hover]);
@@ -192,6 +198,9 @@ export function MapPane(p: Props) {
             </button>
             <button type="button" aria-label="Zoom out" onClick={() => mv?.zoomOut()}>
               −
+            </button>
+            <button type="button" aria-label="Fit to matches" title="fit to matches" onClick={() => (mv?.fitPins(pins, true) ? undefined : mv?.fitScope(p.scope, true))}>
+              ◎
             </button>
             <button type="button" aria-label="Fit the scope" title="fit the scope" onClick={() => mv?.fitScope(p.scope, true)}>
               ⤢

@@ -728,10 +728,30 @@ async def test_find_offices_fails_on_an_answer_that_does_not_fit(
     assert "does not fit the schema" in await world.failure(run_id)
 
 
-async def test_find_offices_fails_on_more_than_ten_offices(
+async def test_find_offices_puts_the_offices_of_the_wanted_cities_first(
     build: Callable[[dict[str, Any]], World],
 ) -> None:
-    many = {"offices": [{**OFFICES["offices"][0], "address": f"Street {i}"} for i in range(11)]}
+    def office(city: str, n: int) -> dict[str, Any]:
+        return {"label": city, "address": f"Street {n}", "city": city, "country": "", "source_url": ""}
+
+    cities = ["Amsterdam", "Berlin", "Tokyo", "Paris", "Rome", "Madrid", "Oslo", "Vienna", "Lisbon", "Dublin", "110 00 Prague 1"]
+    many = {"offices": [office(c, i) for i, c in enumerate(cities)], "note": ""}
+    world = build({"List the offices of Acme": many})
+    world.agents.answer = "Acme has many offices."
+    run_id = await world.start(
+        world.service(), "find_offices", {"company": "Acme", "cities": ["Prague", "Oslo"]}
+    )
+    await world.until(run_id, "done")
+    out = (await world.result(run_id))["offices"]
+    assert [o["city"] for o in out[:2]] == ["Oslo", "110 00 Prague 1"]
+    assert len(out) == 11
+    assert "<cities>\nPrague\nOslo\n</cities>" in world.model.prompts[-1]
+
+
+async def test_find_offices_fails_on_more_than_forty_offices(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    many = {"offices": [{**OFFICES["offices"][0], "address": f"Street {i}"} for i in range(41)]}
     world = build({"List the offices of Acme": many})
     run_id = await world.start(world.service(), "find_offices", {"company": "Acme"})
     assert "does not fit the schema" in await world.failure(run_id)

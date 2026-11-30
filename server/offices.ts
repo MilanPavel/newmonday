@@ -4,7 +4,9 @@ import { personUser } from "./golem/select.ts";
 import { ENDED, type GolemRuns } from "./golem/types.ts";
 import { PERSON } from "./profile.ts";
 import { finishRun } from "./scoring.ts";
-import { cityKey, companyKey } from "./placing.ts";
+import { cityKey, companyKey, placePostings } from "./placing.ts";
+import { scopeSql } from "./feeds/home.ts";
+import type { Place } from "./feeds/places.ts";
 import { noteResearcher, researcherOf, researcherRefusal } from "./researcher.ts";
 
 /** An office of a company is read again after this long (or when the person asks). */
@@ -22,7 +24,7 @@ const reason = (e: unknown): string => (e instanceof Error ? e.message : String(
 const text = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
 /** Offices out of find_offices's answer, checked again here: golem's schema is the first check, this is the second. Bad rows are dropped. */
-export function readOffices(out: unknown): Office[] {
+export function readOffices(out: unknown, wanted: string[] = []): Office[] {
   const list = typeof out === "object" && out !== null ? (out as { offices?: unknown }).offices : undefined;
   const found: Office[] = [];
   for (const item of Array.isArray(list) ? (list as unknown[]) : []) {
@@ -33,9 +35,55 @@ export function readOffices(out: unknown): Office[] {
     if (!address || !city) continue;
     const url = text(o["source_url"], 300);
     found.push({ label: text(o["label"], 80) || city, address, city, country: text(o["country"], 80), sourceUrl: /^https?:\/\/\S+$/.test(url) ? url : "" });
-    if (found.length >= MAX_OFFICES) break;
   }
-  return found;
+  // The offices in the cities the company's postings are in come first, so the cap never drops the city that is wanted.
+  const want = new Set(wanted.map((c) => cityKey(c, null)));
+  const rank = (o: Office): number => (want.has(cityKey(o.city, o.country)) ? 0 : 1);
+  return found
+    .map((o, i) => ({ o, i }))
+    .sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i)
+    .slice(0, MAX_OFFICES)
+    .map((x) => x.o);
+}
+
+/** The cities of a company's open postings, the most postings first (at most 10): what find_offices is told to look for first. Only place names, nothing about the person. */
+export function companyCities(db: Database, company: string): string[] {
+  const key = companyKey(company);
+  const count = new Map<string, { name: string; n: number }>();
+  for (const r of db.query("SELECT company, places FROM postings WHERE closed_at IS NULL AND remote IS NOT 1").all() as { company: string; places: string }[]) {
+    if (companyKey(r.company) !== key) continue;
+    let places: Place[] = [];
+    try {
+      places = JSON.parse(r.places) as Place[];
+    } catch {
+      continue;
+    }
+    for (const c of new Set(places.map((p) => p.city).filter((c): c is string => !!c))) {
+      const k = cityKey(c, null);
+      const e = count.get(k) ?? { name: c, n: 0 };
+      e.n++;
+      count.set(k, e);
+    }
+  }
+  return [...count.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 10).map((e) => e.name);
+}
+
+/**
+ * The one-time pass at start, no model and no geocoder: the city keys of the offices already stored are made again (the keys
+ * of "110 00 Prague 1" and "602 00 Brno-Veveri" were never the city), then every posting is placed again. Run twice, it
+ * changes nothing the second time. Returns how many offices got another key.
+ */
+export function attachStoredOffices(db: Database, now: Date): number {
+  let changed = 0;
+  db.transaction(() => {
+    const set = db.query("UPDATE OR IGNORE company_offices SET city_key = ? WHERE id = ?");
+    for (const o of db.query("SELECT id, city, country, city_key FROM company_offices").all() as { id: number; city: string; country: string; city_key: string }[]) {
+      const key = cityKey(o.city, o.country);
+      if (key !== o.city_key && set.run(key, o.id).changes) changed++;
+    }
+  })();
+  placePostings(db, now);
+  return changed;
 }
 
 /** Keep the offices of one company. Offices that are not in the new list go; the ones that stay keep their point. */
@@ -78,8 +126,8 @@ export function requestOffices(db: Database, company: string, now: Date): void {
 }
 
 /**
- * The companies whose offices are due, most wanted first: the ones the person asked for, then the ones with a strong match,
- * then the followed ones. Due is: never read, read more than 90 days ago, failed more than 7 days ago, or asked for. At most `cap`.
+ * The companies whose offices are due, most wanted first: the ones the person asked for, then the ones with matches near the person
+ * (strong, then maybe), then matches farther away, then the followed ones. Due is: never read, read more than 90 days ago, failed more than 7 days ago, or asked for. At most `cap`.
  */
 export function dueCompanies(db: Database, now: Date, cap: number): string[] {
   const runs = new Map((db.query("SELECT company_key AS k, ran_at AS at, error, requested_at AS req FROM company_office_runs").all() as { k: string; at: string | null; error: string | null; req: string | null }[]).map((r) => [r.k, r]));
@@ -90,11 +138,21 @@ export function dueCompanies(db: Database, now: Date, cap: number): string[] {
     return +now - Date.parse(r.at) >= (r.error ? RETRY_FAILED_MS : REREAD_MS);
   };
   const asked = (db.query("SELECT company FROM company_office_runs WHERE requested_at IS NOT NULL ORDER BY requested_at").all() as { company: string }[]).map((r) => r.company);
-  const strong = (db.query("SELECT p.company AS company FROM matches m JOIN postings p ON p.id = m.posting WHERE m.verdict = 'strong' AND m.state <> 'dismissed' AND p.closed_at IS NULL GROUP BY p.company ORDER BY MAX(m.score) DESC").all() as { company: string }[]).map((r) => r.company);
+  // Companies with open, non-remote postings and a match, in the order of the person's scope: near me first (strong, then maybe), then the rest.
+  const near = scopeSql("near", "p.scope_class");
+  const matched = (verdict: string, inNear: boolean | null): string[] =>
+    (db
+      .query(
+        `SELECT p.company AS company FROM matches m JOIN postings p ON p.id = m.posting
+         WHERE m.verdict = ? AND m.state <> 'dismissed' AND p.closed_at IS NULL AND p.remote IS NOT 1 ${inNear === null ? "" : inNear ? `AND ${near}` : `AND NOT (${near})`}
+         GROUP BY p.company ORDER BY MAX(m.score) DESC, p.company`,
+      )
+      .all(verdict) as { company: string }[]).map((r) => r.company);
+  const ranked = [...matched("strong", true), ...matched("maybe", true), ...matched("strong", false), ...matched("maybe", false)];
   const followed = (db.query("SELECT name FROM companies ORDER BY name COLLATE NOCASE").all() as { name: string }[]).map((r) => r.name);
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const name of [...asked, ...strong, ...followed]) {
+  for (const name of [...asked, ...ranked, ...followed]) {
     const key = companyKey(name);
     if (!key || seen.has(key)) continue;
     seen.add(key);
@@ -114,7 +172,8 @@ export type OfficesRead = { company: string; offices: number; error: string | nu
 export async function findOffices(db: Database, runs: GolemRuns, company: string, now: () => Date, timeoutMs: number = OFFICES_TIMEOUT_MS): Promise<OfficesRead> {
   let id: string;
   try {
-    id = await runs.start("find_offices", { company, website: "" }, { user: personUser(PERSON) });
+    const cities = companyCities(db, company);
+    id = await runs.start("find_offices", { company, website: "", cities }, { user: personUser(PERSON) });
   } catch (e) {
     // golem could not be asked: nothing is recorded, the company is still due tomorrow.
     return { company, offices: 0, error: `golem did not start the run: ${reason(e)}` };
@@ -152,8 +211,10 @@ export async function findOffices(db: Database, runs: GolemRuns, company: string
     const out = await runs.output(id);
     if (researcherOf(out) === "refused") return refused();
     if (researcherOf(out) === "ok") noteResearcher(db, "ok");
-    const offices = readOffices(out);
+    const offices = readOffices(out, companyCities(db, company));
     storeOffices(db, company, offices, now());
+    // Every posting of this company is placed again from what is known now (no new call).
+    placePostings(db, now());
     record(db, company, now(), offices.length, null);
     finishRun(db, id, "completed", null, { offices: offices.length }, now());
     return { company, offices: offices.length, error: null };

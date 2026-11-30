@@ -40,3 +40,11 @@ contains = ['"offices"', '"note"']
 [case.inputs]
 company = "Pennywhistle Example Group"
 website = "https://pennywhistle.example.com"
+
+[[case]]
+name = "told which cities the jobs are in, still no invented office"
+workflow = "find_offices"
+matches = '"offices": \[\]'
+[case.inputs]
+company = "Quillfeather Example Holdings"
+cities = ["Prague", "Brno"]
