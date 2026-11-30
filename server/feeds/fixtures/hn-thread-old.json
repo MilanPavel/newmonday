@@ -1,0 +1,29 @@
+{
+ "author": "whoishiring",
+ "children": [
+  {
+   "author": "someone",
+   "children": [],
+   "created_at": "2026-10-02T10:00:00.000Z",
+   "id": 8101,
+   "parent_id": 9000,
+   "story_id": 9000,
+   "text": "Elm Works | Backend Engineer | REMOTE (US only) | Full-time<p>Older copy of an ad that is still listed.",
+   "type": "comment"
+  },
+  {
+   "author": "someone",
+   "children": [],
+   "created_at": "2026-10-02T11:00:00.000Z",
+   "id": 8102,
+   "parent_id": 9000,
+   "story_id": 9000,
+   "text": "Linden Ltd | Data Engineer | Brno, Czechia | ONSITE",
+   "type": "comment"
+  }
+ ],
+ "created_at": "2026-10-01T16:00:00.000Z",
+ "id": 8000,
+ "title": "Ask HN: Who is hiring? (October 2026)",
+ "type": "story"
+}

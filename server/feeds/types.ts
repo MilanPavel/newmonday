@@ -9,7 +9,8 @@ export type FeedId =
   | "remotive"
   | "remoteok"
   | "arbeitnow"
-  | "himalayas";
+  | "himalayas"
+  | "hn";
 
 /** A place a feed states in structured fields (a city and country, or coordinates). */
 export type StructuredPlace = { city?: string; cc?: string; lat?: number; lon?: number };
@@ -54,6 +55,8 @@ export type FetchResult = {
   notModified?: boolean;
   /** The adapter stopped at its page cap: postings missing from the answer may still be open. */
   truncated?: boolean;
+  /** Ads the adapter could not read (no company found in them) and left out. */
+  skipped?: number;
 };
 
 export type Followed = { name: string; slug: string };
@@ -95,7 +98,7 @@ export type Adapter = {
 };
 
 export const COMPANY_FEEDS: FeedId[] = ["greenhouse", "lever", "ashby", "smartrecruiters", "workable", "personio"];
-export const BOARD_FEEDS: FeedId[] = ["remotive", "remoteok", "arbeitnow", "himalayas"];
+export const BOARD_FEEDS: FeedId[] = ["remotive", "remoteok", "arbeitnow", "himalayas", "hn"];
 
 export class HttpError extends Error {
   constructor(

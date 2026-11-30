@@ -162,6 +162,7 @@ const HOW: Record<FeedId, { kind: string; how: string }> = {
   remoteok: { kind: "whole board", how: "The whole board in one request. The text comes with it." },
   arbeitnow: { kind: "board, paged", how: "Follows its links to the next page, at most 10 pages. The text comes with it." },
   himalayas: { kind: "board, paged", how: "Follows its cursor, 20 postings a page, at most 15 pages. The text comes with it." },
+  hn: { kind: "monthly threads", how: "Once a day, 5 requests: the two newest Who is hiring threads (each comment is an ad, read by code) and the YC job stories. The text comes with it." },
 };
 export const POLITE = { userAgent: USER_AGENT, concurrency: 4, conditional: true } as const;
 
@@ -181,11 +182,12 @@ type FeedRunRow = {
   retries: number;
   tookMs: number;
   truncated: number;
+  skipped: number;
   error: string | null;
 };
 
 const RUN_COLUMNS = `f.run, r.kind, r.started_at AS startedAt, r.finished_at AS finishedAt, f.asked, f.answered, f.unchanged, f.postings, f.added, f.duplicates, f.closed, f.requests, f.retries,
-  f.took_ms AS tookMs, f.truncated, f.error`;
+  f.took_ms AS tookMs, f.truncated, f.skipped, f.error`;
 
 /** The last `limit` night reads of a feed (reads that asked something), newest first. */
 const lastRuns = (db: Database, feed: string, limit: number): FeedRunRow[] =>

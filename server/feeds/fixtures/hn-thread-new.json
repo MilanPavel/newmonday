@@ -1,0 +1,130 @@
+{
+ "author": "whoishiring",
+ "children": [
+  {
+   "author": "someone",
+   "children": [
+    {
+     "author": "other",
+     "children": [],
+     "created_at": "2026-11-03T10:00:00.000Z",
+     "id": 9201,
+     "parent_id": 9000,
+     "story_id": 9000,
+     "text": "Is this role open to juniors?",
+     "type": "comment"
+    }
+   ],
+   "created_at": "2026-11-03T10:00:00.000Z",
+   "id": 9101,
+   "parent_id": 9000,
+   "story_id": 9000,
+   "text": "Harbor Labs (YC S21) | Senior Data Engineer, Platform Engineer, Data Scientist | Brno, Czechia | HYBRID | &#36;90k - &#36;120k | https:&#x2F;&#x2F;harbor.example&#x2F;careers<p>We build data tools. Apply at <a href=\"https:&#x2F;&#x2F;harbor.example&#x2F;careers&#x2F;data\" rel=\"nofollow\">https:&#x2F;&#x2F;harbor.example&#x2F;careers&#x2F;da...</a><p>Questions: Jane Roe, jane.roe@harbor.example, +420 777 123 456<p>We value &quot;plain&quot; SQL &amp; tests.",
+   "type": "comment"
+  },
+  {
+   "author": "someone",
+   "children": [],
+   "created_at": "2026-11-03T10:00:00.000Z",
+   "id": 9102,
+   "parent_id": 9000,
+   "story_id": 9000,
+   "text": "Elm Works | Backend Engineer | REMOTE (US only) | Full-time | $150k<p>Python and Postgres.",
+   "type": "comment"
+  },
+  {
+   "author": "someone",
+   "children": [],
+   "created_at": "2026-11-03T10:00:00.000Z",
+   "id": 9103,
+   "parent_id": 9000,
+   "story_id": 9000,
+   "text": "Fir Co | Staff Engineer | Remote worldwide | https:&#x2F;&#x2F;fir.example",
+   "type": "comment"
+  },
+  {
+   "author": "someone",
+   "children": [],
+   "created_at": "2026-11-03T10:00:00.000Z",
+   "id": 9104,
+   "parent_id": 9000,
+   "story_id": 9000,
+   "text": "Oak Systems | Site Reliability Engineer | Remote EU | Full-time",
+   "type": "comment"
+  },
+  {
+   "author": "someone",
+   "children": [],
+   "created_at": "2026-11-03T10:00:00.000Z",
+   "id": 9105,
+   "parent_id": 9000,
+   "story_id": 9000,
+   "text": "Pine Studio | Product Designer | Berlin, Germany or REMOTE (Europe) | Full-time",
+   "type": "comment"
+  },
+  {
+   "author": "someone",
+   "children": [],
+   "created_at": "2026-11-03T10:00:00.000Z",
+   "id": 9106,
+   "parent_id": 9000,
+   "story_id": 9000,
+   "text": "Cedar Group | Berlin | ONSITE | Account Executive",
+   "type": "comment"
+  },
+  {
+   "author": "someone",
+   "children": [],
+   "created_at": "2026-11-03T10:00:00.000Z",
+   "id": 9107,
+   "parent_id": 9000,
+   "story_id": 9000,
+   "text": "Maple Robotics - ML Engineer - Prague, Czech Republic - Onsite - https:&#x2F;&#x2F;maple.example",
+   "type": "comment"
+  },
+  {
+   "author": "someone",
+   "children": [],
+   "created_at": "2026-11-03T10:00:00.000Z",
+   "id": 9108,
+   "parent_id": 9000,
+   "story_id": 9000,
+   "text": "Birch Analytics (https:&#x2F;&#x2F;birch.example) is hiring a data analyst and a BI developer in Vienna, Austria. Remote possible.",
+   "type": "comment"
+  },
+  {
+   "author": "someone",
+   "children": [],
+   "created_at": "2026-11-03T10:00:00.000Z",
+   "id": 9109,
+   "parent_id": 9000,
+   "story_id": 9000,
+   "text": "Willow | Software Engineer | NYC | Full-time |<br>https:&#x2F;&#x2F;willow.example&#x2F;jobs<p>Reach us on linkedin.com&#x2F;in&#x2F;some-recruiter or write to hr@willow.example.",
+   "type": "comment"
+  },
+  {
+   "author": "seeker",
+   "children": [],
+   "created_at": "2026-11-03T10:00:00.000Z",
+   "id": 9110,
+   "parent_id": 9000,
+   "story_id": 9000,
+   "text": "I&#x27;m a full-stack engineer looking for work in Brno. Reach me at me@example.com",
+   "type": "comment"
+  },
+  {
+   "author": null,
+   "children": [],
+   "created_at": "2026-11-03T11:00:00.000Z",
+   "id": 9111,
+   "parent_id": 9000,
+   "story_id": 9000,
+   "text": null,
+   "type": "comment"
+  }
+ ],
+ "created_at": "2026-11-02T16:00:00.000Z",
+ "id": 9000,
+ "title": "Ask HN: Who is hiring? (November 2026)",
+ "type": "story"
+}

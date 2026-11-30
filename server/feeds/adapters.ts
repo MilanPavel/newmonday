@@ -1,3 +1,4 @@
+import { hn } from "./hn.ts";
 import { countryCode, remoteScope } from "./places.ts";
 import { toPlainText } from "./text.ts";
 import { kids, parseXml, textOf } from "./xml.ts";
@@ -399,7 +400,7 @@ const himalayas: Adapter = {
   },
 };
 
-export const ADAPTERS: Adapter[] = [greenhouse, lever, ashby, smartrecruiters, workable, personio, remotive, remoteok, arbeitnow, himalayas];
+export const ADAPTERS: Adapter[] = [greenhouse, lever, ashby, smartrecruiters, workable, personio, remotive, remoteok, arbeitnow, himalayas, hn];
 
 export const adapterOf = (feed: FeedId): Adapter => {
   const a = ADAPTERS.find((x) => x.feed === feed);

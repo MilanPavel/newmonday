@@ -1,0 +1,34 @@
+{
+ "hits": [
+  {
+   "objectID": "9000",
+   "title": "Ask HN: Who is hiring? (November 2026)",
+   "author": "whoishiring",
+   "created_at": "2026-11-02T16:00:00Z"
+  },
+  {
+   "objectID": "9001",
+   "title": "Ask HN: Who wants to be hired? (November 2026)",
+   "author": "whoishiring",
+   "created_at": "2026-11-02T16:00:01Z"
+  },
+  {
+   "objectID": "9002",
+   "title": "Ask HN: Freelancer? Seeking freelancer? (November 2026)",
+   "author": "whoishiring",
+   "created_at": "2026-11-02T16:00:02Z"
+  },
+  {
+   "objectID": "8000",
+   "title": "Ask HN: Who is hiring? (October 2026)",
+   "author": "whoishiring",
+   "created_at": "2026-10-01T16:00:00Z"
+  },
+  {
+   "objectID": "7000",
+   "title": "Ask HN: Who is hiring? (September 2026)",
+   "author": "whoishiring",
+   "created_at": "2026-09-01T16:00:00Z"
+  }
+ ]
+}
