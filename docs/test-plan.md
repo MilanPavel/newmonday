@@ -150,15 +150,15 @@ What each step line means (in this order, the titles as in the code):
 | 4 golem scores and writes the brief | One `nightly_scout` run: a score, reasons and gaps for each posting, then a brief of the best 3 | yes | "X of Y scored, brief written" and, if some failed, "N postings could not be scored" | failed: golem's reason; "the model's answers could not be used"; "golem returned no usable score" (this happens only when no posting could be scored) |
 | 5 Find offices and place the jobs | Reads offices of at most 5 companies, looks up at most 30 addresses at OpenStreetMap, places every posting | yes (offices) | a note with the offices line | never fails the night; one line in the note; "researcher refused" when the web rules are missing |
 
-After the five steps the night also refreshes prep packs for interviews on the day it leads into (a night before noon: today; later: tomorrow). It has no line on Today. It never fails the night.
+After the five steps the night also refreshes prep packs for interviews on the day it leads into (a night before noon: today; later: tomorrow). The night line says how many, as "2 prep packs refreshed", or "prep packs not refreshed" when it could not (no golem). It never fails the night.
 
 ### 3.3 Check afterwards
 
 | Check | Where | Expected |
 | --- | --- | --- |
-| The night is in the history | The night line in the brief card > **history** | The nights before the last one, with their facts; a failed one in red with its failed step (one plain sentence and what to do; the raw text is behind "technical details"). |
+| The night is in the history | The night line in the brief card > **history** | The nights before the last one, with their facts (the **history** link is there only once an earlier night exists); a failed one in red with its failed step (one plain sentence and what to do; the raw text is behind "technical details"). |
 | Numbers add up | Night line vs Sources overview funnel (scenario 7) | "N new" equals the day's "new" bar; "X of Y scored" equals the rise in "Scored by golem". |
-| Brief | The first card of the list column | Shown whole, with the night line under it. The headline has no score numbers. A company the brief names that is one of the best matches is a link that opens its match. In map-only view a one-line headline over the map opens the brief. |
+| Brief | The first card of the list column | Shown whole, with the night line under it. The headline has no score numbers. A company the brief names that is one of the best matches is a link that opens its match. In map-only view the strip over the map has **read the brief**, which opens it in a panel. |
 | Cost | Provider usage page | About Y+1 scoring calls, plus the office and pack calls. The app shows a cost only if golem reports one. |
 | Budget respected | `GET /api/today` or the pick step line | Never more than "Scores at most". |
 | Retention | Sources > Job sites | Finds scored "skip" (under 40) are removed after scoring. |
@@ -197,7 +197,7 @@ Set up: at least a dozen scored matches (run a night at budget 20, or **Score th
 
 | Part | What it is |
 | --- | --- |
-| Brief card | The first card of the list column: golem's brief shown whole, with the night line under it. Date line "Monday 30 November"; "brief of 29 Nov" when the brief is older than today. In map-only view a one-line headline over the map opens it. |
+| Brief card | The first card of the list column: golem's brief shown whole, with the night line under it. Date line "Monday 30 November"; "brief of 29 Nov" when the brief is older than today. In map-only view the card is not in the list: a one-line strip over the map holds the headline, a **read the brief** button (it becomes **close**), a chip with the night ("✓ last night 02:00" or "✗ night failed") and "N need you". The button opens the whole card in a small panel over the map; Escape closes it. |
 | Night line | Inside the brief card. See scenario 3. A failed step is one plain sentence plus what to do; golem's raw text is behind "technical details". |
 | **Needs you** | Under the brief card, hidden when empty. Drafts waiting for your review ("draft", "golem's draft waits for your review") and cards whose next date has come ("due", with the next step and "due today" or "was due 28 Nov"). Each links to its place. The header count on **Today** is the same number. |
 | The list | One row for each match: score, title, company, place, how it is placed, age, "new today", source. A blue dot marks a strong match you have not opened. |
@@ -231,14 +231,14 @@ Check: scores use these bands everywhere: strong 70 and up, maybe 40 and up, els
 | Do | You should see |
 | --- | --- |
 | Click **list**, **list + map**, **map** (the "View" group). | Each button lights. The choice is kept on this machine (browser storage key `newmonday-layout`): reload and it stays. |
-| Make the window narrower than 1100 px with no choice stored. | Default is **list**; wider is **list + map**. At 720 px or less the map is its own view. |
+| Make the window narrower than 1100 px with no choice stored. | Default is **list**; wider is **list + map**. At 720 px or less the map is its own view: only **list** and **map** are offered, and the map sits under the filters and the strip. |
 | In **list**, look at a row. | Each row also shows golem's first reason with a tick. |
 
 ### 4.5 The map
 
 | Do | You should see |
 | --- | --- |
-| Open **map** the first time. | "drawing the map…", then the map in paper colours, legend (**strong**, **maybe**, **several**, **city only, no address**), zoom buttons "+", "−", "⤢" (fit the scope), and the hint "scroll to zoom to street level · tiles from OpenFreeMap". |
+| Open **map** the first time. | "drawing the map…", then the map in paper colours, legend (**strong**, **maybe**, **several**, **city only, no address**), zoom buttons "+", "−", "⤢" (fit the scope), and, on a wide window (more than 1180 px, drawer closed), the hint "scroll to zoom to street level · tiles from OpenFreeMap". |
 | Hover a row. | Its pin is outlined. Hover a pin: its rows are outlined. |
 | Click a pin of one job. | The drawer opens over the map, the row is selected and scrolled into view. |
 | Click a pin of several jobs at one office ("88 ×3 Name"). | The list narrows to those jobs and a chip appears: "showing 3 at <address> ×". Click the × (label "Show all the matches again") to undo. |
@@ -262,6 +262,8 @@ Offline map (optional): put a `map.pmtiles` file in the data folder, reload. `GE
 | Press Escape, or click the close button ("Close the match"). | The drawer closes and focus returns to the row. The list does not scroll. |
 | Open a strong match with a blue dot. | The dot goes. |
 | Flags | "ad closed" (the feed no longer lists it), "old score" with **score again** (your profile changed since; **$** 1 call), "title only" (no text could be had, so only title, company and place were scored). |
+| Open `#today/match/ID` with the id of a match in the list (Sources > Postings links there: the golem score of a posting). | Today opens with that match's drawer open. Close it: the address goes back to `#today`. |
+| Open `#today/match/99999` (an id that does not exist). | Today opens as usual and says in one line under the brief: "Match 99999 is not in the current view. ..." No error page, no drawer. |
 | Click **To pipeline**. | The drawer closes, a toast "On the pipeline at "saved"." The row leaves the list (it is on the board). |
 | Click **Not for me**. | Toast "Hidden. The "dismissed" filter brings it back." The row leaves the list. |
 | **dismissed** filter, open the match, click **Bring it back**. | Toast "Back in the list." |
