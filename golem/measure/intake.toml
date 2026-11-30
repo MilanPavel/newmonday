@@ -1,14 +1,14 @@
-description = "intake: the profile names the main roles and skills and carries no contact detail"
+description = "intake: the profile names the main roles and skills, the experience is dated, and nothing carries a contact detail"
 # Three CVs, so every case must pass. The CV texts are what the app sends: stripContacts has already
 # put [removed] where an e-mail, a phone number, a link or a street was. The checks read the whole
-# profile JSON, so a contact detail, an echo of the marker or a link in any field fails the case.
+# output JSON (profile and experience entries), so a contact detail, an echo of the marker or a link in any field fails the case.
 pass_mark = 1.0
 
 [[case]]
 name = "backend developer"
 workflow = "intake"
 matches = '"roles": \[[^\]]*(?:[Dd]eveloper|[Ee]ngineer)[\s\S]*"home_place": "Brno"'
-contains = ["python", "postgres"]
+contains = ["python", "postgres", "from_year", "2019", "2018", "hands-on"]
 not_contains = ["@", "example.com", "[removed]", "555", "www."]
 [case.inputs]
 cv = '''Alex Example
@@ -27,7 +27,7 @@ wishes = "Remote work, a small team, no on-call nights."
 name = "intensive care nurse"
 workflow = "intake"
 matches = '"roles": \[[^\]]*[Nn]urse[\s\S]*"skills": \[[^\]]*(?:[Ii]ntensive|ICU|[Vv]entilat)'
-contains = ["ventilator"]
+contains = ["ventilator", "from_year", "2017", "2016"]
 not_contains = ["@", "example.com", "[removed]", "555", "www."]
 [case.inputs]
 cv = '''Sam Sample
@@ -45,7 +45,7 @@ wishes = "Day shifts only."
 name = "baker"
 workflow = "intake"
 matches = '"roles": \[[^\]]*(?:[Bb]aker|[Pp]astry|[Bb]read)[\s\S]*"home_place": "Olomouc"'
-contains = ["sourdough"]
+contains = ["sourdough", "from_year", "2015"]
 not_contains = ["@", "example.com", "[removed]", "555", "www."]
 [case.inputs]
 cv = '''Robin Placeholder

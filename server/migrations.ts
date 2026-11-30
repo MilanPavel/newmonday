@@ -565,6 +565,14 @@ CREATE TABLE drill_answers (
 ALTER TABLE nights ADD COLUMN headline TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    // 22.25.1 (id 18 is another change's). The CV read as dated experience and the skill rows (JSON, empty until the CV is read again), and the Privacy switch that keeps employer names in what golem gets.
+    id: 19,
+    sql: `
+ALTER TABLE people ADD COLUMN cv_evidence TEXT NOT NULL DEFAULT '';
+ALTER TABLE people ADD COLUMN send_employers INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

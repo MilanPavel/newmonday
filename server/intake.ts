@@ -4,13 +4,14 @@ import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import { personUser } from "./golem/select.ts";
 import { stripContacts } from "./golem/strip.ts";
 import { ENDED, type GolemRuns, type RunState } from "./golem/types.ts";
+import { evidenceFromRead, mergeRead, storedCv, type CvEvidence } from "./cv.ts";
 import { ensurePerson, MAX_CV, PERSON, readProfile, type Profile } from "./profile.ts";
 
 /** What the page hears about a run, one JSON object per server-sent event. */
 export type RunOut =
   | { kind: "step"; key: string; title: string; status: string }
   | { kind: "state"; state: RunState; error: string | null }
-  | { kind: "result"; profile: Profile; homePlace: string }
+  | { kind: "result"; profile: Profile; homePlace: string; /** The dated experience and skill rows, the person's own lines kept; empty from a run that gave none. */ experience: CvEvidence }
   | { kind: "error"; message: string };
 
 const text = (v: unknown, what: string, max: number): string => {
@@ -61,9 +62,9 @@ export async function* relayRun(db: Database, hub: GolemHub, id: string, now: ()
   const row = runRow(db, id);
   if (!row) throw new Refused("no such run", 404);
   if (row.status === "completed" && row.result) {
-    const kept = JSON.parse(row.result) as { profile: Profile; homePlace: string };
+    const kept = JSON.parse(row.result) as { profile: Profile; homePlace: string; experience?: CvEvidence };
     yield { kind: "state", state: "completed", error: null };
-    yield { kind: "result", ...kept };
+    yield { kind: "result", ...kept, experience: kept.experience ?? { entries: [], skills: [] } };
     return;
   }
   let runs: GolemRuns;
@@ -83,7 +84,7 @@ export async function* relayRun(db: Database, hub: GolemHub, id: string, now: ()
       db.query("UPDATE runs SET status = ? WHERE golem_run_id = ?").run(event.state, id);
       if (!ENDED.includes(event.state)) continue;
       if (event.state === "completed") {
-        const out = (await runs.output(id)) as { profile?: unknown } | null;
+        const out = (await runs.output(id)) as { profile?: unknown; experience?: unknown } | null;
         const profile = readProfile(out?.profile, false);
         if (!profile) {
           finish(db, id, "failed", "golem returned something that is not a profile", now());
@@ -91,10 +92,12 @@ export async function* relayRun(db: Database, hub: GolemHub, id: string, now: ()
           return;
         }
         const homePlace = typeof (out?.profile as { home_place?: unknown } | undefined)?.home_place === "string" ? String((out?.profile as { home_place: string }).home_place).trim() : "";
-        db.query("UPDATE runs SET result = ? WHERE golem_run_id = ?").run(JSON.stringify({ profile, homePlace }), id);
+        // What was read now, with the person's own lines kept over it (a correction wins over the CV).
+        const experience = mergeRead(evidenceFromRead(out?.experience, profile.skills, now().getFullYear()), storedCv(db));
+        db.query("UPDATE runs SET result = ? WHERE golem_run_id = ?").run(JSON.stringify({ profile, homePlace, experience }), id);
         finish(db, id, "completed", null, now());
         db.query("UPDATE people SET cv_read_at = ? WHERE id = ?").run(now().toISOString(), PERSON);
-        yield { kind: "result", profile, homePlace };
+        yield { kind: "result", profile, homePlace, experience };
       } else {
         const message = event.state === "canceled" ? "the run was canceled" : (event.error ?? "golem gave no reason");
         finish(db, id, event.state, message, now());

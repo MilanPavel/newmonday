@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { Refused } from "./applications.ts";
+import { EMPTY_CV, readCv, type CvEvidence } from "./cv.ts";
 import { isScope, resolveHome, SCOPES } from "./feeds/home.ts";
 import { gazetteer, NEAR_KM, readText } from "./feeds/places.ts";
 import { syncHome } from "./feeds/store.ts";
@@ -53,11 +54,11 @@ export function readProfile(raw: unknown, strict: boolean): Profile | null {
   return out;
 }
 
-type Stored = { profile: Profile; place: string; scope: string; radius: number; cv: string; cvName: string; cvStoredAt: string | null; cvReadAt: string | null; wishes: string; confirmedAt: string | null; version: number; savedAt: string | null; nightBudget: number; nightHour: number; mcpSearches: number };
+type Stored = { profile: Profile; place: string; scope: string; radius: number; cv: string; cvName: string; cvStoredAt: string | null; cvReadAt: string | null; wishes: string; confirmedAt: string | null; version: number; savedAt: string | null; nightBudget: number; nightHour: number; mcpSearches: number; evidence: string; sendEmployers: number };
 
 export function stored(db: Database): Stored | null {
   const row = db
-    .query("SELECT profile, home_place AS place, scope, radius_km AS radius, cv, cv_name AS cvName, cv_stored_at AS cvStoredAt, cv_read_at AS cvReadAt, wishes, confirmed_at AS confirmedAt, profile_version AS version, profile_saved_at AS savedAt, night_budget AS nightBudget, night_hour AS nightHour, mcp_searches AS mcpSearches FROM people ORDER BY id LIMIT 1")
+    .query("SELECT profile, home_place AS place, scope, radius_km AS radius, cv, cv_name AS cvName, cv_stored_at AS cvStoredAt, cv_read_at AS cvReadAt, wishes, confirmed_at AS confirmedAt, profile_version AS version, profile_saved_at AS savedAt, night_budget AS nightBudget, night_hour AS nightHour, mcp_searches AS mcpSearches, cv_evidence AS evidence, send_employers AS sendEmployers FROM people ORDER BY id LIMIT 1")
     .get() as (Omit<Stored, "profile"> & { profile: string }) | null;
   if (!row) return null;
   let profile = EMPTY_PROFILE;
@@ -80,11 +81,23 @@ export type ProfileView = {
   wishes: string;
   /** The night shift: how many postings golem may score a night (0 is off), the hour it starts (local time) and how many searches a day each job site is asked (0 is off). */
   night: { budget: number; hour: number; mcpSearches: number };
+  /** What the CV shows as dated work: entries and skill rows, empty until the CV is read (again). The person's own lines have `edited`. */
+  experience: CvEvidence;
+  /** Privacy: true keeps the employers' names in what golem gets of the experience; the default removes them. */
+  sendEmployers: boolean;
+};
+
+const readEvidence = (json: string): CvEvidence => {
+  try {
+    return json ? readCv(JSON.parse(json), false) : { entries: [], skills: [] };
+  } catch {
+    return { entries: [], skills: [] };
+  }
 };
 
 export function profileView(db: Database): ProfileView {
   const row = stored(db);
-  if (!row) return { onboarded: false, home: { place: "", scope: "near", radiusKm: NEAR_KM, readable: false, lat: null, lon: null }, profile: EMPTY_PROFILE, version: { n: 0, savedAt: null, old: 0 }, cv: null, wishes: "", night: { budget: DEFAULT_BUDGET, hour: DEFAULT_HOUR, mcpSearches: DEFAULT_SEARCHES } };
+  if (!row) return { onboarded: false, home: { place: "", scope: "near", radiusKm: NEAR_KM, readable: false, lat: null, lon: null }, profile: EMPTY_PROFILE, version: { n: 0, savedAt: null, old: 0 }, cv: null, wishes: "", night: { budget: DEFAULT_BUDGET, hour: DEFAULT_HOUR, mcpSearches: DEFAULT_SEARCHES }, experience: EMPTY_CV, sendEmployers: false };
   const at = readText(row.place, gazetteer()).places.find((p) => p.lat !== null && p.lon !== null);
   const old = (db.query("SELECT COUNT(*) AS n FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND m.state = 'new' AND p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = m.person) AND m.profile_version <> ?").get(PERSON, row.version) as { n: number }).n;
   return {
@@ -95,6 +108,8 @@ export function profileView(db: Database): ProfileView {
     cv: row.cv ? { name: row.cvName, chars: row.cv.length, bytes: new TextEncoder().encode(row.cv).length, storedAt: row.cvStoredAt, readAt: row.cvReadAt } : null,
     wishes: row.wishes,
     night: { budget: row.nightBudget, hour: row.nightHour, mcpSearches: row.mcpSearches },
+    experience: readEvidence(row.evidence),
+    sendEmployers: row.sendEmployers === 1,
   };
 }
 
@@ -148,6 +163,16 @@ export function saveProfile(db: Database, body: unknown, now: Date): Saved {
     if (typeof h !== "number" || !Number.isInteger(h) || h < 0 || h > 23) throw new Refused("the night shift starts at a whole hour from 0 to 23");
     sets.push("night_hour = ?");
     args.push(h);
+  }
+  // The CV's experience and skill rows, and the Privacy switch. Neither changes the profile's version.
+  if (body["experience"] !== undefined) {
+    sets.push("cv_evidence = ?");
+    args.push(JSON.stringify(readCv(body["experience"], true)));
+  }
+  if (body["sendEmployers"] !== undefined) {
+    if (typeof body["sendEmployers"] !== "boolean") throw new Refused("sendEmployers must be true or false");
+    sets.push("send_employers = ?");
+    args.push(body["sendEmployers"] ? 1 : 0);
   }
   if (body["profile"] !== undefined) {
     const profile = readProfile(body["profile"], true);

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, cancelRun, followRun, startIntake, type Profile, type RunOut } from "./api.ts";
+import { ApiError, cancelRun, EMPTY_CV, followRun, startIntake, type CvEvidence, type Profile, type RunOut } from "./api.ts";
 
 export type Step = { key: string; title: string; status: string };
 
 export type IntakeState =
   | { phase: "idle" }
   | { phase: "running"; steps: Step[]; run: string | null }
-  | { phase: "done"; steps: Step[]; profile: Profile; homePlace: string }
+  | { phase: "done"; steps: Step[]; profile: Profile; homePlace: string; experience: CvEvidence }
   | { phase: "failed"; steps: Step[]; message: string; golemDown: boolean };
 
 const steps = (s: IntakeState): Step[] => (s.phase === "idle" ? [] : s.steps);
@@ -18,7 +18,7 @@ function reduce(s: IntakeState, out: RunOut): IntakeState {
     const next = { key: out.key, title: out.title, status: out.status };
     return { ...s, steps: at < 0 ? [...s.steps, next] : s.steps.map((x, i) => (i === at ? next : x)) };
   }
-  if (out.kind === "result") return { phase: "done", steps: s.steps, profile: out.profile, homePlace: out.homePlace };
+  if (out.kind === "result") return { phase: "done", steps: s.steps, profile: out.profile, homePlace: out.homePlace, experience: out.experience ?? EMPTY_CV };
   if (out.kind === "error") return { phase: "failed", steps: s.steps, message: out.message, golemDown: false };
   return s;
 }

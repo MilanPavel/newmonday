@@ -50,6 +50,24 @@ PROFILE = {
     "wishes": ["remote"],
     "avoid": ["crunch"],
 }
+EXPERIENCE = [
+    {
+        "what": "Built the booking API",
+        "employer": "Birchfield Example s.r.o.",
+        "tech": ["python", "sql"],
+        "from_year": 2019,
+        "to_year": None,
+        "kind": "hands-on",
+    },
+    {
+        "what": "Led four developers",
+        "employer": "Example Web Studio",
+        "tech": ["php"],
+        "from_year": 2015,
+        "to_year": 2018,
+        "kind": "lead",
+    },
+]
 SCORE = {"score": 82, "reasons": ["python"], "gaps": ["go"], "verdict": "strong"}
 DRAFT = {
     "cv_changes": [{"section": "Profile", "before": "a", "after": "b", "reason": "the posting"}],
@@ -266,19 +284,46 @@ def test_nightly_scout_asks_what_score_one_asks() -> None:
 
 
 async def test_intake_writes_a_profile(build: Callable[[dict[str, Any]], World]) -> None:
-    world = build({"write their profile": PROFILE})
+    world = build({"write their profile": {"profile": PROFILE, "experience": EXPERIENCE}})
     run_id = await world.start(
         world.service(), "intake", {"cv": "Six years of Python.", "wishes": "remote"}
     )
     await world.until(run_id, "done")
-    assert await world.result(run_id) == {"profile": PROFILE}
+    assert await world.result(run_id) == {"profile": PROFILE, "experience": EXPERIENCE}
     assert world.model.wishes == [None]
+    # the prompt asks for dated experience, and for nothing invented
+    assert "experience" in world.model.prompts[0]
+    assert "never invent" in world.model.prompts[0].lower()
+
+
+async def test_intake_accepts_a_cv_with_no_dated_work(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    world = build({"write their profile": {"profile": PROFILE, "experience": []}})
+    run_id = await world.start(world.service(), "intake", {"cv": "A short CV."})
+    await world.until(run_id, "done")
+    assert (await world.result(run_id))["experience"] == []
+
+
+async def test_intake_fails_on_an_experience_that_does_not_fit(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    for bad in (
+        {**EXPERIENCE[0], "kind": "boss"},
+        {**EXPERIENCE[0], "from_year": "then"},
+        {**EXPERIENCE[0], "from_year": 1800},
+    ):
+        world = build({"write their profile": {"profile": PROFILE, "experience": [bad]}})
+        run_id = await world.start(world.service(), "intake", {"cv": "x"})
+        assert "does not fit the schema" in await world.failure(run_id)
 
 
 async def test_intake_fails_on_an_answer_that_does_not_fit(
     build: Callable[[dict[str, Any]], World],
 ) -> None:
-    world = build({"write their profile": {**PROFILE, "years": "many"}})
+    world = build(
+        {"write their profile": {"profile": {**PROFILE, "years": "many"}, "experience": []}}
+    )
     run_id = await world.start(world.service(), "intake", {"cv": "x"})
     assert "does not fit the schema" in await world.failure(run_id)
 

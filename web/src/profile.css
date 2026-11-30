@@ -949,3 +949,103 @@
     bottom: 128px;
   }
 }
+
+/* the CV's dated experience and skill rows (22.25.1) */
+.pf-xp {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.pf-xp h3 {
+  margin: 0 0 4px;
+}
+.pf-xp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 16px 0 8px;
+}
+.pf-xp-head h4 {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.pf-xp-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.pf-xp-list li {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.pf-xp-list li.mine {
+  border-left: 3px solid var(--accent);
+}
+.pf-xp-list .xa {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.pf-xp-list .xb {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto 40px;
+  gap: 10px;
+  align-items: center;
+}
+.pf-xp-list .xb label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--faint);
+  font-size: 11px;
+}
+.pf-in.yr {
+  width: 72px;
+}
+.pf-xp .src {
+  color: var(--faint);
+  font-size: 11px;
+}
+.pf-x {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--faint);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.pf-x:hover {
+  color: var(--rose);
+}
+.pf-sk {
+  width: 100%;
+  border-collapse: collapse;
+}
+.pf-sk th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+  padding: 0 8px 6px 0;
+}
+.pf-sk td {
+  padding: 4px 8px 4px 0;
+  border-top: 1px solid var(--line);
+}
+.pf-sk td:first-child {
+  width: 38%;
+}

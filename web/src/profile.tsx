@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApiError, SCOPES, type Profile, type Scope, type Stats } from "./api.ts";
+import { ApiError, SCOPES, type CvEvidence, type Profile, type Scope, type Stats } from "./api.ts";
+import { CvExperience } from "./cv-experience.tsx";
 import { CvInput } from "./fields.tsx";
 import { RunSteps, useIntake } from "./intake.tsx";
 import { fetchMapInfo, mapTilesText, type MapInfo } from "./map-api.ts";
@@ -11,11 +12,11 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // ---- the draft: what is on the page, against what is saved -----------------------------------------------------------
 
-type Draft = { profile: Profile; home: string; scope: Scope; radius: number; hour: number; budget: number; searches: number };
+type Draft = { profile: Profile; home: string; scope: Scope; radius: number; hour: number; budget: number; searches: number; experience: CvEvidence; sendEmployers: boolean };
 
-const draftOf = (v: ProfileFull): Draft => ({ profile: v.profile, home: v.home.place, scope: v.home.scope, radius: v.home.radiusKm, hour: v.night.hour, budget: v.night.budget, searches: v.night.mcpSearches });
+const draftOf = (v: ProfileFull): Draft => ({ profile: v.profile, home: v.home.place, scope: v.home.scope, radius: v.home.radiusKm, hour: v.night.hour, budget: v.night.budget, searches: v.night.mcpSearches, experience: v.experience, sendEmployers: v.sendEmployers });
 
-type Key = "roles" | "skills" | "years" | "languages" | "wishes" | "avoid" | "home" | "scope" | "radius" | "hour" | "budget" | "searches";
+type Key = "roles" | "skills" | "years" | "languages" | "wishes" | "avoid" | "home" | "scope" | "radius" | "hour" | "budget" | "searches" | "experience" | "employers";
 const PROFILE_KEYS = ["roles", "skills", "years", "languages", "wishes", "avoid"] as const;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -28,13 +29,15 @@ export function changesOf(d: Draft, s: Draft): Key[] {
   if (d.hour !== s.hour) out.push("hour");
   if (d.budget !== s.budget) out.push("budget");
   if (d.searches !== s.searches) out.push("searches");
+  if (!same(d.experience, s.experience)) out.push("experience");
+  if (d.sendEmployers !== s.sendEmployers) out.push("employers");
   return out;
 }
 
 /** What saving these changes does, in the words of the page. */
 export function savingDoes(keys: Key[]): string {
   const any = (ks: readonly Key[]) => keys.some((k) => ks.includes(k));
-  const parts = [any(["roles", "home", "radius"]) ? "sorts every posting again" : "", any(PROFILE_KEYS) ? "marks older scores “old”" : "", any(["hour", "budget", "searches"]) ? "sets the next night shift" : "", any(["scope"]) ? "changes the default look" : ""].filter(Boolean);
+  const parts = [any(["roles", "home", "radius"]) ? "sorts every posting again" : "", any(PROFILE_KEYS) ? "marks older scores “old”" : "", any(["hour", "budget", "searches"]) ? "sets the next night shift" : "", any(["scope"]) ? "changes the default look" : "", any(["experience", "employers"]) ? "keeps your CV lines and privacy choice" : ""].filter(Boolean);
   if (!parts.length) return "";
   return `saving ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}`;
 }
@@ -169,7 +172,7 @@ function Where({ view, draft, set, impact, impactFailed, cities }: { view: Profi
   );
 }
 
-function Cv({ view, cv, refresh, onUse }: { view: ProfileFull; cv: ProfileFull["cv"]; refresh: () => void; onUse: (p: Profile) => void }) {
+function Cv({ view, draft, cv, refresh, onUse, onExperience }: { view: ProfileFull; draft: Draft; cv: ProfileFull["cv"]; refresh: () => void; onUse: (p: Profile, e: CvEvidence | null) => void; onExperience: (e: CvEvidence) => void }) {
   const intake = useIntake();
   const [replace, setReplace] = useState(false);
   const [text, setText] = useState("");
@@ -207,7 +210,10 @@ function Cv({ view, cv, refresh, onUse }: { view: ProfileFull; cv: ProfileFull["
   };
   const ext = (cv?.name.match(/\.([a-z0-9]{1,4})$/i)?.[1] ?? "cv").toUpperCase();
   const meta = [bytesOf(cv?.bytes ?? 0), shortDate(cv?.storedAt ?? null) ? `stored ${shortDate(cv?.storedAt ?? null)}` : "", shortDate(cv?.readAt ?? null) ? `read by golem ${shortDate(cv?.readAt ?? null)}` : "not read by golem yet", "PDF comes later"].filter(Boolean).join(" · ");
+  const proposedExp = state.phase === "done" ? state.experience : null;
+  const expChanged = proposedExp !== null && !same(proposedExp, draft.experience);
   const changed = proposed ? PROFILE_FIELDS.filter(([k]) => !same(proposed[k], view.profile[k])) : [];
+  const anyChange = changed.length > 0 || expChanged;
   return (
     <Section id="p-cv" title="Your CV" lead="Kept on this machine. golem sees it with contact details taken out, and only when it reads it.">
       {stored ? (
@@ -292,7 +298,7 @@ function Cv({ view, cv, refresh, onUse }: { view: ProfileFull; cv: ProfileFull["
       {proposed ? (
         <div className="pf-review">
           <h3>What golem read this time</h3>
-          {changed.length ? (
+          {anyChange ? (
             <dl>
               {changed.map(([k, label]) => (
                 <div key={k}>
@@ -300,17 +306,25 @@ function Cv({ view, cv, refresh, onUse }: { view: ProfileFull; cv: ProfileFull["
                   <dd>{k === "years" ? String(proposed.years) : (proposed[k] as string[]).join(", ") || "none"}</dd>
                 </div>
               ))}
+              {expChanged ? (
+                <div>
+                  <dt>CV lines</dt>
+                  <dd>
+                    {proposedExp.entries.length} experience line{proposedExp.entries.length === 1 ? "" : "s"}, {proposedExp.skills.length} skill{proposedExp.skills.length === 1 ? "" : "s"}; your own lines kept
+                  </dd>
+                </div>
+              ) : null}
             </dl>
           ) : (
             <p className="pf-hint">It matches your profile. Nothing to change.</p>
           )}
           <div className="row">
-            {changed.length ? (
+            {anyChange ? (
               <button
                 type="button"
                 className="pf-btn primary"
                 onClick={() => {
-                  onUse(proposed);
+                  onUse(proposed, proposedExp);
                   setProposal(null);
                   intake.reset();
                 }}
@@ -326,12 +340,13 @@ function Cv({ view, cv, refresh, onUse }: { view: ProfileFull; cv: ProfileFull["
                 intake.reset();
               }}
             >
-              {changed.length ? "Keep mine" : "Close"}
+              {anyChange ? "Keep mine" : "Close"}
             </button>
           </div>
-          {changed.length ? <p className="pf-hint">They go into the fields above. Nothing is saved until you press “Save profile”.</p> : null}
+          {anyChange ? <p className="pf-hint">They go into the fields above. Nothing is saved until you press “Save profile”.</p> : null}
         </div>
       ) : null}
+      {stored || draft.experience.entries.length || draft.experience.skills.length ? <CvExperience value={draft.experience} onChange={onExperience} /> : null}
     </Section>
   );
 }
@@ -380,6 +395,7 @@ function Night({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) => void 
 
 const GOES: [boolean, string][] = [
   [true, "your profile fields above, to golem"],
+  [true, "your CV lines (what you did, technologies, years), without employer names unless you keep them"],
   [false, "your CV's contact details"],
   [true, "each posting's text, to golem"],
   [false, "your home place"],
@@ -463,7 +479,7 @@ function DeleteDialog({ info, onClose, onDone }: { info: DataInfo | null; onClos
   );
 }
 
-function Data({ stats, live, onDeleted }: { stats: Stats; live: boolean; onDeleted: () => void }) {
+function Data({ stats, live, onDeleted, draft, set }: { stats: Stats; live: boolean; onDeleted: () => void; draft: Draft; set: (p: Partial<Draft>) => void }) {
   const [info, setInfo] = useState<DataInfo | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [tiles, setTiles] = useState<MapInfo["tiles"] | "failed" | null>(null);
@@ -547,6 +563,19 @@ function Data({ stats, live, onDeleted }: { stats: Stats; live: boolean; onDelet
           </li>
         ))}
       </ul>
+      <Row label="Employer names">
+        <div className="pf-seg" role="group" aria-label="Employer names in the CV lines golem gets">
+          <button type="button" aria-pressed={!draft.sendEmployers} className={!draft.sendEmployers ? "on" : undefined} onClick={() => set({ sendEmployers: false })}>
+            removed
+          </button>
+          <button type="button" aria-pressed={draft.sendEmployers} className={draft.sendEmployers ? "on" : undefined} onClick={() => set({ sendEmployers: true })}>
+            kept
+          </button>
+        </div>
+        <p className="pf-hint">
+          Your experience lines go to golem to judge a posting, with the years and technologies but not your name, contacts, home town or salary floor. Employer names are left out unless you keep them here.
+        </p>
+      </Row>
       <Row label="Map tiles">
         <p className="pf-line">{tiles === null ? "Reading which tiles this server uses…" : tiles === "failed" ? "Could not read which tiles this server uses. Nothing is sent to an employer." : mapTilesText(tiles)}</p>
       </Row>
@@ -696,6 +725,8 @@ export function ProfileScreen({ onChange, stats, live }: { onChange: () => void;
     if (changed.includes("home")) edit.home = draft.home.trim();
     if (changed.includes("scope")) edit.scope = draft.scope;
     if (changed.includes("radius")) edit.radiusKm = draft.radius;
+    if (changed.includes("experience")) edit.experience = draft.experience;
+    if (changed.includes("employers")) edit.sendEmployers = draft.sendEmployers;
     if (changed.includes("budget")) edit.nightBudget = draft.budget;
     if (changed.includes("hour")) edit.nightHour = draft.hour;
     if (changed.includes("searches")) edit.mcpSearches = draft.searches;
@@ -782,12 +813,12 @@ export function ProfileScreen({ onChange, stats, live }: { onChange: () => void;
         <div className="pf-col">
           <AboutYou view={view} draft={draft} set={set} impact={impact.data} country={country} />
           <Where view={view} draft={draft} set={set} impact={impact.data} impactFailed={impact.failed} cities={cities} />
-          <Cv view={view} cv={cv} refresh={load} onUse={(profile) => {
-              set({ profile });
+          <Cv view={view} draft={draft} cv={cv} refresh={load} onExperience={(experience) => set({ experience })} onUse={(profile, experience) => {
+              set({ profile, ...(experience ? { experience } : {}) });
               shout({ ok: true, text: "Added to the fields above. Press “Save profile” to keep them." });
             }} />
           <Night draft={draft} set={set} />
-          <Data stats={stats} live={live} onDeleted={deleted} />
+          <Data stats={stats} live={live} onDeleted={deleted} draft={draft} set={set} />
         </div>
       </div>
       {dirty ? (

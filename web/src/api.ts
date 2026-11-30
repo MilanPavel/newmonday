@@ -134,6 +134,14 @@ export const deleteApplication = (id: number) => send("DELETE", `/api/applicatio
 export type Profile = { roles: string[]; skills: string[]; years: number; languages: string[]; wishes: string[]; avoid: string[] };
 export const EMPTY_PROFILE: Profile = { roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [] };
 
+/** The CV as dated work (22.25.1). `to` null means it goes on; `edited` marks the person's own lines, which a re-read keeps. */
+export type Kind = "hands-on" | "lead" | "management" | "research";
+export type Depth = "daily" | "worked" | "basics";
+export type CvEntry = { what: string; employer: string; tech: string[]; from: number; to: number | null; kind: Kind; edited: boolean };
+export type CvSkill = { name: string; depth: Depth; last: number | null; edited: boolean };
+export type CvEvidence = { entries: CvEntry[]; skills: CvSkill[] };
+export const EMPTY_CV: CvEvidence = { entries: [], skills: [] };
+
 export type ProfileView = {
   onboarded: boolean;
   home: { place: string; scope: Scope; radiusKm: number; readable: boolean };
@@ -173,7 +181,7 @@ export async function fetchProfile(): Promise<ProfileView> {
   if (!isProfileView(v)) throw new ApiError("/api/profile: not the answer expected");
   return v;
 }
-export type ProfileSave = { home?: string; scope?: Scope; radiusKm?: number; nightBudget?: number; nightHour?: number; profile?: Profile };
+export type ProfileSave = { home?: string; scope?: Scope; radiusKm?: number; nightBudget?: number; nightHour?: number; profile?: Profile; experience?: CvEvidence; sendEmployers?: boolean };
 export const saveProfile = (save: ProfileSave) => call<ProfileView & { reclassified: boolean }>("PUT", "/api/profile", save);
 export const searchPlaces = async (q: string) => (await call<{ places: PlaceHit[] }>("GET", `/api/places?q=${encodeURIComponent(q)}`)).places;
 export const startIntake = async (body: { cv?: string; cvName?: string; wishes?: string }) => (await call<{ run: string }>("POST", "/api/intake", body)).run;
@@ -183,7 +191,7 @@ export const cancelRun = (id: string) => call<{ canceled: boolean }>("POST", `/a
 export type RunOut =
   | { kind: "step"; key: string; title: string; status: string }
   | { kind: "state"; state: string; error: string | null }
-  | { kind: "result"; profile: Profile; homePlace: string }
+  | { kind: "result"; profile: Profile; homePlace: string; experience?: CvEvidence }
   | { kind: "error"; message: string };
 
 /** Follow a run's server-sent events until the run ends or `signal` aborts. */
