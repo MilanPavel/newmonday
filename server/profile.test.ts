@@ -82,7 +82,7 @@ describe("the first run", () => {
     const before = (await json("GET", "/api/profile")).body;
     expect(before["onboarded"]).toBe(false);
     expect(before["profile"]["roles"]).toEqual([]);
-    expect(before["cv"]).toEqual({ name: "cv.txt", chars: CV.length });
+    expect(before["cv"]).toMatchObject({ name: "cv.txt", chars: CV.length });
 
     // Confirming saves it.
     const confirmed = await json("PUT", "/api/profile", { profile: { ...(seen[3]?.["profile"] as object), roles: ["Data Engineer", "Analytics Engineer"] } });

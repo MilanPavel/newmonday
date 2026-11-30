@@ -31,7 +31,7 @@ export async function startIntake(db: Database, hub: GolemHub, body: unknown, no
   const name = text(b["cvName"], "the CV's file name", 120);
   const wishes = b["wishes"] === undefined ? undefined : text(b["wishes"], "wishes", 4000);
   ensurePerson(db);
-  if (given.trim()) db.query("UPDATE people SET cv = ?, cv_name = ? WHERE id = ?").run(given, name, PERSON);
+  if (given.trim()) db.query("UPDATE people SET cv = ?, cv_name = ?, cv_stored_at = ? WHERE id = ?").run(given, name, now.toISOString(), PERSON);
   if (wishes !== undefined) db.query("UPDATE people SET wishes = ? WHERE id = ?").run(wishes, PERSON);
   const row = db.query("SELECT cv, wishes FROM people WHERE id = ?").get(PERSON) as { cv: string; wishes: string };
   if (!row.cv.trim()) throw new Refused("a CV is needed: paste its text or choose a .txt or .md file");
@@ -93,6 +93,7 @@ export async function* relayRun(db: Database, hub: GolemHub, id: string, now: ()
         const homePlace = typeof (out?.profile as { home_place?: unknown } | undefined)?.home_place === "string" ? String((out?.profile as { home_place: string }).home_place).trim() : "";
         db.query("UPDATE runs SET result = ? WHERE golem_run_id = ?").run(JSON.stringify({ profile, homePlace }), id);
         finish(db, id, "completed", null, now());
+        db.query("UPDATE people SET cv_read_at = ? WHERE id = ?").run(now().toISOString(), PERSON);
         yield { kind: "result", profile, homePlace };
       } else {
         const message = event.state === "canceled" ? "the run was canceled" : (event.error ?? "golem gave no reason");

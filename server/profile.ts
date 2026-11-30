@@ -53,10 +53,12 @@ export function readProfile(raw: unknown, strict: boolean): Profile | null {
   return out;
 }
 
-function stored(db: Database): { profile: Profile; place: string; scope: string; radius: number; cv: string; cvName: string; wishes: string; confirmedAt: string | null; nightBudget: number; nightHour: number; mcpSearches: number } | null {
+type Stored = { profile: Profile; place: string; scope: string; radius: number; cv: string; cvName: string; cvStoredAt: string | null; cvReadAt: string | null; wishes: string; confirmedAt: string | null; version: number; savedAt: string | null; nightBudget: number; nightHour: number; mcpSearches: number };
+
+export function stored(db: Database): Stored | null {
   const row = db
-    .query("SELECT profile, home_place AS place, scope, radius_km AS radius, cv, cv_name AS cvName, wishes, confirmed_at AS confirmedAt, night_budget AS nightBudget, night_hour AS nightHour, mcp_searches AS mcpSearches FROM people ORDER BY id LIMIT 1")
-    .get() as { profile: string; place: string; scope: string; radius: number; cv: string; cvName: string; wishes: string; confirmedAt: string | null; nightBudget: number; nightHour: number; mcpSearches: number } | null;
+    .query("SELECT profile, home_place AS place, scope, radius_km AS radius, cv, cv_name AS cvName, cv_stored_at AS cvStoredAt, cv_read_at AS cvReadAt, wishes, confirmed_at AS confirmedAt, profile_version AS version, profile_saved_at AS savedAt, night_budget AS nightBudget, night_hour AS nightHour, mcp_searches AS mcpSearches FROM people ORDER BY id LIMIT 1")
+    .get() as (Omit<Stored, "profile"> & { profile: string }) | null;
   if (!row) return null;
   let profile = EMPTY_PROFILE;
   try {
@@ -70,9 +72,11 @@ function stored(db: Database): { profile: Profile; place: string; scope: string;
 export type ProfileView = {
   /** True once the person has confirmed or typed a profile. Until then the page offers the first run. */
   onboarded: boolean;
-  home: { place: string; scope: string; radiusKm: number; /** The gazetteer reads the place. */ readable: boolean };
+  home: { place: string; scope: string; radiusKm: number; /** The gazetteer reads the place. */ readable: boolean; /** Where the home is, for the small map on this machine; null when the place is not read. It is never sent to golem. */ lat: number | null; lon: number | null };
   profile: Profile;
-  cv: { name: string; chars: number } | null;
+  /** The profile's version (0 until one is saved), when it last changed, and how many open scores were made with an older one ("old"). */
+  version: { n: number; savedAt: string | null; old: number };
+  cv: { name: string; chars: number; bytes: number; storedAt: string | null; readAt: string | null } | null;
   wishes: string;
   /** The night shift: how many postings golem may score a night (0 is off), the hour it starts (local time) and how many searches a day each job site is asked (0 is off). */
   night: { budget: number; hour: number; mcpSearches: number };
@@ -80,13 +84,15 @@ export type ProfileView = {
 
 export function profileView(db: Database): ProfileView {
   const row = stored(db);
-  if (!row) return { onboarded: false, home: { place: "", scope: "near", radiusKm: NEAR_KM, readable: false }, profile: EMPTY_PROFILE, cv: null, wishes: "", night: { budget: DEFAULT_BUDGET, hour: DEFAULT_HOUR, mcpSearches: DEFAULT_SEARCHES } };
-  const readable = readText(row.place, gazetteer()).places.some((p) => p.lat !== null);
+  if (!row) return { onboarded: false, home: { place: "", scope: "near", radiusKm: NEAR_KM, readable: false, lat: null, lon: null }, profile: EMPTY_PROFILE, version: { n: 0, savedAt: null, old: 0 }, cv: null, wishes: "", night: { budget: DEFAULT_BUDGET, hour: DEFAULT_HOUR, mcpSearches: DEFAULT_SEARCHES } };
+  const at = readText(row.place, gazetteer()).places.find((p) => p.lat !== null && p.lon !== null);
+  const old = (db.query("SELECT COUNT(*) AS n FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND m.state = 'new' AND p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = m.person) AND m.profile_version <> ?").get(PERSON, row.version) as { n: number }).n;
   return {
     onboarded: row.confirmedAt !== null,
-    home: { place: row.place, scope: row.scope, radiusKm: row.radius, readable },
+    home: { place: row.place, scope: row.scope, radiusKm: row.radius, readable: at !== undefined, lat: at?.lat ?? null, lon: at?.lon ?? null },
     profile: row.profile,
-    cv: row.cv ? { name: row.cvName, chars: row.cv.length } : null,
+    version: { n: row.version, savedAt: row.savedAt, old },
+    cv: row.cv ? { name: row.cvName, chars: row.cv.length, bytes: new TextEncoder().encode(row.cv).length, storedAt: row.cvStoredAt, readAt: row.cvReadAt } : null,
     wishes: row.wishes,
     night: { budget: row.nightBudget, hour: row.nightHour, mcpSearches: row.mcpSearches },
   };
@@ -150,7 +156,8 @@ export function saveProfile(db: Database, body: unknown, now: Date): Saved {
     const changed = !before || JSON.stringify(before.profile) !== JSON.stringify(profile);
     sets.push("profile = ?", "confirmed_at = COALESCE(confirmed_at, ?)");
     args.push(JSON.stringify(profile), now.toISOString());
-    if (changed) sets.push("profile_version = profile_version + 1");
+    if (changed) sets.push("profile_version = profile_version + 1", "profile_saved_at = ?");
+    if (changed) args.push(now.toISOString());
   }
   ensurePerson(db);
   if (sets.length) db.query(`UPDATE people SET ${sets.join(", ")} WHERE id = ?`).run(...args, PERSON);

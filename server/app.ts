@@ -5,6 +5,7 @@ import { board, create, dueCount, edit, move, Refused, remove } from "./applicat
 import { dismiss, isSort, isVerdict, listMatches, markSeen, matchDetail, toPipeline } from "./matches.ts";
 import { HourlyRead } from "./hourly.ts";
 import { NightShift, nextRunAt, type Timer } from "./night.ts";
+import { dataRoutes } from "./data.ts";
 import { Debriefs } from "./debrief.ts";
 import { PrepBuilder } from "./prep.ts";
 import { prepRoutes } from "./prep-api.ts";
@@ -479,6 +480,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       throw err;
     }
   };
+  const dataApi = dataRoutes({ db, now, after: () => (syncHome(db, resolveHome(db)), night.rearm()) });
   const prepApi = prepRoutes({ db, hub, now, prep, debriefs, drafter, stream: (events) => eventStream(events) });
   const api = async (req: Request, url: URL): Promise<Response> => {
     const path = url.pathname;
@@ -493,6 +495,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (prep) return prep;
     const rehearse = await rehearsals(req, path, q);
     if (rehearse) return rehearse;
+    const mineData = await dataApi(req, path);
+    if (mineData) return mineData;
     const prepared = await prepApi(req, path, q);
     if (prepared) return prepared;
     const tonight = await nights(req, path);
