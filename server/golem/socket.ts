@@ -89,6 +89,14 @@ export function socketRuns(client: WorkflowClient, folder: string = GOLEM_DIR): 
       if (state !== "completed") throw new Error(`run ${id} is ${state}, it has no output`);
       return got.run.result ?? null;
     },
+    async usage(id) {
+      await client.ready;
+      const got = await client.workflowStatus(id);
+      // A model call is a finished `llm` or `agent` step that names a model; the run's cost is golem's own sum.
+      const calls = (got.steps ?? []).filter((st) => (st.kind === "llm" || st.kind === "agent") && st.model && (st.status === "done" || st.status === "failed"));
+      const cost = typeof got.run.cost_usd === "number" ? got.run.cost_usd : (got.steps ?? []).reduce((n, st) => n + (st.cost_usd ?? 0), 0);
+      return { calls: calls.length, costUsd: cost, model: calls.find((st) => st.model)?.model ?? null };
+    },
     events: (id) => events(client, id, status),
     async cancel(id) {
       await client.ready;

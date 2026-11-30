@@ -31,6 +31,7 @@ export function withLimits(runs: GolemRuns, ms: number): GolemRuns {
     status: (id) => within("status", ms, runs.status(id)),
     output: (id) => within("output", ms, runs.output(id)),
     cancel: (id) => within("cancel", ms, runs.cancel(id)),
+    ...(runs.usage ? { usage: (id: string) => within("usage", ms, runs.usage!(id)) } : {}),
     answer: (id, interrupt, verdict, text) => within("answer", ms, runs.answer(id, interrupt, verdict, text)),
     async *events(id) {
       const it = runs.events(id)[Symbol.asyncIterator]();

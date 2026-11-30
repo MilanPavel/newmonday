@@ -11,6 +11,23 @@ import { finishRun, profilePayload } from "./scoring.ts";
 /** A site that has not answered after this long is given up on; the others go on. */
 export const SITE_TIMEOUT_MS = 180_000;
 
+/** One search call of a site: its words, place, the hits it gave and how many of them no earlier search of the run had. */
+export type SearchRow = { query: string; place: string; remote: boolean; found: number; fresh: number };
+
+/** The searches `mcp_scout` lists for a site (an older workflow lists none). */
+export function readSearches(out: unknown, feed: string): SearchRow[] {
+  const list = typeof out === "object" && out !== null ? (out as { searches?: unknown }).searches : undefined;
+  const rows: SearchRow[] = [];
+  for (const item of Array.isArray(list) ? (list as unknown[]) : []) {
+    if (typeof item !== "object" || item === null) continue;
+    const o = item as Record<string, unknown>;
+    if (o["site"] !== feed || typeof o["query"] !== "string") continue;
+    const n = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+    rows.push({ query: o["query"].slice(0, 120), place: typeof o["place"] === "string" ? o["place"].slice(0, 80) : "", remote: o["remote"] === true, found: n(o["found"]), fresh: n(o["fresh"]) });
+  }
+  return rows;
+}
+
 export type ScoutTrigger = "night" | "manual";
 export type ScoutView = { state: "running" | "done"; trigger: ScoutTrigger; startedAt: string; finishedAt: string | null; sites: SiteRun[] };
 
@@ -38,6 +55,20 @@ export class McpScout {
 
   running(): boolean {
     return this.live?.view.state === "running";
+  }
+
+  /** golem's run ids of the search under way or the last one, one for each site that was started. */
+  readonly runIds: string[] = [];
+  /** The searches each site made in the search under way or the last one, by site id. */
+  readonly searchRows: Record<string, SearchRow[]> = {};
+  private halted = false;
+  private current: { runs: GolemRuns; id: string } | null = null;
+
+  /** Stop now: the run in hand is canceled at golem and the sites not yet tried are left. What was stored stays. */
+  stop(): void {
+    this.halted = true;
+    const c = this.current;
+    if (c) void c.runs.cancel(c.id).catch(() => false);
   }
 
   /** The search under way, else the last one this process made; null before the first. */
@@ -78,6 +109,9 @@ export class McpScout {
     if (this.running()) throw new Refused("a search of the job sites is already running", 409);
     const l: Live = { view: { state: "running", trigger, startedAt: this.now().toISOString(), finishedAt: null, sites: MCP_SITES.map((s) => emptyRun(s)) }, rev: 0, waiters: new Set() };
     this.live = l;
+    this.runIds.length = 0;
+    for (const k of Object.keys(this.searchRows)) delete this.searchRows[k];
+    this.halted = false;
     void this.drive(l).catch(() => undefined);
     return this.view() as ScoutView;
   }
@@ -147,6 +181,10 @@ export class McpScout {
     const remote = SCOPE_CLASSES[person.scope].includes("rok") && !avoid.some((a) => /remote/i.test(a));
     const cap = capOf(db);
     for (const site of live) {
+      if (this.halted) {
+        this.change(l, site, { status: "skipped", reason: "stopped" });
+        continue;
+      }
       const left = cap - searchesToday(db, site.id, this.now());
       if (left <= 0) {
         this.change(l, site, { status: "skipped", capped: true, reason: `today's cap of ${cap} searches on this site is reached; nights and "Search more sources" share it, and it starts again tomorrow${cap < MAX_SEARCHES ? "; you can raise today's limit in Profile → Night shift" : ""}` });
@@ -170,6 +208,8 @@ export class McpScout {
       this.change(l, site, result);
       return recordRun(db, { site: site.id, trigger: l.view.trigger, at, end: this.now(), run: result });
     }
+    this.runIds.push(id);
+    this.current = { runs, id };
     // Until the run says how many calls reached the site, the asked ones count (a site that never answers was still asked).
     result.searches = ask.searches;
     db.query("INSERT OR REPLACE INTO runs (golem_run_id, kind, person, status, started_at) VALUES (?, 'mcp_scout', ?, 'submitted', ?)").run(id, PERSON, at.toISOString());
@@ -202,6 +242,7 @@ export class McpScout {
       else {
         const out = (await runs.output(id)) as { postings?: unknown; found?: unknown; errors?: unknown } | null;
         const finds = readFinds(out, site.feed);
+        this.searchRows[site.id] = readSearches(out, site.feed);
         const kept = storeFinds(db, PERSON, person, finds, this.now());
         const errors = (Array.isArray(out?.errors) ? (out.errors as unknown[]) : []).filter((e): e is string => typeof e === "string");
         const listed = out && typeof out.found === "object" && out.found !== null ? Number((out.found as Record<string, unknown>)[site.feed]) : 0;
@@ -218,6 +259,7 @@ export class McpScout {
       fail(reason(e));
     } finally {
       clearTimeout(timer);
+      this.current = null;
     }
     this.change(l, site, result);
     recordRun(db, { site: site.id, trigger: l.view.trigger, at, end: this.now(), run: result });

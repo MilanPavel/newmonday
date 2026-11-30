@@ -573,6 +573,21 @@ ALTER TABLE people ADD COLUMN cv_evidence TEXT NOT NULL DEFAULT '';
 ALTER TABLE people ADD COLUMN send_employers INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    id: 18,
+    sql: `
+-- 22.24.1. A run is six stages: each stores its status, times, counts, problems and golem's run ids (JSON in \`stages\`).
+-- started_by: "person", "night" or "first"; only_stage: the one stage a run was asked for, else NULL; calls: model calls golem reported.
+ALTER TABLE nights ADD COLUMN stages TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE nights ADD COLUMN started_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE nights ADD COLUMN only_stage TEXT;
+ALTER TABLE nights ADD COLUMN stopped INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE nights ADD COLUMN calls INTEGER;
+-- The companies a run may read for offices (0 turns it off); the settings screen of the run sets it.
+ALTER TABLE people ADD COLUMN offices_cap INTEGER NOT NULL DEFAULT 5;
+
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

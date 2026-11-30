@@ -47,6 +47,45 @@
       ],
       "title": "Posting",
       "type": "object"
+    },
+    "Search": {
+      "description": "One search call: what was asked and what it gave. `fresh` counts the hits no earlier search of this run on the site had.",
+      "properties": {
+        "site": {
+          "title": "Site",
+          "type": "string"
+        },
+        "query": {
+          "title": "Query",
+          "type": "string"
+        },
+        "place": {
+          "default": "",
+          "title": "Place",
+          "type": "string"
+        },
+        "remote": {
+          "default": false,
+          "title": "Remote",
+          "type": "boolean"
+        },
+        "found": {
+          "default": 0,
+          "title": "Found",
+          "type": "integer"
+        },
+        "fresh": {
+          "default": 0,
+          "title": "Fresh",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "site",
+        "query"
+      ],
+      "title": "Search",
+      "type": "object"
     }
   },
   "properties": {
@@ -78,6 +117,14 @@
       "default": {},
       "title": "Searches Made",
       "type": "object"
+    },
+    "searches": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Search"
+      },
+      "title": "Searches",
+      "type": "array"
     }
   },
   "required": [

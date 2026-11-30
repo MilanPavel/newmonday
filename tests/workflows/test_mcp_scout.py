@@ -372,3 +372,21 @@ def test_golem_side_tells_a_refusal_from_a_site_error() -> None:
         assert loaded.golem_side(text), text
     for text in ("mcp__startupjobs__search_offers: 503 service unavailable", "search_jobs: timed out", "the answer is not an object"):
         assert not loaded.golem_side(text), text
+
+
+# --- each search says what it asked and what it gave (22.24.1) -----------------------------
+
+
+async def test_each_search_is_listed_with_its_words_place_and_hits(rig: Rig) -> None:
+    out = await rig.run({**ASK, "searches": 2, "reads": 0})
+    searches = out["searches"]
+    assert len(searches) == out["searches_made"]["mcp:startupjobs"] + out["searches_made"]["mcp:hitprace"]
+    for s in searches:
+        assert s["query"] == ASK["roles"][0] or s["query"] in ASK["roles"]
+        assert s["found"] >= s["fresh"] >= 0
+        assert s["site"] in ("mcp:startupjobs", "mcp:hitprace")
+    # The first search of a site has every hit fresh; the numbers add up to what the site listed.
+    for site in ("mcp:startupjobs", "mcp:hitprace"):
+        mine = [s for s in searches if s["site"] == site]
+        assert mine[0]["fresh"] == mine[0]["found"]
+        assert sum(s["fresh"] for s in mine) == out["found"][site]

@@ -168,6 +168,16 @@ function waitingCount(db: Database, scope: Scope): number {
   return (db.query(sql).get() as { n: number }).n;
 }
 
+/**
+ * The funnel behind a run's picking stage, for the postings with no score against the current profile (and not on the board):
+ * all of them, those in the scope, those whose title says "your kind".
+ */
+export function funnelCounts(db: Database, scope: Scope): { fresh: number; inScope: number; yourKind: number } {
+  const n = (extra: string): number =>
+    (db.query(`SELECT COUNT(*) AS n FROM postings p LEFT JOIN matches m ON m.posting = p.id AND m.person = ${PERSON} WHERE p.closed_at IS NULL AND ${VISIBLE} AND ${NOT_YET}${extra}`).get() as { n: number }).n;
+  return { fresh: n(""), inScope: n(` AND ${scopeSql(scope, "p.scope_class")}`), yourKind: n(` AND ${scopeSql(scope, "p.scope_class")} AND p.prescore >= ${KIND_MIN}`) };
+}
+
 /** Put the match on the board at "saved" and take it off the list. A posting already on the board is not added twice. */
 export function toPipeline(db: Database, posting: number, now: Date): void {
   db.transaction(() => {

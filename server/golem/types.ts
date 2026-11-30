@@ -34,6 +34,8 @@ export type Verdict = "approve" | "edit" | "reject";
 /** One message of a chat with an agent, in the OpenAI shape that `golem serve` speaks. */
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
+export type RunUsage = { calls: number | null; costUsd: number | null; model: string | null };
+
 export interface GolemRuns {
   /**
    * One turn of a chat with an agent. The call is stateless: `messages` is everything the agent
@@ -60,6 +62,11 @@ export interface GolemRuns {
   events(id: string): AsyncIterable<RunEvent>;
   /** Stop a run. False when it had ended already. */
   cancel(id: string): Promise<boolean>;
+  /**
+   * Optional: what golem reports a run used: model calls, cost in dollars and the model's name; null where it does not say.
+   * Over the socket the steps say all three; over HTTP golem's run says the cost only.
+   */
+  usage?(id: string): Promise<RunUsage>;
   /** Answer a review. `edit` takes the person's `text`; `approve` and `reject` need none. */
   answer(id: string, interrupt: string, verdict: Verdict, text?: string): Promise<void>;
 }
