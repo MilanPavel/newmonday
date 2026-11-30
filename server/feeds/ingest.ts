@@ -42,6 +42,8 @@ export type FeedSummary = {
   tookMs: number;
   /** Tasks the page cap cut short. */
   truncated: number;
+  /** Ads read but left out because no company could be found in them (Hacker News). */
+  skipped: number;
   error: string | null;
 };
 export type IngestResult = { run: number; feeds: FeedSummary[]; person: Person };
@@ -115,7 +117,7 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
         }
       : o.http;
   const sums = new Map<FeedId, FeedSummary>();
-  for (const a of adapters) sums.set(a.feed, { feed: a.feed, asked: 0, answered: 0, unchanged: 0, postings: 0, added: 0, duplicates: 0, closed: 0, requests: 0, retries: 0, tookMs: 0, truncated: 0, error: null });
+  for (const a of adapters) sums.set(a.feed, { feed: a.feed, asked: 0, answered: 0, unchanged: 0, postings: 0, added: 0, duplicates: 0, closed: 0, requests: 0, retries: 0, tookMs: 0, truncated: 0, skipped: 0, error: null });
   const span = new Map<FeedId, { from: number; to: number }>();
   const insCompany = db.query("INSERT OR REPLACE INTO company_runs (run, feed, source, at, answered, not_modified, postings, closed, retries, took_ms, truncated, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 
@@ -177,6 +179,7 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
         sum.closed += closed;
       }
       if (res.truncated) sum.truncated++;
+      sum.skipped += res.skipped ?? 0;
       if (company) {
         db.query("UPDATE companies SET last_ok = ?, last_error = NULL WHERE id = ?").run(at, company.id);
         insCompany.run(run, adapter.feed, source, at, 1, res.notModified ? 1 : 0, res.postings.length, closed, mine.retries, done(), res.truncated ? 1 : 0, null);
@@ -212,12 +215,12 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
   );
 
   const ins = db.query(
-    "INSERT INTO feed_runs (run, feed, asked, answered, unchanged, postings, added, duplicates, closed, requests, retries, took_ms, truncated, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO feed_runs (run, feed, asked, answered, unchanged, postings, added, duplicates, closed, requests, retries, took_ms, truncated, skipped, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   for (const s of sums.values()) {
     const w = span.get(s.feed);
     s.tookMs = w ? Math.max(0, w.to - w.from) : 0;
-    ins.run(run, s.feed, s.asked, s.answered, s.unchanged, s.postings, s.added, s.duplicates, s.closed, s.requests, s.retries, s.tookMs, s.truncated, s.error);
+    ins.run(run, s.feed, s.asked, s.answered, s.unchanged, s.postings, s.added, s.duplicates, s.closed, s.requests, s.retries, s.tookMs, s.truncated, s.skipped, s.error);
   }
   db.query("UPDATE ingest_runs SET finished_at = ? WHERE id = ?").run(now(), run);
   return { run, feeds: [...sums.values()], person };

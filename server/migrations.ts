@@ -809,6 +809,13 @@ CREATE TABLE robots_files (
 );
 `,
   },
+  {
+    // 22.30 (ids 28 and 29 are other changes'). Hacker News ads are free text: a read counts the ads it could not find a company in.
+    id: 30,
+    sql: `
+ALTER TABLE feed_runs ADD COLUMN skipped INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

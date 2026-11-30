@@ -158,6 +158,12 @@ function FeedBody({ f, cc }: { f: FeedDetail; cc: string }) {
             <dd>{fmt(l.duplicates)}</dd>
             <dt>closed</dt>
             <dd>{fmt(l.closed)}</dd>
+            {l.skipped ? (
+              <>
+                <dt>could not be read</dt>
+                <dd>{fmt(l.skipped)} · no company found in the ad</dd>
+              </>
+            ) : null}
             <dt>took</dt>
             <dd>{tookShort(l.tookMs)}</dd>
           </dl>

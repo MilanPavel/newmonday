@@ -1,0 +1,36 @@
+{
+ "hits": [
+  {
+   "objectID": "9301",
+   "title": "Hazel (YC W24) Is Hiring a Product Designer",
+   "url": "https://hazel.example/jobs/designer",
+   "author": "poster",
+   "created_at": "2026-11-25T12:00:00Z",
+   "story_text": null
+  },
+  {
+   "objectID": "9302",
+   "title": "Quill (YC S20) is hiring",
+   "url": null,
+   "author": "poster",
+   "created_at": "2026-11-24T12:00:00Z",
+   "story_text": "Remote engineers wanted.<p>Mail jobs@quill.example"
+  },
+  {
+   "objectID": "9303",
+   "title": "Head of Something - Sample Metals",
+   "url": null,
+   "author": "poster",
+   "created_at": "2026-11-23T12:00:00Z",
+   "story_text": null
+  },
+  {
+   "objectID": "9399",
+   "title": "Old Co (YC S10) Is Hiring",
+   "url": null,
+   "author": "poster",
+   "created_at": "2026-05-01T12:00:00Z",
+   "story_text": null
+  }
+ ]
+}

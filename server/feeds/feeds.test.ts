@@ -213,7 +213,7 @@ describe("adapters, on fixtures", () => {
   });
 
   test("there is one adapter per feed", () => {
-    expect(ADAPTERS.map((a) => a.feed).sort()).toEqual(["arbeitnow", "ashby", "greenhouse", "himalayas", "lever", "personio", "remoteok", "remotive", "smartrecruiters", "workable"]);
+    expect(ADAPTERS.map((a) => a.feed).sort()).toEqual(["arbeitnow", "ashby", "greenhouse", "himalayas", "hn", "lever", "personio", "remoteok", "remotive", "smartrecruiters", "workable"]);
   });
 });
 
@@ -702,7 +702,7 @@ describe("the API", () => {
     const { get } = await setup();
     const s = await get("/api/sources");
     expect(s.home).toEqual({ place: "Prague, Czechia", cc: "CZ", scope: "near", radiusKm: 30, isDefault: true });
-    expect(s.feeds).toHaveLength(10);
+    expect(s.feeds).toHaveLength(11);
     const gh = s.feeds.find((f: { feed: string }) => f.feed === "greenhouse");
     expect(gh).toMatchObject({ read: 3, near: 1, companies: 1, followed: 1, lastRun: { asked: 1, answered: 1, postings: 3 } });
     expect(s.feeds.find((f: { feed: string }) => f.feed === "ashby").read).toBe(0);

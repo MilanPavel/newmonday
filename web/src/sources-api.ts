@@ -26,6 +26,8 @@ export type RunView = {
   retries: number;
   tookMs: number;
   truncated: number;
+  /** Ads left out because no company could be found in them (Hacker News). */
+  skipped?: number;
   error: string | null;
   errorWords: string | null;
   failed: boolean;

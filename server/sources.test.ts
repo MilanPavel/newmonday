@@ -331,7 +331,7 @@ describe("feeds, last night and the detail of a read", () => {
     expect(Object.keys(by["remoteok"]?.classes ?? {})).toEqual(["near", "rok", "cz", "eu", "run", "rno", "world", "unk"]);
     expect(by["remoteok"]?.classes.rok).toBe(2);
     expect(overview(db, null, at(10, 6)).feeds.map((f) => f.status).slice(0, 3)).toEqual(["bad", "warn", "warn"]);
-    expect(overview(db, null, at(10, 6)).header).toMatchObject({ feeds: 10, failed: 1, needLook: 2 });
+    expect(overview(db, null, at(10, 6)).header).toMatchObject({ feeds: 11, failed: 1, needLook: 2 });
   });
 
   test("errors in words", () => {
@@ -493,7 +493,7 @@ describe("the API", () => {
     expect(o.body.scope).toBe("europe");
     expect(Object.keys(o.body.funnels)).toEqual(["near", "country", "europe", "anywhere"]);
     expect(o.body.mcp.sites.map((s: any) => s.id)).toEqual(["startupjobs", "hitprace", "jobicy", "himalayas"]);
-    expect((await get(app, "/api/sources/feeds")).body.feeds).toHaveLength(10);
+    expect((await get(app, "/api/sources/feeds")).body.feeds).toHaveLength(11);
     expect((await get(app, "/api/sources/nope")).status).toBe(404);
     expect((await app(new Request("http://x.test/api/sources/overview", { method: "POST" }))).status).toBe(405);
   });
@@ -512,7 +512,7 @@ describe("50,000 postings", () => {
       "[]",
     ];
     const classes = ["near", "rok", "cz", "eu", "run", "rno", "world", "unk"];
-    const feeds = ["greenhouse", "lever", "ashby", "smartrecruiters", "workable", "personio", "remotive", "remoteok", "arbeitnow", "himalayas"];
+    const feeds = ["greenhouse", "lever", "ashby", "smartrecruiters", "workable", "personio", "remotive", "remoteok", "arbeitnow", "himalayas", "hn"];
     const ins = db.query(
       `INSERT INTO postings (feed, feed_id, source, company, title, url, place_raw, places, unread, place_label, scope_class, place_step, prescore, dedup_key, first_seen, last_seen, last_run)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'x', ?, 'gazetteer', ?, ?, ?, ?, 1)`,
