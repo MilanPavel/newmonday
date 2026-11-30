@@ -969,9 +969,9 @@ export class NightShift {
   }
 }
 
-/** The notes of the job sites' search: a site whose daily searches are used is told neutrally, never as a problem. */
+/** The notes of the job sites' search: a site whose daily searches are used, or that waits for its own rule, is told neutrally, never as a problem. */
 export function siteNotes(sites: SiteRun[], cap: number): string[] {
-  return sites.filter((s) => s.status === "skipped" && s.capped).map((s) => capNote(s.name, cap));
+  return sites.filter((s) => s.status === "skipped" && (s.capped || s.paused)).map((s) => (s.capped ? capNote(s.name, cap) : `${s.name}: ${s.reason}`));
 }
 
 /**
@@ -990,7 +990,7 @@ export function siteProblems(sites: SiteRun[]): Problem[] {
   const out: Problem[] = [];
   for (const s of sites) {
     if (s.status === "failed") out.push(siteTrouble(s));
-    else if (s.status === "skipped" && s.capped) continue; // a reached cap is a note (`siteNotes`), not a problem
+    else if (s.status === "skipped" && (s.capped || s.paused)) continue; // a reached cap or a site's own wait is a note (`siteNotes`), not a problem
     else if (s.status === "skipped" && s.reason && !/switched off|stopped/.test(s.reason)) {
       const profile = /no confirmed profile|names no role/.test(s.reason);
       out.push({ text: `${s.name}: ${profile ? "it needs a confirmed profile with the roles you want" : plainFailure(s.reason)}.`, action: profile ? "save your profile first" : "start golem, then search again", details: s.reason });

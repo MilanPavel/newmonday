@@ -33,13 +33,19 @@
       "title": "Reads",
       "type": "integer"
     },
+    "country": {
+      "default": "",
+      "maxLength": 2,
+      "title": "Country",
+      "type": "string"
+    },
     "sites": {
       "anyOf": [
         {
           "items": {
             "type": "string"
           },
-          "maxItems": 2,
+          "maxItems": 4,
           "type": "array"
         },
         {

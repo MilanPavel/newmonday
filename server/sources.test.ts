@@ -492,7 +492,7 @@ describe("the API", () => {
     expect(Object.keys(o.body).sort()).toEqual(["feeds", "funnel", "funnels", "header", "home", "map", "mcp", "nights", "scope"]);
     expect(o.body.scope).toBe("europe");
     expect(Object.keys(o.body.funnels)).toEqual(["near", "country", "europe", "anywhere"]);
-    expect(o.body.mcp.sites.map((s: any) => s.id)).toEqual(["startupjobs", "hitprace"]);
+    expect(o.body.mcp.sites.map((s: any) => s.id)).toEqual(["startupjobs", "hitprace", "jobicy", "himalayas"]);
     expect((await get(app, "/api/sources/feeds")).body.feeds).toHaveLength(10);
     expect((await get(app, "/api/sources/nope")).status).toBe(404);
     expect((await app(new Request("http://x.test/api/sources/overview", { method: "POST" }))).status).toBe(405);

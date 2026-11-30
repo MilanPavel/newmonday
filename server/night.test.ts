@@ -3,13 +3,13 @@ import { describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createApp } from "./app.ts";
 import { openDb } from "./db.ts";
-import { NightShift, nextRunAt, REAL_TIMER, RETRY_MS, TOO_SOON_MS, type Timer } from "./night.ts";
+import { NightShift, nextRunAt, siteNotes, siteProblems, REAL_TIMER, RETRY_MS, TOO_SOON_MS, type Timer } from "./night.ts";
 import type { Adapter, FeedPosting, Http } from "./feeds/types.ts";
 import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import type { GolemRuns, RunEvent, WorkflowName } from "./golem/types.ts";
 import { Scorer } from "./scoring.ts";
 import { saveProfile } from "./profile.ts";
-import { absorbFinds, mcpView, purgeFinds, setSiteEnabled, storeFinds, type Found } from "./mcp.ts";
+import { absorbFinds, mcpView, siteOfId, purgeFinds, setSiteEnabled, storeFinds, type Found } from "./mcp.ts";
 import { McpScout } from "./scout.ts";
 import { upsertPosting } from "./feeds/store.ts";
 import { resolveHome } from "./feeds/home.ts";
@@ -821,11 +821,11 @@ describe("the job sites in a night", () => {
     const n = shift.current()!;
     expect(n.status).toBe("done");
     expect(n.steps[1]).toMatchObject({ key: "mcp", status: "done" });
-    expect(n.steps[1]!.note).toBe("StartupJobs.cz: 2 searches, 1 new find, 1 already known; Hitprace.cz: 2 searches, 1 new find, 1 already known");
+    expect(n.steps[1]!.note).toBe("StartupJobs.cz: 2 searches, 1 new find, 1 already known; Hitprace.cz: 2 searches, 1 new find, 1 already known; Jobicy: skipped, switched off on Sources; Himalayas: skipped, switched off on Sources");
     // One run of mcp_scout a site, with the person's roles and home, no model.
     expect(runs.searched.map((s) => s.input)).toEqual([
-      { roles: ["data engineer"], place: "Prague", remote: true, searches: 2, reads: 5, sites: ["startupjobs"] },
-      { roles: ["data engineer"], place: "Prague", remote: true, searches: 2, reads: 5, sites: ["hitprace"] },
+      { roles: ["data engineer"], place: "Prague", remote: true, searches: 2, reads: 5, country: "CZ", sites: ["startupjobs"] },
+      { roles: ["data engineer"], place: "Prague", remote: true, searches: 2, reads: 5, country: "CZ", sites: ["hitprace"] },
     ]);
     expect(runs.searched[0]!.user).toBe("person-1");
     // Kept: the ad in the person's area whose title is their kind. Left out: Berlin, and an office manager.
@@ -839,7 +839,7 @@ describe("the job sites in a night", () => {
     const sent = runs.started[0]!.input.postings as { id: string; text: string }[];
     expect(sent.map((p) => p.id)).toContain(String(finds[0].id));
     expect(JSON.stringify(sent)).not.toContain("novalabs.example");
-    expect(n.mcp.map((s) => [s.site, s.status, s.added, s.duplicates, s.dropped])).toEqual([["startupjobs", "done", 1, 1, 2], ["hitprace", "done", 1, 1, 0]]);
+    expect(n.mcp.slice(0, 2).map((s) => [s.site, s.status, s.added, s.duplicates, s.dropped])).toEqual([["startupjobs", "done", 1, 1, 2], ["hitprace", "done", 1, 1, 0]]);
     expect(n.cost).toBeNull();
     expect(runs.started.every((r) => r.name === "nightly_scout")).toBe(true);
   });
@@ -987,7 +987,7 @@ describe("a site that fails, is slow or is off", () => {
     const n = shift.current()!;
     expect(n.status).toBe("done");
     expect(n.steps[1]!.status).toBe("done");
-    expect(n.mcp.map((s) => [s.site, s.status])).toEqual([["startupjobs", "done"], ["hitprace", "failed"]]);
+    expect(n.mcp.slice(0, 2).map((s) => [s.site, s.status])).toEqual([["startupjobs", "done"], ["hitprace", "failed"]]);
     expect(n.mcp[1]!.reason).toBe("hp search 1: 503 from the site");
     expect(n.steps[1]!.note).toContain("Hitprace.cz: failed, hp search 1: 503 from the site");
     // the step line names the site; the brief never carries the "not searched" paragraph
@@ -1020,7 +1020,7 @@ describe("a site that fails, is slow or is off", () => {
     await shift.runNow();
     await shift.idle();
     const n = shift.current()!;
-    expect(n.mcp.map((s) => s.status)).toEqual(["done", "failed"]);
+    expect(n.mcp.slice(0, 2).map((s) => s.status)).toEqual(["done", "failed"]);
     expect(n.mcp[1]!.reason).toBe("Hitprace.cz did not answer within 1 seconds");
     expect(n.brief).not.toContain("Hitprace");
     expect(n.scored).toBeGreaterThan(0);
@@ -1034,8 +1034,8 @@ describe("a site that fails, is slow or is off", () => {
     await shift.idle();
     const n = shift.current()!;
     expect(n.steps[1]).toMatchObject({ status: "failed" });
-    expect(n.mcp.map((s) => s.reason)).toEqual(["golem did not start the run: the daemon said no", "golem did not start the run: the daemon said no"]);
-    expect(n.mcp.map((s) => s.searches)).toEqual([0, 0]);
+    expect(n.mcp.slice(0, 2).map((s) => s.reason)).toEqual(["golem did not start the run: the daemon said no", "golem did not start the run: the daemon said no"]);
+    expect(n.mcp.slice(0, 2).map((s) => s.searches)).toEqual([0, 0]);
     expect(n.scored).toBe(5);
   });
 
@@ -1071,13 +1071,13 @@ describe("a site that fails, is slow or is off", () => {
     await shift.idle();
     const n = shift.current()!;
     expect(runs.searched.map((s) => s.input.sites)).toEqual([["startupjobs"]]);
-    expect(n.mcp.map((s) => [s.site, s.status, s.reason])).toEqual([["startupjobs", "done", ""], ["hitprace", "skipped", "switched off on Sources"]]);
+    expect(n.mcp.slice(0, 2).map((s) => [s.site, s.status, s.reason])).toEqual([["startupjobs", "done", ""], ["hitprace", "skipped", "switched off on Sources"]]);
     expect(n.steps.map((s) => s.status)).toEqual(["done", "done", "done", "done", "done"]);
     // Switched off is the person's choice, so the brief does not list it as trouble.
     expect(n.brief).not.toContain("not searched");
     expect(rows(db).map((r) => r.feed)).toEqual(["mcp:startupjobs"]);
     setSiteEnabled(db, "hitprace", true);
-    expect(mcpView(db, new Date()).sites.map((s) => s.enabled)).toEqual([true, true]);
+    expect(mcpView(db, new Date()).sites.map((s) => s.enabled)).toEqual([true, true, false, false]);
     expect(() => setSiteEnabled(db, "nowhere", true)).toThrow("no such site");
     expect(() => setSiteEnabled(db, "hitprace", "yes")).toThrow("true or false");
   });
@@ -1099,16 +1099,16 @@ describe("the searches cap", () => {
     expect(runs.searched.map((s) => s.input.searches)).toEqual([2, 2]);
     const more = await after(shift);
     expect(runs.searched.slice(2).map((s) => s.input.searches)).toEqual([1, 1]);
-    expect(more.sites.map((s) => s.status)).toEqual(["done", "done"]);
+    expect(more.sites.slice(0, 2).map((s) => s.status)).toEqual(["done", "done"]);
     const third = await after(shift);
-    expect(third.sites.map((s) => [s.status, s.capped])).toEqual([["skipped", true], ["skipped", true]]);
+    expect(third.sites.slice(0, 2).map((s) => [s.status, s.capped])).toEqual([["skipped", true], ["skipped", true]]);
     expect(third.sites[0]!.reason).toBe(`today's cap of 3 searches on this site is reached; nights and "Search more sources" share it, and it starts again tomorrow; you can raise today's limit in Profile → Night shift`);
     expect(runs.searched).toHaveLength(4);
-    expect(mcpView(db, clock.now()).sites.map((s) => [s.searchedToday, s.remainingToday])).toEqual([[3, 0], [3, 0]]);
+    expect(mcpView(db, clock.now()).sites.slice(0, 2).map((s) => [s.searchedToday, s.remainingToday])).toEqual([[3, 0], [3, 0]]);
     // The next day it starts again.
     clock.advance(24 * 3600_000);
     const next = await after(shift);
-    expect(next.sites.map((s) => s.status)).toEqual(["done", "done"]);
+    expect(next.sites.slice(0, 2).map((s) => s.status)).toEqual(["done", "done"]);
   });
 
   test("the default is 6 a site, the setting takes 0 to 6, and 0 turns the search off without an error", async () => {
@@ -1118,7 +1118,7 @@ describe("the searches cap", () => {
     expect(() => saveProfile(db, { mcpSearches: 1.5 }, clock.now())).toThrow();
     saveProfile(db, { mcpSearches: 0 }, clock.now());
     const view = await after(shift);
-    expect(view.sites.every((s) => s.status === "skipped" && s.capped)).toBe(true);
+    expect(view.sites.filter((s) => siteOfId(s.site)!.defaultOn).every((s) => s.status === "skipped" && s.capped)).toBe(true);
     expect(shift.recent(1)).toHaveLength(0);
   });
 
@@ -1212,7 +1212,7 @@ describe("the job sites over the API", () => {
     runs.sites.set("startupjobs", SJ);
     const before = (await call("GET", "/api/sources")).body.mcp;
     expect(before.cap).toBe(6);
-    expect(before.sites.map((s: any) => [s.id, s.name, s.enabled, s.lastSearchAt, s.finds])).toEqual([["startupjobs", "StartupJobs.cz", true, null, 0], ["hitprace", "Hitprace.cz", true, null, 0]]);
+    expect(before.sites.map((s: any) => [s.id, s.name, s.enabled, s.lastSearchAt, s.finds])).toEqual([["startupjobs", "StartupJobs.cz", true, null, 0], ["hitprace", "Hitprace.cz", true, null, 0], ["jobicy", "Jobicy", false, null, 0], ["himalayas", "Himalayas", false, null, 0]]);
     const started = await call("POST", "/api/mcp/search");
     expect(started.status).toBe(202);
     expect(started.body.search.state).toBe("running");
@@ -1222,7 +1222,7 @@ describe("the job sites over the API", () => {
     const end = JSON.parse(last.slice(5));
     expect(end.kind).toBe("search");
     expect(end.search.state).toBe("done");
-    expect(end.search.sites.map((s: any) => [s.status, s.added])).toEqual([["done", 2], ["done", 0]]);
+    expect(end.search.sites.slice(0, 2).map((s: any) => [s.status, s.added])).toEqual([["done", 2], ["done", 0]]);
     const after = (await call("GET", "/api/sources")).body.mcp;
     expect(after.sites[0]).toMatchObject({ finds: 2, matches: 0, searchedToday: 2, remainingToday: 4, lastStatus: "done" });
     expect(after.sites[0].lastSearchAt).toBe(at(1, 9).toISOString());
@@ -1236,9 +1236,9 @@ describe("the job sites over the API", () => {
   test("the switch turns one site off and on, and refuses what is not a site or a switch", async () => {
     const { call } = make();
     const off = await call("POST", "/api/mcp/sites/hitprace", { enabled: false });
-    expect(off.body.mcp.sites.map((s: any) => s.enabled)).toEqual([true, false]);
-    expect((await call("GET", "/api/mcp")).body.mcp.sites.map((s: any) => s.enabled)).toEqual([true, false]);
-    expect((await call("POST", "/api/mcp/sites/hitprace", { enabled: true })).body.mcp.sites.map((s: any) => s.enabled)).toEqual([true, true]);
+    expect(off.body.mcp.sites.map((s: any) => s.enabled)).toEqual([true, false, false, false]);
+    expect((await call("GET", "/api/mcp")).body.mcp.sites.map((s: any) => s.enabled)).toEqual([true, false, false, false]);
+    expect((await call("POST", "/api/mcp/sites/hitprace", { enabled: true })).body.mcp.sites.map((s: any) => s.enabled)).toEqual([true, true, false, false]);
     expect((await call("POST", "/api/mcp/sites/nowhere", { enabled: true })).status).toBe(404);
     expect((await call("POST", "/api/mcp/sites/hitprace", { enabled: "no" })).status).toBe(400);
   });
@@ -1255,7 +1255,7 @@ describe("the job sites over the API", () => {
     expect(list.find((m) => m.source === "remotive")).toMatchObject({ sourceName: "Remotive" });
     expect((await call("GET", `/api/matches/${one.posting}`)).body.match).toMatchObject({ source: "mcp:startupjobs", sourceName: "StartupJobs.cz" });
     expect(db.query("SELECT COUNT(*) AS n FROM nights WHERE mcp <> '[]'").get()).toEqual({ n: 1 });
-    expect((await call("GET", "/api/today")).body.night.mcp).toHaveLength(2);
+    expect((await call("GET", "/api/today")).body.night.mcp).toHaveLength(4);
   });
 });
 
@@ -1447,7 +1447,7 @@ describe("a run as six stages", () => {
     expect(sites.golemRuns.length).toBe(runs.searched.length);
     expect(sites.golemRuns.length).toBeGreaterThan(0);
     expect(sites.counts).toMatchObject({ searches: expect.any(Number), searchesLeft: expect.any(Number) });
-    expect((sites.detail["sites"] as unknown[]).length).toBe(2);
+    expect((sites.detail["sites"] as unknown[]).length).toBe(4);
   });
 });
 
@@ -1933,5 +1933,157 @@ describe("smaller jobs (22.26.5)", () => {
       .filter((o) => o.kind === "night").at(-1);
     expect(last.night.status).toBe("done");
     expect(last.night.log.length).toBeGreaterThan(5);
+  });
+});
+
+// ---- Jobicy and Himalayas (22.27) ---------------------------------------------------------------------------------
+
+const himalayasFind = (over: Partial<Found> = {}): Found => ({
+  id: "himalayas:alguna/data-engineer-first-data-hire",
+  title: "Data Engineer",
+  company: "Alguna",
+  link: "https://himalayas.app/companies/alguna/jobs/data-engineer-first-data-hire",
+  place: "Austria, Czechia, Germany; Remote",
+  text: "Build the data stack.",
+  source: "mcp:himalayas",
+  posted: "2026-10-24",
+  ...over,
+});
+const jobicyFind = (over: Partial<Found> = {}): Found => ({ id: "jobicy:165015", title: "Data Engineer", company: "Qualified Digital", link: "https://jobicy.com/jobs/165015-data-engineer", place: "Poland; Remote", text: "Pipelines.", source: "mcp:jobicy", posted: "2026-11-30", ...over });
+
+describe("Jobicy and Himalayas", () => {
+  test("both are off until the owner turns them on, and the two Czech sites stay on", async () => {
+    const { db, shift, runs, clock } = setup();
+    expect(mcpView(db, clock.now()).sites.map((s) => [s.id, s.name, s.enabled])).toEqual([["startupjobs", "StartupJobs.cz", true], ["hitprace", "Hitprace.cz", true], ["jobicy", "Jobicy", false], ["himalayas", "Himalayas", false]]);
+    await shift.runNow();
+    await shift.idle();
+    expect(runs.searched.map((s) => s.input.sites)).toEqual([["startupjobs"], ["hitprace"]]);
+    expect(shift.current()!.mcp.slice(2).map((s) => [s.site, s.status, s.reason])).toEqual([["jobicy", "skipped", "switched off on Sources"], ["himalayas", "skipped", "switched off on Sources"]]);
+    setSiteEnabled(db, "jobicy", true);
+    expect(mcpView(db, clock.now()).sites.map((s) => s.enabled)).toEqual([true, true, true, false]);
+  });
+
+  test("a remote board gets one search a role and the home country, and the daily cap applies to it", async () => {
+    const { db, shift, runs, clock } = setup();
+    for (const id of ["startupjobs", "hitprace", "himalayas"]) setSiteEnabled(db, id, id === "himalayas");
+    saveProfile(db, { mcpSearches: 1 }, clock.now());
+    const view = await (async () => (shift.mcp.start("manual"), shift.mcp.done()))();
+    expect(runs.searched.map((s) => s.input)).toEqual([{ roles: ["data engineer"], place: "Prague", remote: true, searches: 1, reads: 5, country: "CZ", sites: ["himalayas"] }]);
+    expect(view.sites.find((s) => s.site === "himalayas")).toMatchObject({ status: "done", searches: 1 });
+    shift.mcp.start("manual");
+    const second = (await shift.mcp.done()).sites.find((s) => s.site === "himalayas")!;
+    expect(second).toMatchObject({ status: "skipped", capped: true });
+    expect(runs.searched).toHaveLength(1);
+  });
+
+  test("a find is stored as a remote ad whose place text says who may apply", () => {
+    const { db } = setup();
+    const res = storeFinds(db, 1, home(db), [jobicyFind(), jobicyFind({ id: "jobicy:2", link: "https://jobicy.com/jobs/2-x", company: "B", place: "Anywhere; Remote" }), himalayasFind({ company: "C", link: "https://himalayas.app/companies/c/jobs/x", id: "himalayas:c/x" })], new Date());
+    expect(res).toMatchObject({ added: 2, dropped: 1 });
+    const by = db.query("SELECT feed, company, scope_class AS cls, remote, url FROM postings WHERE owner IS NOT NULL ORDER BY id").all() as any[];
+    // Poland only is closed to a person in Czechia, so it is left out; Anywhere, and a list with Czechia in it, are open.
+    expect(by.map((r) => [r.feed, r.company, r.cls, r.remote])).toEqual([["mcp:jobicy", "B", "rok", 1], ["mcp:himalayas", "C", "rok", 1]]);
+    expect(by[0].url).toBe("https://jobicy.com/jobs/2-x");
+  });
+
+  test("the source of a find reads Jobicy or Himalayas", async () => {
+    const { feedName } = await import("./mcp.ts");
+    expect(feedName("mcp:jobicy")).toBe("Jobicy");
+    expect(feedName("mcp:himalayas")).toBe("Himalayas");
+    expect(feedName("himalayas")).toBe("Himalayas");
+  });
+
+  test("Himalayas: a find of an ad the feed holds is that row with a second source, not a second row", () => {
+    const { db } = setup();
+    const now = new Date();
+    upsertPosting(db, { feed: "himalayas", feedId: "https://himalayas.app/companies/alguna/jobs/data-engineer-first-data-hire", company: "Alguna", title: "Data Engineer", url: "https://himalayas.app/companies/alguna/jobs/data-engineer-first-data-hire", postedAt: "2026-10-24", place: { text: "Austria, Czechia, Germany", remote: true, scopeHint: [] } }, "", 1, now.toISOString(), home(db));
+    // The site's own link carries a tracking query; the title is spelled as the card gives it.
+    const res = storeFinds(db, 1, home(db), [himalayasFind({ link: "https://himalayas.app/companies/alguna/jobs/data-engineer-first-data-hire?utm_source=mcp&utm_medium=api", title: "Data Engineer" })], now);
+    expect(res).toMatchObject({ added: 0, duplicates: 1 });
+    expect(rows(db)).toHaveLength(0);
+    expect(db.query("SELECT COUNT(*) AS n FROM postings WHERE feed LIKE '%himalayas'").get()).toEqual({ n: 1 });
+    const feedRow = (db.query("SELECT id FROM postings WHERE feed = 'himalayas'").get() as { id: number }).id;
+    expect(db.query("SELECT person, posting, source FROM posting_sources").all()).toEqual([{ person: 1, posting: feedRow, source: "mcp:himalayas" }]);
+  });
+
+  test("Himalayas: the same company and title under another link is also the same ad", () => {
+    const { db } = setup();
+    const now = new Date();
+    upsertPosting(db, { feed: "himalayas", feedId: "g1", company: "Alguna", title: "Data  Engineer", url: "https://himalayas.app/companies/alguna/jobs/old-slug", postedAt: null, place: { text: "Czechia", remote: true } }, "", 1, now.toISOString(), home(db));
+    expect(storeFinds(db, 1, home(db), [himalayasFind()], now)).toMatchObject({ added: 0, duplicates: 1 });
+  });
+
+  test("Himalayas: a find kept first is merged into the feed's row when the feed lists the ad later", () => {
+    const { db } = setup();
+    const now = new Date();
+    storeFinds(db, 1, home(db), [himalayasFind()], now);
+    expect(rows(db)).toHaveLength(1);
+    const id = rows(db)[0].id as number;
+    saveMatch(db, id, { score: 80, verdict: "strong", reasons: [], gaps: [] }, 1, true, "r", now);
+    upsertPosting(db, { feed: "himalayas", feedId: "g1", company: "Alguna", title: "Data Engineer", url: "https://himalayas.app/companies/alguna/jobs/data-engineer-first-data-hire", postedAt: null, place: { text: "Czechia", remote: true } }, "", 1, now.toISOString(), home(db));
+    expect(absorbFinds(db, now, home(db))).toBe(1);
+    expect(rows(db)).toHaveLength(0);
+    const feedRow = (db.query("SELECT id FROM postings WHERE feed = 'himalayas'").get() as { id: number }).id;
+    expect(db.query("SELECT posting, source FROM posting_sources").all()).toEqual([{ posting: feedRow, source: "mcp:himalayas" }]);
+    expect(db.query("SELECT posting, score FROM matches").all()).toEqual([{ posting: feedRow, score: 80 }]);
+  });
+
+  describe("the hourly rule of Jobicy", () => {
+    const only = (db: Database, id: string) => {
+      for (const s of ["startupjobs", "hitprace", "jobicy", "himalayas"]) setSiteEnabled(db, s, s === id);
+    };
+    const go = async (shift: NightShift) => (shift.mcp.start("manual"), shift.mcp.done());
+
+    test("a second search within the hour is skipped with a plain note, not a failure; after the hour it runs", async () => {
+      const { db, shift, runs, clock } = setup();
+      only(db, "jobicy");
+      runs.sites.set("jobicy", { postings: [], found: { "mcp:jobicy": 3 } });
+      const first = (await go(shift)).sites.find((s) => s.site === "jobicy")!;
+      expect(first).toMatchObject({ status: "done" });
+      clock.advance(25 * 60_000);
+      const second = (await go(shift)).sites.find((s) => s.site === "jobicy")!;
+      expect(second).toMatchObject({ status: "skipped", paused: true, capped: false, searches: 0 });
+      expect(second.reason).toBe("the site asks for one search an hour; the next one can run in 35 minutes.");
+      expect(runs.searched).toHaveLength(1);
+      expect(count(db, "SELECT COUNT(*) AS n FROM mcp_runs WHERE site = 'jobicy'")).toBe(1);
+      // A note, never a problem; the day's cap is untouched.
+      expect(siteNotes([second], 6)).toEqual(["Jobicy: the site asks for one search an hour; the next one can run in 35 minutes."]);
+      expect(siteProblems([second])).toEqual([]);
+      expect(mcpView(db, clock.now()).sites.find((s) => s.id === "jobicy")).toMatchObject({ searchedToday: 1, everyMinutes: 60 });
+      clock.advance(36 * 60_000);
+      expect((await go(shift)).sites.find((s) => s.site === "jobicy")).toMatchObject({ status: "done" });
+      expect(runs.searched).toHaveLength(2);
+    });
+
+    test("a night says it in its step note and does not list it as trouble", async () => {
+      const { db, shift, runs, clock } = setup();
+      only(db, "jobicy");
+      runs.sites.set("jobicy", { postings: [], found: { "mcp:jobicy": 1 } });
+      await go(shift);
+      clock.advance(10 * 60_000);
+      await shift.runNow();
+      await shift.idle();
+      const n = shift.current()!;
+      expect(n.steps[1]!.note).toContain("Jobicy: skipped, the site asks for one search an hour");
+      expect(n.stages[1]!.problems).toEqual([]);
+      expect(n.stages[1]!.notes).toEqual(["Jobicy: the site asks for one search an hour; the next one can run in 50 minutes."]);
+    });
+
+    test("a run golem did not start does not start the hour, and the other sites have no such rule", async () => {
+      const { db, shift, runs, clock } = setup();
+      only(db, "jobicy");
+      runs.mcpStartError = new Error("the daemon said no");
+      const refused = (await go(shift)).sites.find((s) => s.site === "jobicy")!;
+      expect(refused.status).toBe("failed");
+      expect(count(db, "SELECT COUNT(*) AS n FROM mcp_runs WHERE site = 'jobicy' AND searches > 0")).toBe(0);
+      runs.mcpStartError = null;
+      runs.sites.set("jobicy", { postings: [], found: { "mcp:jobicy": 1 } });
+      expect((await go(shift)).sites.find((s) => s.site === "jobicy")).toMatchObject({ status: "done" });
+      only(db, "himalayas");
+      runs.sites.set("himalayas", { postings: [], found: { "mcp:himalayas": 2 } });
+      await go(shift);
+      clock.advance(60_000);
+      expect((await go(shift)).sites.find((s) => s.site === "himalayas")).toMatchObject({ status: "done" });
+    });
   });
 });

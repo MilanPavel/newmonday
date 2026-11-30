@@ -52,7 +52,7 @@ Source: `golem/README.md` and the root README, "Let golem see it".
 | --- | --- | --- |
 | Trusted project | `trusted_projects = ["/abs/path/to/newmonday/golem"]` | golem only runs the workflows of a trusted folder. Without it a drill turn says to trust the folder. |
 | Agents folder | `[agents]` then `extra_dirs = ["/abs/path/to/newmonday/golem/agents"]` | golem reads agents from `.golem/agents`; this folder is called `agents`. |
-| Job-site MCP servers | Nothing to add by hand. `golem/.golem/config.toml` has `[mcp.startupjobs]` and `[mcp.hitprace]`, and golem reads them because the folder is trusted | Only the two public tools of each site are callable. |
+| Job-site MCP servers | Nothing to add by hand. `golem/.golem/config.toml` has `[mcp.startupjobs]`, `[mcp.hitprace]`, `[mcp.jobicy]` and `[mcp.himalayas]`, and golem reads them because the folder is trusted | Only the two public tools of each site are callable. |
 | Web rules for the researcher | Two `[[rule]]` tables: `tool = "web_search"` with `action = "allow"`, and `tool = "web_fetch"` with `action = "allow"` | The office search, the application research and the prep pack research read the web. Inside a workflow golem cannot ask you, so without the rules the call is refused. golem re-reads the file when it changes. |
 | Model | golem's own default model and key | Not set by newMonday. |
 
@@ -61,7 +61,7 @@ golem re-reads `[[rule]]`, `trusted_projects`, `[mcp.*]` and models when the fil
 | Do | You should see |
 | --- | --- |
 | `golem workflow list` (or golem's Workflows page) | The newMonday workflows with state `ok`. There are 11 workflow files in `golem/workflows/`. |
-| `golem mcp list` | `startupjobs` and `hitprace`. Each server shows the 2 tools newMonday uses (a search and a read). |
+| `golem mcp list` | `startupjobs`, `hitprace`, `jobicy` and `himalayas`. Each server shows the 2 tools newMonday uses (a search and a read). |
 | `just try-mcp` | Calls no model. A few polite requests to each job site; prints finds for both. Skip if you want to keep the sites quiet. |
 
 ### 1.3 Start, reset
@@ -171,7 +171,7 @@ After the five steps the night also refreshes prep packs for interviews on the d
 
 | Step | Do | You should see |
 | --- | --- | --- |
-| 3.4.1 | `#sources` > **Job sites**. | A table: **Job site**, **Last search**, **Finds**, **Searches today**, **Searching** (a switch). Rows for StartupJobs.cz and Hitprace.cz. Searches today reads "N of 6" with "M left" (6 is the default). |
+| 3.4.1 | `#sources` > **Job sites**. | A table: **Job site**, **Last search**, **Finds**, **Searches today**, **Searching** (a switch). Rows for StartupJobs.cz and Hitprace.cz (on) and Jobicy and Himalayas (off until switched on; Jobicy says "one search an hour"). A second search of Jobicy within the hour is skipped with the note "the site asks for one search an hour; the next one can run in N minutes." Searches today reads "N of 6" with "M left" (6 is the default). |
 | 3.4.2 | After the night: look at "Searches today". | At most the number of roles times 2 (with remote) or times 1 (without), capped by the day's 6. Only searches that reached the site count. |
 | 3.4.3 | Profile > Night shift > **Searches a day**: set 1, **Save profile**. | "Searches today" shows "N of 1". |
 | 3.4.4 | Back on Today, click **Search more sources** until the cap is used. | A block "Searching the job sites…" then "Search finished: N new finds" with one line for each site ("nothing new", "N new finds, M already known", "failed: ...", "not searched: today's cap of 1 searches on this site is reached; ..."). Under the list: "Today's searches are used up on every job site (1 a site). They start again tomorrow." |

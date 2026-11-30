@@ -229,6 +229,8 @@ export function PostingsTab({
           ))}
           <option value="mcp:startupjobs">StartupJobs.cz (your finds)</option>
           <option value="mcp:hitprace">Hitprace.cz (your finds)</option>
+          <option value="mcp:jobicy">Jobicy (your finds)</option>
+          <option value="mcp:himalayas">Himalayas (your finds)</option>
         </select>
         <label className="sr" htmlFor="pc">Place class</label>
         <select className="in" id="pc" value={filter.cls} onChange={(e) => setFilter({ ...filter, cls: e.target.value })}>
