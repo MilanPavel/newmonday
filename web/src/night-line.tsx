@@ -7,7 +7,7 @@ const TRIGGER: Record<Night["trigger"], string> = { timer: "", manual: "started 
 
 /** One night in the history: its date and what it did; a failed night is red and says why. */
 function Past({ n }: { n: Night }) {
-  const facts = nightFacts(n);
+  const facts = nightFacts(n, false);
   const trigger = TRIGGER[n.trigger];
   return (
     <li className={n.status === "failed" ? "bad" : undefined}>
@@ -43,12 +43,12 @@ function StepNote({ step }: { step: NightStep }) {
   );
 }
 
-/** The steps of a night: all of them while it runs, the failed ones after it failed. */
-function Steps({ night, only }: { night: Night; only?: NightStep["status"] }) {
-  const steps = night.steps.filter((s) => only === undefined || s.status === only);
+/** The steps of a night under way. */
+function Steps({ night }: { night: Night }) {
+  const steps = night.steps;
   if (steps.length === 0) return null;
   return (
-    <ul className="t-steps" aria-label={only === "failed" ? "What failed" : "The night's steps"}>
+    <ul className="t-steps" aria-label="The night's steps">
       {steps.map((s) => (
         <li key={s.key} className={s.status === "failed" ? "bad" : s.status === "done" ? "ok" : s.status === "running" ? "now" : undefined}>
           <i aria-hidden="true">{MARK[s.status]}</i> <b>{s.title}</b>
@@ -84,7 +84,7 @@ export function stepLine(n: Night): string {
 }
 
 /**
- * The night line under the brief: how last night went, "history" (the last nights, failures in red) and "run now".
+ * The night line under the brief: how last night went (what went wrong is the problems list under it), "history" (the last nights, failures in red) and "run now".
  * The line itself is red when last night failed. While a night runs the line says so and its steps appear in place.
  */
 export function NightLine({ live, last, log, hour, first, now, onRun }: Props) {
@@ -112,7 +112,7 @@ export function NightLine({ live, last, log, hour, first, now, onRun }: Props) {
             <span className={failed ? "mk bad" : "mk ok"} aria-hidden="true">
               {failed ? "✗" : "✓"}
             </span>
-            <span className="sr">{failed ? "Failed: " : "Done: "}</span> {nightWhen(last.startedAt, now)} · {nightFacts(last, !failed).join(" · ")}
+            <span className="sr">{failed ? "Failed: " : "Done: "}</span> {nightWhen(last.startedAt, now)} · {nightFacts(last, false).join(" · ")}
           </span>
         ) : null}
         {before.length > 0 ? (
@@ -134,7 +134,6 @@ export function NightLine({ live, last, log, hour, first, now, onRun }: Props) {
           <Steps night={live} />
         </div>
       ) : null}
-      {failed && last ? <Steps night={last} only="failed" /> : null}
       <div className="t-hist" id={id} hidden={!open}>
         <ul>
           {before.map((n) => (

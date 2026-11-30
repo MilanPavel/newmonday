@@ -1369,79 +1369,33 @@ a.btn {
   font-size: var(--t-small);
 }
 
-/* the band: the date, golem's headline, its short text and the night line; what needs you beside it */
-.t-band {
-  flex: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 32px;
-  padding: 14px 24px 12px;
-  border-bottom: 1px solid var(--line);
+/* the brief card: the first thing in the list column. It scrolls away with the list; the map keeps its full height. */
+.t-card {
+  padding: 16px 16px 14px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--ink);
 }
-.t-lead {
-  min-width: 0;
+.t-hl {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 780;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 .t-date {
+  margin: 4px 0 0;
   color: var(--faint);
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.t-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-  align-items: baseline;
-  margin-bottom: 6px;
-}
-.t-lead h1 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 780;
-  letter-spacing: -0.025em;
-  overflow-wrap: anywhere;
-  /* A last guard: a headline that is too long never takes more than two lines. */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-.t-briefbox {
-  position: relative;
-  max-width: 74ch;
-}
 .t-brief {
+  margin: 10px 0 0;
   font-size: var(--t-lead);
-  line-height: 1.55;
+  line-height: 1.6;
   white-space: pre-line;
   overflow-wrap: anywhere;
-  /* at most three lines; "more" opens the rest in place */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
-}
-.t-brief.open {
-  display: block;
-  max-height: 40vh;
-  overflow: auto;
-}
-.t-bmore {
-  margin-top: 2px;
-  font-size: var(--t-small);
-}
-/* closed: "more" sits at the end of the third line, over the clamp's ellipsis */
-.t-briefbox:not(.open) .t-bmore {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  margin: 0;
-  padding-left: 14px;
-  line-height: 1.55;
-  background: var(--bg);
-  box-shadow: -10px 0 8px var(--bg);
 }
 .t-inline,
 .t-tlink {
@@ -1453,6 +1407,7 @@ a.btn {
   text-underline-offset: 3px;
 }
 .t-inline {
+  display: inline;
   color: var(--accent);
   text-decoration: underline;
   text-decoration-thickness: 1px;
@@ -1471,7 +1426,7 @@ a.btn {
   flex-wrap: wrap;
   gap: 4px 14px;
   align-items: center;
-  margin-top: 8px;
+  margin-top: 12px;
   color: var(--faint);
   font-size: var(--t-small);
 }
@@ -1510,7 +1465,6 @@ a.btn {
   color: var(--rose);
 }
 .t-nnote {
-  max-width: 74ch;
   margin-top: 8px;
   color: var(--muted);
   font-size: var(--t-small);
@@ -1521,8 +1475,8 @@ a.btn {
 .t-nnote.warn {
   color: var(--amber);
 }
-.t-band .t-steps {
-  max-height: 9.5em;
+.t-card .t-steps {
+  max-height: 12em;
   overflow: auto;
 }
 .t-steps {
@@ -1533,7 +1487,6 @@ a.btn {
   font-size: var(--t-small);
 }
 .t-steps li {
-  max-width: 90ch;
   padding: 2px 0;
 }
 .t-steps i {
@@ -1573,9 +1526,54 @@ a.btn {
   color: var(--amber);
 }
 
+/* what went wrong: a plain sentence, what to do, and the raw text only behind "technical details" */
+.t-probs {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.t-prob {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  background: var(--bg);
+  border-left: 3px solid var(--rose);
+  font-size: var(--t-body);
+  line-height: 1.5;
+}
+.t-prob b {
+  display: block;
+  font-weight: 700;
+}
+.t-do {
+  display: block;
+  color: var(--muted);
+}
+.t-tech {
+  margin-top: 2px;
+  font-size: var(--t-small);
+}
+.t-raw {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--t-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.t-raw[hidden] {
+  display: none;
+}
+
 /* needs you */
+.t-needs {
+  padding: 10px 16px 4px;
+  border-bottom: 1px solid var(--line);
+}
 .t-needs h2 {
-  margin: 2px 0 6px;
+  margin: 0 0 6px;
   font-size: var(--t-label);
   font-weight: 500;
   letter-spacing: 0.1em;
@@ -1587,10 +1585,8 @@ a.btn {
   font-weight: 700;
 }
 .t-needs ul {
-  max-height: 104px;
   margin: 0;
   padding: 0;
-  overflow: auto;
   list-style: none;
 }
 .t-need {
@@ -1598,7 +1594,7 @@ a.btn {
   gap: 10px;
   align-items: baseline;
   margin-bottom: 6px;
-  padding: 8px 10px;
+  padding: 6px 10px;
   color: var(--ink);
   text-decoration: none;
   background: var(--paper);
@@ -1634,13 +1630,6 @@ a.btn {
   color: var(--faint);
   font-size: 11px;
 }
-.t-nonee {
-  padding: 10px 12px;
-  color: var(--faint);
-  font-size: var(--t-small);
-  border: 1px dashed var(--line2);
-}
-
 /* the filter bar and the area under it: the list, the map, the drawer. One block that never gets small. */
 .t-work {
   /* basis 0: the room is what is left under the top block, never what the rows would need */
@@ -1702,18 +1691,80 @@ a.btn {
   margin-left: auto;
 }
 
+/* the map view: a one-line headline over the map; the brief opens in a small panel */
+.t-bstrip {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  min-width: 0;
+  padding: 8px 16px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line2);
+}
+.t-bstrip h1 {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--t-title);
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.t-bstrip .t-tlink {
+  flex: none;
+}
+.t-bchips {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+}
+.t-chipn {
+  padding: 1px 8px;
+  color: var(--muted);
+  font-size: var(--t-small);
+  white-space: nowrap;
+  background: var(--paper);
+  border: 1px solid var(--line2);
+}
+.t-chipn.bad {
+  color: var(--rose);
+}
+.t-chipn b {
+  color: var(--amber);
+}
+.t-bpanel {
+  position: absolute;
+  top: 44px;
+  left: 12px;
+  z-index: 6;
+  width: min(560px, calc(100% - 24px));
+  max-height: calc(100% - 56px);
+  overflow: auto;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.12);
+}
+.t-bpanel .t-card {
+  border-bottom: 0;
+}
+
 /* the list, the map and the drawer */
 .t-split {
   flex: 1 1 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: 420px minmax(0, 1fr);
+  grid-template-columns: clamp(460px, 32vw, 600px) minmax(0, 1fr);
   position: relative;
   overflow: hidden;
 }
 .t-split.l-list,
 .t-split.l-map {
   grid-template-columns: minmax(0, 1fr);
+}
+.t-split.l-map {
+  grid-template-rows: auto minmax(0, 1fr);
 }
 .t-split.l-list .t-map,
 .t-split.l-map .t-list {
@@ -2301,15 +2352,6 @@ a.btn {
   transform: translate(-50%, 0);
 }
 
-@media (max-width: 900px) {
-  .t-band {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-  }
-  .t-needs ul {
-    max-height: 84px;
-  }
-}
 /* a bar never scrolls inside itself: on a phone a group of buttons wraps to a second row */
 @media (max-width: 480px) {
   .t-seg {
@@ -2332,12 +2374,6 @@ a.btn {
   .main.fill > .view,
   .t-page {
     display: block;
-  }
-  .t-band {
-    padding: 18px 16px 14px;
-  }
-  .t-lead h1 {
-    font-size: 20px;
   }
   .t-bar {
     padding: 10px 16px;

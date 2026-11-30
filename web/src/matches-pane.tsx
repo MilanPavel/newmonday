@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { fetchMatches, SCOPES, type MatchList, type MatchRow, type MatchSort, type Scope } from "./api.ts";
+import { BriefStrip } from "./brief-card.tsx";
 import { useScoring, useSearch } from "./jobs.ts";
 import { ListFoot } from "./list-foot.tsx";
 import type { Pin } from "./map-data.ts";
@@ -102,13 +103,17 @@ type Props = {
   onChange: () => void;
   /** The page reads again (a night ended): bump to reload the list. */
   reload: number;
+  /** The brief card with what needs the person: the first thing in the list column, and the panel of the map view. */
+  card: (heading: "h1" | "p") => ReactNode;
+  /** What the map view's one-line strip says. */
+  strip: { headline: string; night: { text: string; bad: boolean } | null; needs: number };
 };
 
 /**
  * The filter bar, the list of matches with its footer, the map pane and the drawer: the lower part of Today.
  * The list keeps its scroll position while a match is open; the drawer never remounts it.
  */
-export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: outer }: Props) {
+export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: outer, card, strip }: Props) {
   const [scope, setScope] = useState<Scope | null>(null);
   const [filter, setFilter] = useState<Filter>("good");
   const [sort, setSort] = useState<MatchSort>("score");
@@ -124,6 +129,9 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
   const [focus, setFocus] = useState<{ id: number; n: number } | null>(null);
   const [fit, setFit] = useState(0);
   const room = useRoom();
+  const [briefOpen, setBriefOpen] = useState(false);
+  const panelId = useId();
+  const stripBtn = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const workRef = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -171,8 +179,11 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
       // remembered only while the page is open
     }
   };
+  // The list starts under the brief card: "top" scrolls back to its first row, not to the card.
+  const leadRef = useRef<HTMLDivElement>(null);
   const top = () => {
-    if (rowsRef.current) rowsRef.current.scrollTop = 0;
+    const rows = rowsRef.current;
+    if (rows) rows.scrollTop = Math.min(rows.scrollTop, leadRef.current?.offsetHeight ?? 0);
   };
 
   /** Close the drawer. `gone`: the match left the list, so focus goes to the list, not to a row that is about to vanish. */
@@ -258,6 +269,7 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
     return (
       <div className="t-split l-list">
         <div className="t-list">
+          <div className="t-lead">{card("h1")}</div>
           <div className="t-empty" role="alert">
             <p className="t-err">The matches could not be read: {failed}</p>
             <button type="button" className="t-gbtn" onClick={refresh}>
@@ -351,8 +363,31 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
       </div>
 
       <div className={`t-split l-${layout}${opened ? " has-drawer" : ""}`}>
+        {layout === "map" ? (
+          <div ref={stripBtn}>
+            <BriefStrip {...strip} open={briefOpen} panelId={panelId} onToggle={() => setBriefOpen(!briefOpen)} />
+          </div>
+        ) : null}
+        {layout === "map" && briefOpen ? (
+          <div
+            className="t-bpanel"
+            id={panelId}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              setBriefOpen(false);
+              stripBtn.current?.querySelector("button")?.focus();
+            }}
+          >
+            {card("p")}
+          </div>
+        ) : null}
         <div className="t-list">
           <div className="t-rows" ref={rowsRef} tabIndex={-1} aria-busy={busy}>
+            {layout !== "map" ? (
+              <div className="t-lead" ref={leadRef}>
+                {card("h1")}
+              </div>
+            ) : null}
             {!list ? (
               <p className="t-empty t-faint" role="status">
                 Reading the matches…

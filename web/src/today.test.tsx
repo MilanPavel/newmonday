@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
-import { dateLine, nightFacts, nightWhen, stepShort } from "./words.ts";
+import { dateLine, nightFacts, nightWhen, problems, stepShort } from "./words.ts";
 import { match, night, serve, today, type Fake } from "./test-server.ts";
 
 let fake: Fake;
@@ -19,7 +19,7 @@ afterEach(() => {
 const isList = (c: string) => /^GET \/api\/matches(\?.*)?$/.test(c);
 const AXE = { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } };
 const violations = async (el: Element) => (await axe.run(el, AXE)).violations.map((v) => `${v.id}: ${v.help}`);
-const band = async () => (await screen.findByRole("heading", { level: 1, name: "Two roles stand out." })).closest(".t-band") as HTMLElement;
+const band = async () => (await screen.findByRole("heading", { level: 1, name: "Two roles stand out." })).closest(".t-card") as HTMLElement;
 
 describe("the words of the page", () => {
   test("the date, the brief and the night", () => {
@@ -37,40 +37,34 @@ describe("the words of the page", () => {
   });
 });
 
-/** jsdom has no layout: say a paragraph's text is taller than its box, as three lines of a long brief are. */
-function clampedIf(tall: boolean) {
-  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
-    return this.classList.contains("t-brief") && tall ? 120 : 40;
-  });
-  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
-}
-
-describe("the brief is at most three lines", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  test("a long brief shows more, which opens the rest in place and less closes it", async () => {
-    clampedIf(true);
+describe("the brief card", () => {
+  test("is the first thing in the list column, before the rows, and the old top block is gone", async () => {
     render(<App />);
     const b = await band();
-    const para = b.querySelector(".t-brief") as HTMLElement;
-    expect(para.classList.contains("open")).toBe(false);
-    const more = within(b).getByRole("button", { name: "more" });
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    expect(more.getAttribute("aria-controls")).toBe(para.id);
-    fireEvent.click(more);
-    expect(para.classList.contains("open")).toBe(true);
-    const less = within(b).getByRole("button", { name: "less" });
-    expect(less.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(less);
-    expect(para.classList.contains("open")).toBe(false);
+    const rows = b.closest(".t-rows") as HTMLElement;
+    expect(rows).toBeTruthy();
+    expect(rows.firstElementChild).toBe(b.parentElement);
+    expect(document.querySelector(".t-band")).toBeNull();
+    expect(b.querySelector(".t-brief")!.className).toBe("t-brief");
   });
 
-  test("a brief that fits shows no control", async () => {
-    clampedIf(false);
+  test("shows the whole brief: no clamp, no more or less", async () => {
+    const long = "Harbor Labs is the best fit for its SQL work and a team in your city. ".repeat(10).trim();
+    fake.today = today({ brief: { headline: "Three roles stand out.", text: long, at: new Date().toISOString(), night: 3 } });
     render(<App />);
-    const b = await band();
+    const h = await screen.findByRole("heading", { level: 1, name: "Three roles stand out." });
+    const b = h.closest(".t-card") as HTMLElement;
+    expect(b.querySelector(".t-brief")!.textContent).toBe(long);
     expect(within(b).queryByRole("button", { name: "more" })).toBeNull();
     expect(within(b).queryByRole("button", { name: "less" })).toBeNull();
+  });
+
+  test("needs you sits under the card in the same column", async () => {
+    render(<App />);
+    const b = await band();
+    const needs = await screen.findByRole("complementary", { name: /Needs you/ });
+    expect(needs.closest(".t-rows")).toBe(b.closest(".t-rows"));
+    expect(b.compareDocumentPosition(needs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
@@ -89,7 +83,7 @@ describe("the headline: golem's brief", () => {
     render(<App />);
     const h = await screen.findByRole("heading", { level: 1, name: "Three roles stand out." });
     expect(h.textContent).toBe("Three roles stand out.");
-    expect(h.closest(".t-band")!.querySelector(".t-brief")!.textContent).toBe(long);
+    expect(h.closest(".t-card")!.querySelector(".t-brief")!.textContent).toBe(long);
   });
 
   test("a company the brief names opens that match in the drawer", async () => {
@@ -107,7 +101,7 @@ describe("the headline: golem's brief", () => {
     const h = await screen.findByRole("heading", { level: 1, name: "Look at <b>this</b>." });
     expect(h).toBeTruthy();
     expect(container.querySelector(".t-brief")!.textContent).toBe('<img src="x" onerror="alert(1)"> one.');
-    expect(container.querySelector(".main img, .t-lead b, .t-lead i")).toBeNull();
+    expect(container.querySelector(".main img, .t-card b, .t-card i")).toBeNull();
   });
 
   test("a brief from an earlier day says which", async () => {
@@ -168,13 +162,14 @@ describe("the night line", () => {
     const items = within(panel).getAllByRole("listitem");
     expect(items).toHaveLength(1);
     expect(items[0]!.className).toBe("bad");
-    expect(items[0]!.textContent).toContain("scoring failed: the model did not answer");
+    expect(items[0]!.textContent).toContain("scoring failed");
+    expect(items[0]!.textContent).not.toContain("the model did not answer");
     expect(items[0]!.textContent).toContain("started by you");
     fireEvent.click(button);
     expect(panel.hidden).toBe(true);
   });
 
-  test("the line itself is red when last night failed", async () => {
+  test("the line itself is red when last night failed, and the reason is a plain problem under it", async () => {
     const failed = night({ id: 7, status: "failed", brief: "", top: [], scored: 0, steps: [{ key: "ingest", title: "Read the feeds", status: "failed", note: "no feed answered" }, { key: "pick", title: "Pick what to score", status: "waiting", note: "" }, { key: "scout", title: "golem scores and writes the brief", status: "waiting", note: "" }] });
     fake.today = today({ night: failed, log: [failed], brief: null, top: [] });
     render(<App />);
@@ -182,17 +177,63 @@ describe("the night line", () => {
     const line = document.querySelector(".t-night") as HTMLElement;
     expect(line.className).toContain("bad");
     expect(line.textContent).toContain("reading the feeds failed");
+    expect(line.textContent).not.toContain("no feed answered");
     expect(within(line).getByText("Failed:")).toBeTruthy();
-    // the reason is a step under the line
-    const steps = screen.getByRole("list", { name: "What failed" });
-    expect(steps.textContent).toContain("Read the feeds: no feed answered");
-    expect(within(steps).queryByRole("button", { name: "more" })).toBeNull();
+    const list = screen.getByRole("list", { name: "What went wrong" });
+    expect(within(list).getByText("Reading the feeds failed: no feed answered.")).toBeTruthy();
+    // the step's text is one short line that the page can say as it is: nothing hidden to open
+    expect(within(list).queryByRole("button", { name: "technical details" })).toBeNull();
   });
 
-  test("a failed job-site step says a few words per site, with golem's raw text behind more", async () => {
-    const raw = `unknown tool "search_offers"; available tools: ${Array.from({ length: 20 }, (_, i) => `tool_${i}`).join(", ")}. Available tools: ${Array.from({ length: 20 }, (_, i) => `tool_${i}`).join(", ")}`;
+  test("two problems: each is a sentence and what to do; the raw text is closed, shown once and whole when opened", async () => {
+    const raw = `ValidationError for ScoreBatch: ${Array.from({ length: 30 }, (_, i) => `field_${i} Input should be a valid string`).join("; ")}`;
     const failed = night({
       id: 8,
+      status: "failed",
+      brief: "",
+      top: [],
+      scored: 0,
+      officesLine: "offices not read: the researcher may not use the web",
+      steps: [
+        { key: "ingest", title: "Read the feeds", status: "done", note: "4 of 4 feeds answered" },
+        { key: "scout", title: "golem scores and writes the brief", status: "failed", note: raw, short: "the model's answers could not be used" },
+        { key: "places", title: "Place the postings", status: "skipped", note: "offices not read: golem's researcher may not use the web: allow web_search and web_fetch in golem (golem/README.md); 0 companies read" },
+      ],
+    });
+    fake.today = today({ night: failed, log: [failed], brief: null, top: [] });
+    render(<App />);
+    await screen.findByRole("heading", { level: 1 });
+    const list = screen.getByRole("list", { name: "What went wrong" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]!.textContent).toContain("Scoring failed, so nothing new was scored.");
+    expect(items[0]!.textContent).toContain("Run the night again.");
+    expect(items[1]!.textContent).toContain("golem's researcher may not use the web");
+    expect(items[1]!.textContent).toContain("Allow web_search and web_fetch in golem's settings.");
+    // the raw text is nowhere on the page while the details are closed
+    const details = within(items[0]!).getByRole("button", { name: "technical details" });
+    expect(details.getAttribute("aria-expanded")).toBe("false");
+    const full = items[0]!.querySelector(".t-raw") as HTMLElement;
+    expect(full.hidden).toBe(true);
+    expect(details.getAttribute("aria-controls")).toBe(full.id);
+    expect(document.querySelector(".t-night")!.textContent).not.toContain("field_");
+    fireEvent.click(details);
+    expect(details.getAttribute("aria-expanded")).toBe("true");
+    expect(full.hidden).toBe(false);
+    // whole, not cut, and once on the page
+    expect(full.textContent).toBe(raw);
+    expect(document.body.textContent!.split("field_29").length - 1).toBe(1);
+    fireEvent.click(details);
+    expect(full.hidden).toBe(true);
+    // the night can be run again whatever went wrong
+    fireEvent.click(screen.getByRole("button", { name: "run now" }));
+    await waitFor(() => expect(fake.calls).toContain("POST /api/night/run"));
+  });
+
+  test("a failed job-site step: a sentence with a few words per site, golem's text behind technical details", async () => {
+    const raw = `unknown tool "search_offers"; available tools: ${Array.from({ length: 20 }, (_, i) => `tool_${i}`).join(", ")}.`;
+    const failed = night({
+      id: 9,
       status: "failed",
       brief: "",
       top: [],
@@ -202,30 +243,36 @@ describe("the night line", () => {
     fake.today = today({ night: failed, log: [failed], brief: null, top: [] });
     render(<App />);
     await screen.findByRole("heading", { level: 1 });
-    const steps = screen.getByRole("list", { name: "What failed" });
-    expect(steps.textContent).toContain("Site A: golem does not have this site's tools");
-    const more = within(steps).getByRole("button", { name: "more" });
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    const full = steps.querySelector(".t-full") as HTMLElement;
-    expect(full.hidden).toBe(true);
-    fireEvent.click(more);
-    expect(more.getAttribute("aria-expanded")).toBe("true");
-    expect(more.textContent).toBe("less");
-    expect(full.hidden).toBe(false);
-    expect(full.textContent).toContain("tool_19");
-    expect(more.getAttribute("aria-controls")).toBe(full.id);
+    const list = screen.getByRole("list", { name: "What went wrong" });
+    expect(list.textContent).toContain("Searching the job sites failed: Site A: golem does not have this site's tools");
+    expect((list.querySelector(".t-raw") as HTMLElement).hidden).toBe(true);
+    fireEvent.click(within(list).getByRole("button", { name: "technical details" }));
+    expect(list.querySelector(".t-raw")!.textContent).toContain("tool_19");
   });
 
-  test("a night that skipped scoring says why in the line", async () => {
-    const skipped = night({ brief: "", top: [], scored: 0, picked: 0, steps: [{ key: "ingest", title: "Read the feeds", status: "done", note: "ok" }, { key: "pick", title: "Pick what to score", status: "skipped", note: "scoring skipped: golem is not reachable (golem is not running here)" }, { key: "scout", title: "golem scores and writes the brief", status: "skipped", note: "scoring skipped: golem is not reachable (golem is not running here)" }] });
+  test("a night that skipped scoring because golem is not reachable says so in the card, once", async () => {
+    const note = "scoring skipped: golem is not reachable (golem is not running here)";
+    const skipped = night({ brief: "", top: [], scored: 0, picked: 0, steps: [{ key: "ingest", title: "Read the feeds", status: "done", note: "ok" }, { key: "pick", title: "Pick what to score", status: "skipped", note }, { key: "scout", title: "golem scores and writes the brief", status: "skipped", note }] });
     fake.today = today({ night: skipped, log: [skipped], brief: null, top: [], golem: { available: false, reason: "golem is not running here" } });
     render(<App />);
     await screen.findByRole("heading", { level: 1 });
-    expect((document.querySelector(".t-night") as HTMLElement).textContent).toContain("scoring skipped: golem is not reachable");
     expect(screen.getByText(/golem is not reachable: golem is not running here\. A night still reads the feeds/)).toBeTruthy();
+    // the note says it; the problem list does not say it a second time
+    expect(screen.queryByRole("list", { name: "What went wrong" })).toBeNull();
     // run now still works without golem: the night reads the feeds
     fireEvent.click(screen.getByRole("button", { name: "run now" }));
     await waitFor(() => expect(fake.calls).toContain("POST /api/night/run"));
+  });
+
+  test("a night that did not fail but skipped a step shows the problem too", async () => {
+    const capped = night({ steps: [{ key: "ingest", title: "Read the feeds", status: "done", note: "ok" }, { key: "mcp", title: "Search the job sites", status: "skipped", note: "today's cap of 3 searches on this site is reached; nights and \"Search more sources\" share it, and it starts again tomorrow", short: "today's cap of 3 searches on this site is reached" }, { key: "scout", title: "golem scores and writes the brief", status: "done", note: "12 of 12 scored" }] });
+    fake.today = today({ night: capped, log: [capped] });
+    render(<App />);
+    await screen.findByRole("heading", { level: 1 });
+    const list = screen.getByRole("list", { name: "What went wrong" });
+    expect(list.textContent).toContain("cap of searches on a site is reached");
+    expect(list.textContent).toContain("starts again tomorrow");
+    expect((document.querySelector(".t-night") as HTMLElement).className).not.toContain("bad");
   });
 
   test("shows the cost only when it is known", async () => {
@@ -289,6 +336,74 @@ describe("the night line", () => {
   });
 });
 
+describe("the map view", () => {
+  test("a one-line headline strip over the map opens the brief in a small panel and closes it again", async () => {
+    window.localStorage.setItem("newmonday-layout", "map");
+    render(<App />);
+    const h = await screen.findByRole("heading", { level: 1, name: "Two roles stand out." });
+    expect(h.closest(".t-bstrip")).toBeTruthy();
+    // the list column, and so the card, is not on the page; the strip is the only h1
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(document.querySelector(".t-card")).toBeNull();
+    const strip = h.closest(".t-bstrip") as HTMLElement;
+    expect(strip.textContent).toContain("2 need you");
+    const open = within(strip).getByRole("button", { name: "read the brief" });
+    expect(open.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(open);
+    const panel = document.querySelector(".t-bpanel") as HTMLElement;
+    expect(panel).toBeTruthy();
+    expect(open.getAttribute("aria-controls")).toBe(panel.id);
+    expect(panel.textContent).toContain("The platform one at Acme 1 uses SQL every day.");
+    expect(within(panel).getByRole("complementary", { name: /Needs you/ })).toBeTruthy();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    fireEvent.click(within(strip).getByRole("button", { name: "close" }));
+    expect(document.querySelector(".t-bpanel")).toBeNull();
+  });
+
+  test("Escape closes the panel; a failed night shows in the strip and its problems in the panel", async () => {
+    window.localStorage.setItem("newmonday-layout", "map");
+    const failed = night({ id: 7, status: "failed", brief: "", top: [], scored: 0, steps: [{ key: "scout", title: "golem scores and writes the brief", status: "failed", note: "the model did not answer" }] });
+    fake.today = today({ night: failed, log: [failed], brief: null, top: [], needs: { drafts: [], due: [] } });
+    render(<App />);
+    const h = await screen.findByRole("heading", { level: 1, name: "No brief this morning." });
+    const strip = h.closest(".t-bstrip") as HTMLElement;
+    expect(strip.textContent).toContain("✗ night failed");
+    expect(strip.textContent).not.toContain("need you");
+    fireEvent.click(within(strip).getByRole("button", { name: "read the brief" }));
+    const panel = document.querySelector(".t-bpanel") as HTMLElement;
+    expect(within(panel).getByText("Scoring failed, so nothing new was scored.")).toBeTruthy();
+    fireEvent.keyDown(panel, { key: "Escape" });
+    expect(document.querySelector(".t-bpanel")).toBeNull();
+  });
+});
+
+describe("the problems of a night", () => {
+  const step = (key: "ingest" | "mcp" | "pick" | "scout" | "places", status: "failed" | "skipped" | "done", note: string, short?: string) => ({ key, title: key, status, note, ...(short ? { short } : {}) });
+
+  test("known cases get plain words and what to do", () => {
+    const n = night({ status: "failed", steps: [step("scout", "failed", "boom in full", "boom"), step("places", "skipped", "offices not read: golem's researcher may not use the web: allow web_search and web_fetch in golem (golem/README.md)"), step("mcp", "skipped", "today's cap of 3 searches on this site is reached; it starts again tomorrow")] });
+    const p = problems(n);
+    expect(p.map((x) => x.todo)).toEqual(["Run the night again.", "Allow web_search and web_fetch in golem's settings.", "It starts again tomorrow. You can raise today's limit in Profile → Night shift."]);
+    expect(p[0]!.raw).toBe("boom in full");
+  });
+
+  test("golem not reachable is one problem for two skipped steps; steps with nothing to do are none", () => {
+    const why = "scoring skipped: golem is not reachable (no socket)";
+    const p = problems(night({ steps: [step("pick", "skipped", why), step("scout", "skipped", why), step("places", "skipped", "not reached"), step("ingest", "done", "ok")] }));
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatchObject({ what: "Nothing was scored: golem was not reachable.", golem: true, raw: why });
+    expect(problems(night({ steps: [step("scout", "skipped", "nothing to score")] }))).toEqual([]);
+  });
+
+  test("an unknown case says the reason itself, short, and keeps the long text behind the details", () => {
+    const long = "the disk is full. ".repeat(40).trim();
+    const p = problems(night({ status: "failed", steps: [step("ingest", "failed", long, "the disk is full.")] }));
+    expect(p[0]!.what).toBe("Reading the feeds failed: the disk is full.");
+    expect(p[0]!.raw).toBe(long);
+    expect(problems(night({ status: "failed", error: "it broke", steps: [] }))[0]!.what).toBe("The night failed: It broke.");
+  });
+});
+
 describe("needs you", () => {
   test("drafts that wait and cards that are due, each leading to its place", async () => {
     render(<App />);
@@ -311,7 +426,9 @@ describe("needs you", () => {
     a.unmount();
     fake.today = today({ needs: { drafts: [], due: [] } });
     render(<App />);
-    expect(await screen.findByText(/Nothing needs you right now/)).toBeTruthy();
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("complementary", { name: /Needs you/ })).toBeNull();
+    expect(screen.queryByText(/Needs you/)).toBeNull();
   });
 });
 

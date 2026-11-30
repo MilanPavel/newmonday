@@ -1,8 +1,9 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { fetchToday, followNight, runNight, type Night, type Stats, type Today, type TodayMatch } from "./api.ts";
+import { BriefCard, NeedsYou, Problems } from "./brief-card.tsx";
 import { MatchesPane, type Opened } from "./matches-pane.tsx";
 import { NightLine } from "./night-line.tsx";
-import { dateLine, dayWords, hourText, message, plural } from "./words.ts";
+import { dateLine, dayWords, hourText, message, nightWhen, plural, problems } from "./words.ts";
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -26,98 +27,28 @@ function Linked({ text, top, onOpen }: { text: string; top: TodayMatch[]; onOpen
         if (!m) return <Fragment key={i}>{part}</Fragment>;
         used.add(part);
         return (
-          <button key={i} type="button" className="t-inline" onClick={(e) => onOpen(m, e.currentTarget)}>
+          // A span, not a button: a button is one box and cannot wrap with the text around it.
+          <span
+            key={i}
+            role="button"
+            tabIndex={0}
+            className="t-inline"
+            onClick={(e) => onOpen(m, e.currentTarget)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault();
+              onOpen(m, e.currentTarget);
+            }}
+          >
             {part}
-          </button>
+          </span>
         );
       })}
     </>
   );
 }
 
-/** golem's brief in at most three lines; "more" opens the rest in place and "less" closes it. A brief that fits shows no control. */
-function Brief({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  const ref = useRef<HTMLParagraphElement>(null);
-  const id = useId();
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    // Measured while it is clamped; once open, what was known stays (the width decides again on a resize).
-    const measure = () => {
-      if (!open) setLong(el.scrollHeight > el.clientHeight + 1);
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [open, children]);
-  return (
-    <div className={open ? "t-briefbox open" : "t-briefbox"}>
-      <p className={open ? "t-brief open" : "t-brief"} id={id} ref={ref}>
-        {children}
-      </p>
-      {long || open ? (
-        <button type="button" className="t-tlink t-bmore" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-          {open ? "less" : "more"}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-const dayOf = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
-function dueWord(date: string, now: Date): string {
-  const today = dayOf(now);
-  if (date === today) return "due today";
-  const d = new Date(`${date}T12:00:00`);
-  const text = dayWords(d.toISOString());
-  return date < today ? `was due ${text}` : `due ${text}`;
-}
-
-/** What needs the person: drafts that wait for their review and cards whose next date has come. Each leads to its place. */
-function NeedsYou({ needs, now }: { needs: Today["needs"]; now: Date }) {
-  const total = needs.drafts.length + needs.due.length;
-  return (
-    <aside className="t-needs" aria-labelledby="needs-h">
-      <h2 id="needs-h">
-        Needs you{total ? <> · <b>{total}</b></> : null}
-      </h2>
-      {total === 0 ? <p className="t-nonee">Nothing needs you right now. A draft that waits for your review, or a card whose date has come, shows up here.</p> : null}
-      <ul>
-        {needs.drafts.map((d) => (
-          <li key={`d${d.id}`}>
-            <a className="t-need" href={`#studio/${d.posting}`}>
-              <span className="k k-draft">draft</span>
-              <span>
-                {d.title}, {d.company}
-                <small>golem&apos;s draft waits for your review</small>
-              </span>
-            </a>
-          </li>
-        ))}
-        {needs.due.map((c) => (
-          <li key={`c${c.id}`}>
-            <a className="t-need" href="#pipeline">
-              <span className="k k-due">due</span>
-              <span>
-                {c.title}, {c.company}
-                <small>
-                  {c.nextStep || "next step"} · {dueWord(c.nextDate, now)}
-                </small>
-              </span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    </aside>
-  );
-}
-
-/** The Today page: the brief as the headline with the night line, what needs you, and one list of matches with its map and drawer. */
+/** The Today page: one list of matches with its map and drawer; the brief, the night line and what needs you are the first card of the list. */
 export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () => void }) {
   const [today, setToday] = useState<Today | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -208,6 +139,7 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
   const first = today.log.length === 0 && !running;
   const brief = today.brief;
   const staleBrief = today.brief && new Date(today.brief.at).toDateString() !== now.toDateString();
+  const troubles = last ? problems(last).filter((p) => !(p.golem && !today.golem.available)) : [];
   const openMatch = (m: TodayMatch, from: HTMLElement | null) => setOpened({ id: m.posting, hint: `${m.title}, ${m.company}`, from });
   // The server says how old the data is in one line; only a warning belongs on the page (older than, or sources that need a look).
   const fresh = today.fresh ?? "";
@@ -233,38 +165,56 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
     body = brief.text ? <Linked text={brief.text} top={today.top} onOpen={openMatch} /> : null;
   } else {
     headline = "No brief this morning.";
-    body = last && last.status === "failed" ? "The last night failed before golem could write one; the line below says why." : last ? "The last night scored nothing, so golem had nothing to write about." : "No night has scored anything yet.";
+    body = last && last.status === "failed" ? "The last night failed before golem could write one. What went wrong is below." : last ? "The last night scored nothing, so golem had nothing to write about." : "No night has scored anything yet.";
   }
+
+  const card = (heading: "h1" | "p"): ReactNode => (
+    <>
+      <BriefCard
+        heading={heading}
+        headline={headline}
+        date={dateLine(now)}
+        stale={staleBrief && today.brief ? `brief of ${dayWords(today.brief.at)}` : null}
+        body={body}
+        night={
+          <>
+            <NightLine live={live} last={last} log={today.log} hour={today.hour} first={first} now={now} onRun={() => void run()} />
+            {!running && last ? <Problems list={troubles} /> : null}
+          </>
+        }
+        notes={
+          <>
+            {error ? (
+              <p className="t-nnote bad" role="alert">
+                {error}
+              </p>
+            ) : null}
+            {!today.golem.available ? (
+              <p className="t-nnote" role="status">
+                golem is not reachable{today.golem.reason ? `: ${today.golem.reason}` : ""}. A night still reads the feeds; it says that scoring was skipped.
+              </p>
+            ) : null}
+            {freshWarns ? <p className="t-nnote warn">{fresh}</p> : null}
+          </>
+        }
+      />
+      <NeedsYou needs={today.needs} now={now} />
+    </>
+  );
+  const chip = running ? { text: "night running", bad: false } : first ? { text: "no night yet", bad: false } : last ? { text: last.status === "failed" ? "✗ night failed" : `✓ ${nightWhen(last.startedAt, now)}`, bad: last.status === "failed" } : null;
 
   return (
     <div className="t-page">
-      <div className="t-band">
-        <div className="t-lead">
-          <div className="t-head">
-            <h1 id="view-title">{headline}</h1>
-            <p className="t-date">
-              {dateLine(now)}
-              {staleBrief && today.brief ? <span> · brief of {dayWords(today.brief.at)}</span> : null}
-            </p>
-          </div>
-          {body ? <Brief>{body}</Brief> : null}
-          <NightLine live={live} last={last} log={today.log} hour={today.hour} first={first} now={now} onRun={() => void run()} />
-          {error ? (
-            <p className="t-nnote bad" role="alert">
-              {error}
-            </p>
-          ) : null}
-          {!today.golem.available ? (
-            <p className="t-nnote" role="status">
-              golem is not reachable{today.golem.reason ? `: ${today.golem.reason}` : ""}. A night still reads the feeds; it says that scoring was skipped.
-            </p>
-          ) : null}
-          {freshWarns ? <p className="t-nnote warn">{fresh}</p> : null}
-        </div>
-        <NeedsYou needs={today.needs} now={now} />
-      </div>
-      <MatchesPane home={stats.home} opened={opened} onOpen={setOpened} onClose={() => setOpened(null)} onChange={onChange} reload={reload} />
+      <MatchesPane
+        home={stats.home}
+        opened={opened}
+        onOpen={setOpened}
+        onClose={() => setOpened(null)}
+        onChange={onChange}
+        reload={reload}
+        card={card}
+        strip={{ headline, night: chip, needs: today.needs.drafts.length + today.needs.due.length }}
+      />
     </div>
   );
 }
-
