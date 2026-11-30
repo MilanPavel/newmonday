@@ -270,7 +270,11 @@ export function SitesTab({ mcp, onChange }: { mcp: McpView; onChange: (m: McpVie
                 <a className="nm" href={s.url} target="_blank" rel="noopener noreferrer">
                   {s.name}<span className="sr"> (opens the site)</span>
                 </a>
-                <div className="sm">{host(s.url)}</div>
+                <div className="sm">
+                  {host(s.url)}
+                  {s.remote ? " · remote jobs only" : ""}
+                  {s.everyMinutes ? ` · one search an hour` : ""}
+                </div>
               </td>
               <td data-label="Last search">
                 {s.lastSearchAt ? (
@@ -313,7 +317,7 @@ export function SitesTab({ mcp, onChange }: { mcp: McpView; onChange: (m: McpVie
         </p>
       ) : null}
       <p className="note">
-        golem searches these sites for you, at most {mcp.cap} times a day each (the night&rsquo;s search and &ldquo;Search more sources&rdquo; together). Off: the site is left out of both, and what it found stays. A find that a site has not returned for {mcp.keepDays} days is deleted. A search that cannot run says why here.
+        golem searches these sites for you, at most {mcp.cap} times a day each (the night&rsquo;s search and &ldquo;Search more sources&rdquo; together). Off: the site is left out of both, and what it found stays. A find that a site has not returned for {mcp.keepDays} days is deleted. A search that cannot run says why here. A find shows the site&rsquo;s name as its source and opens on the site&rsquo;s own job page. Jobicy asks for at most one automated search an hour, so a second search within the hour waits.
       </p>
     </>
   );

@@ -1,0 +1,82 @@
+{
+  "jobs": [
+    {
+      "id": 164997,
+      "url": "https://jobicy.com/jobs/164997-mid-market-account-manager-german-speaking",
+      "jobTitle": "Mid-Market Account Manager (German Speaking)",
+      "companyName": "Vonage",
+      "jobIndustry": [
+        "Sales"
+      ],
+      "jobType": [
+        "Full Time"
+      ],
+      "jobGeo": "Poland",
+      "jobLevel": "Senior",
+      "jobExcerpt": "Join Vonage and help us innovate cloud communications for businesses worldwide! Vonage Communications APIs As an emerging leader in the $10B+ communications…",
+      "pubDate": "2026-11-30T13:42:43+00:00",
+      "companyId": 122210
+    },
+    {
+      "id": 164995,
+      "url": "https://jobicy.com/jobs/164995-credit-analyst",
+      "jobTitle": "Credit Analyst",
+      "companyName": "Monzo",
+      "jobIndustry": [
+        "Finance & Accounting"
+      ],
+      "jobType": [
+        "Full Time"
+      ],
+      "jobGeo": "UK",
+      "jobLevel": "Any",
+      "jobExcerpt": "🚀 We’re on a mission to make money work for everyone. We’re waving goodbye to the complicated and confusing ways of traditional banking. After starting as a…",
+      "pubDate": "2026-11-30T13:38:07+00:00",
+      "companyId": 120998,
+      "salaryMin": 59100,
+      "salaryMax": 79900,
+      "salaryCurrency": "GBP",
+      "salaryPeriod": "yearly"
+    },
+    {
+      "id": 164991,
+      "url": "https://jobicy.com/jobs/164991-account-manager-nordics-2",
+      "jobTitle": "Account Manager – Nordics",
+      "companyName": "Elevenlabs",
+      "jobIndustry": [
+        "Customer Support & Success"
+      ],
+      "jobType": [
+        "Full Time"
+      ],
+      "jobGeo": "Sweden",
+      "jobLevel": "Any",
+      "jobExcerpt": "About ElevenLabs ElevenLabs is an AI research and product company transforming how we interact with technology. We launched in January 2023 with the first…",
+      "pubDate": "2026-11-30T13:35:49+00:00",
+      "companyId": 120792
+    },
+    {
+      "id": 165015,
+      "url": "https://jobicy.com/jobs/165015-principal-applied-ai-engineer-forward-deployed-engineer",
+      "jobTitle": "Principal Applied AI Engineer / Forward-Deployed Engineer",
+      "companyName": "Qualified Digital",
+      "jobIndustry": [
+        "Software Engineering"
+      ],
+      "jobType": [
+        "Full Time"
+      ],
+      "jobGeo": "USA",
+      "jobLevel": "Senior",
+      "jobExcerpt": "Principal Applied AI Engineer / Forward-Deployed Engineer About the Role We’re seeking a Principal Applied AI Engineer / Forward-Deployed Engineer to join our…",
+      "pubDate": "2026-11-30T14:47:19+00:00",
+      "companyId": 161126,
+      "salaryMin": 175000,
+      "salaryMax": 210000,
+      "salaryCurrency": "USD",
+      "salaryPeriod": "yearly"
+    }
+  ],
+  "jobCount": 4,
+  "hasMore": true
+}

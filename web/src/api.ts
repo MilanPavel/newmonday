@@ -546,6 +546,8 @@ export type SiteRun = {
   reason: string;
   /** True when the day's cap stopped it. */
   capped: boolean;
+  /** True when the site's own rule of time between searches stopped it. */
+  paused?: boolean;
 };
 export type SearchView = { state: "running" | "done"; trigger: "night" | "manual"; startedAt: string; finishedAt: string | null; sites: SiteRun[] };
 export type McpSiteView = { id: string; name: string; enabled: boolean; remainingToday: number; searchedToday: number };

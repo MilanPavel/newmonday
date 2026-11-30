@@ -1,5 +1,5 @@
 # Read by a golem daemon on a Mac when this folder is in trusted_projects (only [mcp.*] is taken from it).
-# The same two tables as in ../config.toml, which a served golem reads; a test fails when they differ.
+# The same tables as in ../config.toml, which a served golem reads; a test fails when they differ.
 [mcp.startupjobs]
 url = "https://back.startupjobs.cz/api/mcp"
 approval = "read-only"
@@ -14,3 +14,19 @@ url = "https://www.hitprace.cz/api/v1/mcp"
 approval = "allow"
 [mcp.hitprace.tools]
 include = ["search_jobs", "get_job_public_content"]
+
+[mcp.jobicy]
+url = "https://jobicy.com/mcp"
+# The site marks its tools read-only, so "read-only" works. Only the two tools the app needs are exposed.
+# Jobicy asks for at most one automated pass an hour; the app waits 60 minutes between searches (docs/sources.md).
+approval = "read-only"
+[mcp.jobicy.tools]
+include = ["search_jobs", "get_job"]
+
+[mcp.himalayas]
+url = "https://mcp.himalayas.app/mcp"
+# The server lists about 78 tools, most for a signed-in job seeker or employer. Both public read tools below are marked
+# read-only; the rest (an apply link, account tools) never enter golem's registry.
+approval = "read-only"
+[mcp.himalayas.tools]
+include = ["search_jobs", "get_job_details"]

@@ -88,7 +88,7 @@ function SearchBlock({ search, onClear }: { search: SearchView; onClear: () => v
       </div>
       <ul className="t-steps">
         {search.sites.map((s) => (
-          <li key={s.site} className={s.status === "failed" ? "bad" : s.status === "done" ? "ok" : s.capped ? "warn" : undefined}>
+          <li key={s.site} className={s.status === "failed" ? "bad" : s.status === "done" ? "ok" : s.capped || s.paused ? "warn" : undefined}>
             <i aria-hidden="true">{SITE_MARK[s.status]}</i> <b>{s.name}</b>: {siteLine(s)}
           </li>
         ))}

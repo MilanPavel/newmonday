@@ -11,7 +11,7 @@ const FEEDS = [
   { feed: "remoteok", name: "Remote OK", group: "remote", kind: "whole board", status: "bad", message: "Did not answer: 429.", followed: 0, last: { ...run, answered: 0, asked: 1, failed: true }, lastGoodAt: null, open: 8, classes: classes({ rok: 8 }), added: 0, closed: 0, duplicates: 0, nights },
   { feed: "personio", name: "Personio", group: "boards", kind: "per company", status: "unread", message: null, followed: 0, last: null, lastGoodAt: null, open: 0, classes: classes(), added: 0, closed: 0, duplicates: 0, nights },
 ];
-const MCP_BASE = { cap: 6, maxCap: 6, keepDays: 30, sites: [{ id: "startupjobs", feed: "mcp:startupjobs", name: "Test Jobs", url: "https://jobs.example.test", enabled: true, lastSearchAt: "2026-11-30T01:00:00Z", lastStatus: "failed", lastReason: "the site did not answer", finds: 2, matches: 1, searchedToday: 1, remainingToday: 5 }] };
+const MCP_BASE = { cap: 6, maxCap: 6, keepDays: 30, sites: [{ id: "startupjobs", feed: "mcp:startupjobs", name: "Test Jobs", url: "https://jobs.example.test", remote: false, everyMinutes: null, enabled: true, lastSearchAt: "2026-11-30T01:00:00Z", lastStatus: "failed", lastReason: "the site did not answer", finds: 2, matches: 1, searchedToday: 1, remainingToday: 5 }] };
 const MCP: typeof MCP_BASE & { researcher?: string } = MCP_BASE;
 const OVERVIEW = (scope = "near") => ({
   home: { place: "Prague, Czechia", cc: "CZ", lat: 50.0755, lon: 14.4378, radiusKm: 30, scope: "near", isDefault: true },
@@ -159,6 +159,26 @@ describe("Sources, job sites", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("was not switched on: boom");
     expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
     await audit(container);
+  });
+});
+
+describe("Sources, the remote boards", () => {
+  test("Jobicy and Himalayas are listed off, say they are remote only, and Jobicy says one search an hour", async () => {
+    const base = MCP.sites;
+    const site = (id: string, name: string, over: object = {}) => ({ ...base[0]!, id, feed: `mcp:${id}`, name, url: `https://${id}.example.test`, remote: false, everyMinutes: null, enabled: true, ...over });
+    (MCP as { sites: unknown[] }).sites = [site("startupjobs", "StartupJobs.cz"), site("hitprace", "Hitprace.cz"), site("jobicy", "Jobicy", { remote: true, everyMinutes: 60, enabled: false, lastSearchAt: null, lastStatus: null, lastReason: "", finds: 0, matches: 0, searchedToday: 0, remainingToday: 6 }), site("himalayas", "Himalayas", { remote: true, enabled: false, lastSearchAt: null, lastStatus: null, lastReason: "", finds: 0, matches: 0, searchedToday: 0, remainingToday: 6 })];
+    try {
+      open("#sources/sites");
+      const jobicy = await screen.findByRole("switch", { name: "Search Jobicy" });
+      expect(jobicy.getAttribute("aria-checked")).toBe("false");
+      expect(screen.getByRole("switch", { name: "Search Himalayas" }).getAttribute("aria-checked")).toBe("false");
+      expect(screen.getByRole("switch", { name: "Search StartupJobs.cz" }).getAttribute("aria-checked")).toBe("true");
+      expect(screen.getByText(/jobicy\.example\.test · remote jobs only · one search an hour/)).toBeTruthy();
+      expect(screen.getByText(/himalayas\.example\.test · remote jobs only$/)).toBeTruthy();
+      expect(screen.getByText(/Jobicy asks for at most one automated search an hour/)).toBeTruthy();
+    } finally {
+      (MCP as { sites: unknown[] }).sites = base;
+    }
   });
 });
 

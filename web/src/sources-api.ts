@@ -69,7 +69,11 @@ export type SiteRow = {
   feed: string;
   name: string;
   url: string;
+  /** A board of remote jobs only. */
+  remote: boolean;
   enabled: boolean;
+  /** The least minutes between two searches, when the site asks for one. */
+  everyMinutes: number | null;
   lastSearchAt: string | null;
   lastStatus: "done" | "failed" | null;
   lastReason: string;

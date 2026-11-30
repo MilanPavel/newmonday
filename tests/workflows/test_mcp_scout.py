@@ -1,6 +1,6 @@
-"""mcp_scout (#2097) against recorded answers of StartupJobs.cz and Hitprace.cz, no network.
+"""mcp_scout (#2097, #2157) against recorded answers of StartupJobs.cz, Hitprace.cz, Jobicy and Himalayas, no network.
 
-The two sites' MCP servers are replaced by a fake that gives back the recorded tool results
+The sites' MCP servers are replaced by a fake that gives back the recorded tool results
 (``fixtures/mcp``, public job data only: no person's name, e-mail or phone). No model is given
 to the service, so a model call would fail the run.
 """
@@ -31,11 +31,18 @@ from test_workflows import NEWMONDAY, module
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "mcp"
 SJ_TOOLS = ("search_offers", "get_offer")
 HP_TOOLS = ("search_jobs", "get_job_public_content")
-ASK = {"roles": ["data engineer"], "place": "Brno", "remote": True}
+JB_TOOLS = ("search_jobs", "get_job")
+HM_TOOLS = ("search_jobs", "get_job_details")
+ASK = {"roles": ["data engineer"], "place": "Brno", "remote": True, "sites": ["startupjobs", "hitprace"]}
+NEW = {"roles": ["data engineer"], "place": "Brno", "remote": True, "country": "CZ", "sites": ["jobicy", "himalayas"]}
 
 
 def recorded(name: str) -> str:
     return json.dumps(json.loads((FIXTURES / name).read_text()), ensure_ascii=False)
+
+
+def text(name: str) -> str:
+    return (FIXTURES / name).read_text()
 
 
 ANSWERS = {
@@ -43,6 +50,13 @@ ANSWERS = {
     "get_offer": recorded("startupjobs_offer.json"),
     "search_jobs": recorded("hitprace_search.json"),
     "get_job_public_content": recorded("hitprace_content.json"),
+}
+# The two new sites name a tool `search_jobs` like Hitprace, so their answers are kept by server.
+SERVER_ANSWERS = {
+    ("jobicy", "search_jobs"): recorded("jobicy_search.json"),
+    ("jobicy", "get_job"): recorded("jobicy_job.json"),
+    ("himalayas", "search_jobs"): text("himalayas_search.txt"),
+    ("himalayas", "get_job_details"): text("himalayas_job.txt"),
 }
 
 
@@ -71,7 +85,10 @@ class Artifacts:
 
 
 class Sites:
-    """Both servers: the recorded answer of each tool, and the calls made."""
+    """All four servers: the recorded answer of each tool, and the calls made.
+
+    A call of StartupJobs or Hitprace is recorded by its tool name ("search_offers"); a call of
+    Jobicy or Himalayas by "<server>:<tool>", because their tools share names with Hitprace's."""
 
     def __init__(self) -> None:
         self.got: list[tuple[str, Mapping[str, object]]] = []
@@ -80,10 +97,23 @@ class Sites:
         self.got.append((name, args))
         return CallResult(content=[{"type": "text", "text": ANSWERS[name]}], is_error=False)
 
+    async def call_new(self, server: str, name: str, args: Mapping[str, object]) -> CallResult:
+        self.got.append((f"{server}:{name}", args))
+        return CallResult(content=[{"type": "text", "text": SERVER_ANSWERS[(server, name)]}], is_error=False)
+
+    def caller(self, server: str) -> Any:
+        if server in ("startupjobs", "hitprace"):
+            return self.call
+
+        async def call(name: str, args: Mapping[str, object]) -> CallResult:
+            return await self.call_new(server, name, args)
+
+        return call
+
 
 def rules(denied: tuple[str, ...] = ()) -> str:
     out = ""
-    for server, names in (("startupjobs", SJ_TOOLS), ("hitprace", HP_TOOLS)):
+    for server, names in (("startupjobs", SJ_TOOLS), ("hitprace", HP_TOOLS), ("jobicy", JB_TOOLS), ("himalayas", HM_TOOLS)):
         for name in names:
             action = "deny" if server in denied else "allow"
             out += f'\n[[rule]]\ntool = "mcp__{server}__{name}"\naction = "{action}"\n'
@@ -106,12 +136,22 @@ class Rig:
             *mcp_tools(
                 "startupjobs",
                 [McpTool(name=n, description=n, input_schema={"type": "object"}) for n in SJ_TOOLS],
-                self.sites.call,
+                self.sites.caller("startupjobs"),
             ),
             *mcp_tools(
                 "hitprace",
                 [McpTool(name=n, description=n, input_schema={"type": "object"}) for n in HP_TOOLS],
                 self.sites.call,
+            ),
+            *mcp_tools(
+                "jobicy",
+                [McpTool(name=n, description=n, input_schema={"type": "object"}) for n in JB_TOOLS],
+                self.sites.caller("jobicy"),
+            ),
+            *mcp_tools(
+                "himalayas",
+                [McpTool(name=n, description=n, input_schema={"type": "object"}) for n in HM_TOOLS],
+                self.sites.caller("himalayas"),
             ),
         ]
         self.service = WorkflowService(
@@ -178,11 +218,11 @@ def mcp_tables(path: Path) -> dict[str, Any]:
     return tomllib.loads(path.read_text())["mcp"]
 
 
-def test_both_config_files_list_the_same_read_only_servers() -> None:
+def test_both_config_files_list_the_same_servers() -> None:
     served = mcp_tables(NEWMONDAY / "config.toml")
     on_a_mac = mcp_tables(NEWMONDAY / ".golem" / "config.toml")
     assert served == on_a_mac
-    assert set(served) == {"startupjobs", "hitprace"}
+    assert set(served) == {"startupjobs", "hitprace", "jobicy", "himalayas"}
     for table in served.values():
         assert table["url"].startswith("https://")
     # Only the public read tools are exposed: a tool outside `include` is not in run.tool at all.
@@ -190,6 +230,13 @@ def test_both_config_files_list_the_same_read_only_servers() -> None:
     assert served["startupjobs"]["tools"] == {"include": ["search_offers", "get_offer"]}
     assert served["hitprace"]["approval"] == "allow"
     assert served["hitprace"]["tools"] == {"include": ["search_jobs", "get_job_public_content"]}
+    # Both new sites mark their tools read-only, so "read-only" works; Himalayas lists ~78 tools, only two are exposed.
+    assert served["jobicy"] == {"url": "https://jobicy.com/mcp", "approval": "read-only", "tools": {"include": ["search_jobs", "get_job"]}}
+    assert served["himalayas"] == {
+        "url": "https://mcp.himalayas.app/mcp",
+        "approval": "read-only",
+        "tools": {"include": ["search_jobs", "get_job_details"]},
+    }
 
 
 def test_the_file_calls_no_model_and_no_agent() -> None:
@@ -350,6 +397,10 @@ class Down(Sites):
         self.got.append((name, args))
         return CallResult(content=[{"type": "text", "text": "503 service unavailable"}], is_error=True)
 
+    async def call_new(self, server: str, name: str, args: Mapping[str, object]) -> CallResult:
+        self.got.append((f"{server}:{name}", args))
+        return CallResult(content=[{"type": "text", "text": "503 service unavailable"}], is_error=True)
+
 
 async def test_a_site_that_answers_with_an_error_still_counts(store: WorkflowRuns, tmp_path: Path) -> None:
     rigged = Rig(store, tmp_path, (), Down())
@@ -391,3 +442,103 @@ async def test_each_search_is_listed_with_its_words_place_and_hits(rig: Rig) -> 
         mine = [s for s in searches if s["site"] == site]
         assert mine[0]["fresh"] == mine[0]["found"]
         assert sum(s["fresh"] for s in mine) == out["found"][site]
+
+
+# --- Jobicy and Himalayas (22.27) ------------------------------------------------------------
+
+
+def test_the_remote_boards_get_their_own_arguments() -> None:
+    loaded = module("mcp_scout")
+    assert loaded.jobicy_args("data engineer", "CZ") == {"query": "data engineer", "limit": 10, "geo": "europe"}
+    assert loaded.jobicy_args("data engineer", "") == {"query": "data engineer", "limit": 10, "geo": "europe"}
+    assert "geo" not in loaded.jobicy_args("data engineer", "US")
+    assert loaded.himalayas_args("data engineer", "CZ") == {"keyword": "data engineer", "country": "Czechia"}
+    assert loaded.himalayas_args("data engineer", "") == {"keyword": "data engineer"}
+    assert loaded.himalayas_args("data engineer", "BR") == {"keyword": "data engineer"}
+
+
+def test_a_remote_board_gets_one_search_a_role() -> None:
+    loaded = module("mcp_scout")
+    given = loaded.Input(roles=["a", "b", "c"], remote=True, searches=2)
+    assert loaded.plan_remote(given) == [("a", True), ("b", True)]
+    assert loaded.plan_remote(loaded.Input(roles=["a"], remote=True, searches=6)) == [("a", True)]
+
+
+def test_jobicy_cards_are_read_into_postings() -> None:
+    loaded = module("mcp_scout")
+    hits = loaded.jobicy_hits(json.loads(recorded("jobicy_search.json")))
+    assert len(hits) == 4
+    first = hits[0].posting
+    assert first.id == "jobicy:164997"
+    assert first.link == "https://jobicy.com/jobs/164997-mid-market-account-manager-german-speaking"
+    assert first.place == "Poland; Remote"
+    assert first.company == "Vonage" and first.posted == "2026-11-30" and first.source == "mcp:jobicy"
+    assert hits[3].posting.place == "USA; Remote"
+    text, posted = loaded.jobicy_text(json.loads(recorded("jobicy_job.json")))
+    assert posted == "2026-11-30" and "<" not in text and text.startswith("Join a short, paid project")
+
+
+def test_himalayas_cards_are_read_into_postings() -> None:
+    loaded = module("mcp_scout")
+    hits = loaded.himalayas_hits(text("himalayas_search.txt"))
+    assert [h.ref for h in hits][:2] == ["alguna/data-engineer-first-data-hire", "bjak/data-privacy-security-engineer-6112460792"]
+    assert len(hits) == 5
+    alguna = hits[0].posting
+    assert alguna.link == "https://himalayas.app/companies/alguna/jobs/data-engineer-first-data-hire"  # no tracking query
+    assert alguna.company == "Alguna" and alguna.posted == "2026-10-24" and alguna.source == "mcp:himalayas"
+    assert "Czechia" in alguna.place and alguna.place.endswith("; Remote")
+    assert hits[1].posting.place == "Worldwide Remote; Remote"
+    assert hits[2].posting.place == "Czechia; Remote"
+    assert hits[4].posting.company == "NTT DATA"
+    read = loaded.himalayas_text(text("himalayas_job.txt"))
+    assert read["title"] == "Data Engineer (First Data Hire)" and read["company"] == "Alguna" and read["posted"] == "2026-10-24"
+    assert read["text"].startswith("Alguna allows companies") and "Links" not in read["text"] and "utm_source" not in read["text"]
+
+
+async def test_the_new_sites_are_searched_and_read(rig: Rig) -> None:
+    out = await rig.run({**NEW, "searches": 2, "reads": 1})
+    assert out["errors"] == []
+    assert out["found"] == {"mcp:jobicy": 4, "mcp:himalayas": 5}
+    assert [n for n, _ in rig.sites.got] == ["jobicy:search_jobs", "jobicy:get_job", "himalayas:search_jobs", "himalayas:get_job_details"]  # one search a role
+    assert rig.sites.got[0][1] == {"query": "data engineer", "limit": 10, "geo": "europe"}
+    assert rig.sites.got[1][1] == {"id": 165015}  # the one title with a word of the role
+    assert rig.sites.got[2][1] == {"keyword": "data engineer", "country": "Czechia"}
+    assert rig.sites.got[3][1] == {"company_slug": "alguna", "job_slug": "data-engineer-first-data-hire"}
+    by = {p["source"]: p for p in out["postings"]}
+    assert set(by) == {"mcp:jobicy", "mcp:himalayas"}
+    assert set(by["mcp:jobicy"]) == {"id", "title", "company", "link", "place", "text", "source", "posted"}
+    assert by["mcp:jobicy"]["id"] == "jobicy:165015" and by["mcp:jobicy"]["text"].startswith("Join a short")
+    assert by["mcp:himalayas"]["id"] == "himalayas:alguna/data-engineer-first-data-hire"
+    assert by["mcp:himalayas"]["link"] == "https://himalayas.app/companies/alguna/jobs/data-engineer-first-data-hire"
+    assert by["mcp:himalayas"]["text"].startswith("Alguna allows companies")
+    assert out["searches_made"] == {"mcp:jobicy": 1, "mcp:himalayas": 1}
+    assert [s["site"] for s in out["searches"]] == ["mcp:jobicy", "mcp:himalayas"]
+
+
+def test_a_remote_board_reads_the_titles_that_fit_the_role_first() -> None:
+    loaded = module("mcp_scout")
+    hits = loaded.jobicy_hits(json.loads(recorded("jobicy_search.json")))
+    assert [h.posting.company for h in loaded.best(hits, 4)] == ["Vonage", "Monzo", "Elevenlabs", "Qualified Digital"]  # the site's order
+    first = loaded.best(hits, 2, ["data engineer"])
+    assert [h.posting.company for h in first] == ["Qualified Digital", "Vonage"]  # "Engineer" in its title; the rest keep their order
+
+
+async def test_a_new_site_that_is_down_still_counts_its_search(store: WorkflowRuns, tmp_path: Path) -> None:
+    rigged = Rig(store, tmp_path, (), Down())
+    try:
+        out = await rigged.run({**NEW, "searches": 1, "reads": 0, "sites": ["jobicy"]})
+    finally:
+        await rigged.service.aclose()
+    assert out["searches_made"] == {"mcp:jobicy": 1}
+    assert out["errors"][0].startswith("jb search 1:") and "503" in out["errors"][0]
+
+
+async def test_a_denied_new_site_counts_zero(store: WorkflowRuns, tmp_path: Path) -> None:
+    rigged = Rig(store, tmp_path, ("himalayas",))
+    try:
+        out = await rigged.run({**NEW, "searches": 1, "reads": 1})
+    finally:
+        await rigged.service.aclose()
+    assert out["searches_made"] == {"mcp:jobicy": 1, "mcp:himalayas": 0}
+    assert [p["source"] for p in out["postings"]] == ["mcp:jobicy"]
+    assert out["errors"][0].startswith("hm search 1:") and "denied" in out["errors"][0]

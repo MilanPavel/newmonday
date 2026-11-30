@@ -4,7 +4,7 @@ import { resolveHome, SCOPE_CLASSES } from "./feeds/home.ts";
 import type { GolemHub } from "./golem/hub.ts";
 import { personUser } from "./golem/select.ts";
 import { ENDED, type GolemRuns } from "./golem/types.ts";
-import { capOf, emptyRun, golemRefused, MAX_SEARCHES, MCP_SITES, READS, searchesMade, readFinds, recordRun, searchesToday, siteEnabled, storeFinds, purgeFinds, absorbFinds, type McpSite, type SiteRun } from "./mcp.ts";
+import { capOf, emptyRun, golemRefused, MAX_SEARCHES, MCP_SITES, minutesToWait, pauseReason, READS, searchesMade, readFinds, recordRun, searchesToday, siteEnabled, storeFinds, purgeFinds, absorbFinds, type McpSite, type SiteRun } from "./mcp.ts";
 import { PERSON, readProfile } from "./profile.ts";
 import { finishRun, profilePayload } from "./scoring.ts";
 
@@ -33,8 +33,8 @@ export type ScoutView = { state: "running" | "done"; trigger: ScoutTrigger; star
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** Searches `plan` in `mcp_scout`: a place search for each role, then, with remote, a remote search for it. */
-export const plannedSearches = (roles: number, remote: boolean): number => roles * (remote ? 2 : 1);
+/** Searches `plan` in `mcp_scout`: a place search for each role, then, with remote, a remote search for it. A remote-only board gets one search a role (`plan_remote`). */
+export const plannedSearches = (roles: number, remote: boolean, remoteOnly = false): number => roles * (remote && !remoteOnly ? 2 : 1);
 
 type Live = { view: ScoutView; rev: number; waiters: Set<() => void> };
 
@@ -190,13 +190,18 @@ export class McpScout {
         this.change(l, site, { status: "skipped", capped: true, reason: `today's cap of ${cap} searches on this site is reached; nights and "Search more sources" share it, and it starts again tomorrow${cap < MAX_SEARCHES ? "; you can raise today's limit in Profile → Night shift" : ""}` });
         continue;
       }
+      const wait = minutesToWait(db, site, this.now());
+      if (wait > 0) {
+        this.change(l, site, { status: "skipped", paused: true, reason: pauseReason(wait) });
+        continue;
+      }
       this.change(l, site, { status: "running" });
-      const searches = Math.min(left, plannedSearches(roles.length, remote));
-      await this.one(l, runs, site, { roles, place, remote, searches }, person);
+      const searches = Math.min(left, plannedSearches(roles.length, remote, site.remote));
+      await this.one(l, runs, site, { roles, place, remote, searches, country: person.isDefault ? "" : person.cc }, person);
     }
   }
 
-  private async one(l: Live, runs: GolemRuns, site: McpSite, ask: { roles: string[]; place: string; remote: boolean; searches: number }, person: ReturnType<typeof resolveHome>): Promise<void> {
+  private async one(l: Live, runs: GolemRuns, site: McpSite, ask: { roles: string[]; place: string; remote: boolean; searches: number; country: string }, person: ReturnType<typeof resolveHome>): Promise<void> {
     const db = this.db;
     const at = this.now();
     const result = emptyRun(site, "failed");

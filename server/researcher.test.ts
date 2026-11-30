@@ -84,14 +84,14 @@ describe("the cap counts only searches that reached a site", () => {
     runs.sites.set("startupjobs", answer(SJ, 0, ["sj search 1: unknown tool 'mcp__startupjobs__search_offers'", "sj search 2: unknown tool 'mcp__startupjobs__search_offers'"]));
     runs.sites.set("hitprace", answer(HP, 0, ["hp search 1: mcp__hitprace__search_jobs is denied by config"]));
     const first = await scout.run("manual");
-    expect(first.sites.map((s) => [s.status, s.searches])).toEqual([["failed", 0], ["failed", 0]]);
+    expect(first.sites.slice(0, 2).map((s) => [s.status, s.searches])).toEqual([["failed", 0], ["failed", 0]]);
     expect(used(db, "startupjobs", now())).toBe(0);
     expect(used(db, "hitprace", now())).toBe(0);
     // Not capped: a second search goes to golem again.
     const second = await scout.run("manual");
     expect(second.sites.every((s) => !s.capped)).toBe(true);
     expect(runs.started.filter((s) => s.name === "mcp_scout")).toHaveLength(4);
-    expect(mcpView(db, now()).sites.map((s) => [s.searchedToday, s.remainingToday, s.lastStatus])).toEqual([[0, 6, "failed"], [0, 6, "failed"]]);
+    expect(mcpView(db, now()).sites.slice(0, 2).map((s) => [s.searchedToday, s.remainingToday, s.lastStatus])).toEqual([[0, 6, "failed"], [0, 6, "failed"]]);
     expect(mcpView(db, now()).sites[0]!.lastReason).toContain("unknown tool");
   });
 
@@ -100,7 +100,7 @@ describe("the cap counts only searches that reached a site", () => {
     runs.sites.set("startupjobs", answer(SJ, 2, ["sj search 1: search_offers: 503 service unavailable", "sj search 2: search_offers: 503 service unavailable"]));
     runs.hang.add("hitprace");
     const view = await scout.run("manual");
-    expect(view.sites.map((s) => [s.status, s.searches])).toEqual([["failed", 2], ["failed", 2]]);
+    expect(view.sites.slice(0, 2).map((s) => [s.status, s.searches])).toEqual([["failed", 2], ["failed", 2]]);
     expect(view.sites[1]!.reason).toContain("did not answer within");
     expect(used(db, "startupjobs", now())).toBe(2);
     expect(used(db, "hitprace", now())).toBe(2);
@@ -139,7 +139,7 @@ describe("the cap counts only searches that reached a site", () => {
     const { db, scout, now } = setup();
     const broken = new McpScout(db, { get: async () => ({ ...new Fake(), start: async () => Promise.reject(new Error("the daemon said no")) }) as unknown as GolemRuns }, now);
     const view = await broken.run("manual");
-    expect(view.sites.map((s) => [s.status, s.searches])).toEqual([["failed", 0], ["failed", 0]]);
+    expect(view.sites.slice(0, 2).map((s) => [s.status, s.searches])).toEqual([["failed", 0], ["failed", 0]]);
     expect(used(db, "startupjobs", now())).toBe(0);
     void scout;
   });

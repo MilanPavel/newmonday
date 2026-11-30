@@ -9,11 +9,18 @@ import { stripContacts } from "./golem/strip.ts";
 import { ensurePerson, PERSON } from "./profile.ts";
 import { researcherState, type ResearcherState } from "./researcher.ts";
 
-/** The job sites golem searches over MCP. `feed` is what a find's `postings.feed` holds. */
-export type McpSite = { id: string; feed: string; name: string; url: string };
+/**
+ * The job sites golem searches over MCP. `feed` is what a find's `postings.feed` holds. `name` is the credit: it is what a find shows as its source.
+ * - `defaultOn`: whether the site is searched before the person has touched its switch. The two Czech sites are; the remote boards are not.
+ * - `remote`: a board of remote jobs only; its finds are stored as remote, whatever their place text says (the text then says who may apply).
+ * - `everyMinutes`: the least time between two searches of the site (its own rule), counted from the start of the last search that reached it.
+ */
+export type McpSite = { id: string; feed: string; name: string; url: string; defaultOn: boolean; remote: boolean; everyMinutes?: number };
 export const MCP_SITES: readonly McpSite[] = [
-  { id: "startupjobs", feed: "mcp:startupjobs", name: "StartupJobs.cz", url: "https://www.startupjobs.cz" },
-  { id: "hitprace", feed: "mcp:hitprace", name: "Hitprace.cz", url: "https://www.hitprace.cz" },
+  { id: "startupjobs", feed: "mcp:startupjobs", name: "StartupJobs.cz", url: "https://www.startupjobs.cz", defaultOn: true, remote: false },
+  { id: "hitprace", feed: "mcp:hitprace", name: "Hitprace.cz", url: "https://www.hitprace.cz", defaultOn: true, remote: false },
+  { id: "jobicy", feed: "mcp:jobicy", name: "Jobicy", url: "https://jobicy.com", defaultOn: false, remote: true, everyMinutes: 60 },
+  { id: "himalayas", feed: "mcp:himalayas", name: "Himalayas", url: "https://himalayas.app", defaultOn: false, remote: true },
 ];
 
 /** Searches a site is asked a day (the night's and "Search more sources" together): the usual number and the most. It is also what one `mcp_scout` run takes. */
@@ -48,6 +55,8 @@ export type SiteRun = {
   reason: string;
   /** True when the daily cap stopped it. */
   capped: boolean;
+  /** True when the site's own rule of time between searches (`everyMinutes`) stopped it; `reason` says so. Absent otherwise. */
+  paused?: boolean;
 };
 
 export const emptyRun = (s: McpSite, status: SiteState = "waiting", reason = ""): SiteRun => ({ site: s.id, name: s.name, status, searches: 0, found: 0, read: 0, added: 0, duplicates: 0, dropped: 0, reason, capped: false });
@@ -121,7 +130,7 @@ export function storeFinds(db: Database, owner: number, person: Person, finds: F
         res.seen++;
         continue;
       }
-      const { sp, unread, fromFeed } = stored({ place: { text: f.place, remote: null } });
+      const { sp, unread, fromFeed } = stored({ place: { text: f.place, remote: MCP_SITES.find((x) => x.feed === f.source)?.remote ? true : null } });
       const { cls, label, step } = classified(sp, person, fromFeed);
       const score = prescore(f.title, person.roles);
       if (!classes.includes(cls) || score < KIND_MIN) {
@@ -244,10 +253,26 @@ export function searchesToday(db: Database, site: string, now: Date, person = PE
   return (db.query("SELECT COALESCE(SUM(searches), 0) AS n FROM mcp_runs WHERE person = ? AND site = ? AND day = ?").get(person, site, dayOf(now)) as { n: number }).n;
 }
 
+/** Whether a site is searched: the person's switch, and until they have touched it the site's own default (the remote boards start off). */
 export function siteEnabled(db: Database, site: string, person = PERSON): boolean {
   const row = db.query("SELECT enabled FROM mcp_sites WHERE person = ? AND site = ?").get(person, site) as { enabled: number } | null;
-  return row ? row.enabled === 1 : true;
+  return row ? row.enabled === 1 : (siteOfId(site)?.defaultOn ?? true);
 }
+
+/**
+ * Whole minutes a site still asks to be left alone, from its `everyMinutes` rule: 0 when it has none, when it was never searched, or when
+ * enough time has passed. Only a run that reached the site counts (`searches > 0`); one golem refused does not.
+ */
+export function minutesToWait(db: Database, site: McpSite, now: Date, person = PERSON): number {
+  if (!site.everyMinutes) return 0;
+  const last = db.query("SELECT started_at AS at FROM mcp_runs WHERE person = ? AND site = ? AND searches > 0 ORDER BY started_at DESC LIMIT 1").get(person, site.id) as { at: string } | null;
+  if (!last) return 0;
+  const left = site.everyMinutes - (+now - +new Date(last.at)) / 60_000;
+  return left > 0 ? Math.ceil(left) : 0;
+}
+
+/** The neutral reason of a site that waits for its own rule (Jobicy: one search an hour). One sentence, for "<site name>: <reason>". */
+export const pauseReason = (minutes: number): string => `the site asks for one search an hour; the next one can run in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
 
 /** The switch of one site. It touches no other site and nothing else. */
 export function setSiteEnabled(db: Database, site: string, enabled: unknown): void {
@@ -268,7 +293,11 @@ export type McpSiteView = {
   feed: string;
   name: string;
   url: string;
+  /** A board of remote jobs only. */
+  remote: boolean;
   enabled: boolean;
+  /** The least minutes between two searches of the site, when it asks for one; else null. */
+  everyMinutes: number | null;
   /** When the site was last searched or tried (a search that was made or a try that failed, whatever it gave); null before the first. */
   lastSearchAt: string | null;
   /** What the last search that was tried said: "done" or "failed", and why when it failed. */
@@ -298,8 +327,13 @@ export function mcpView(db: Database, now: Date): McpView {
       const matches = (db.query("SELECT COUNT(*) AS n FROM postings p JOIN matches m ON m.posting = p.id AND m.person = p.owner WHERE p.owner = ? AND p.feed = ? AND m.verdict <> 'skip'").get(PERSON, s.feed) as { n: number }).n;
       const used = searchesToday(db, s.id, now);
       return {
-        ...s,
+        id: s.id,
+        feed: s.feed,
+        name: s.name,
+        url: s.url,
+        remote: s.remote,
         enabled: siteEnabled(db, s.id),
+        everyMinutes: s.everyMinutes ?? null,
         lastSearchAt: last?.at ?? null,
         lastStatus: last ? (last.status === "failed" ? "failed" : "done") : null,
         lastReason: last?.reason ?? "",

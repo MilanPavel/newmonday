@@ -1,0 +1,85 @@
+Found 332 jobs matching 'data engineer' (showing page 1)
+
+
+🚀 **Data Engineer (First Data Hire)**
+🏢 Alguna 
+
+🕘 Full-time • Albania, Andorra, Austria, Belarus, Belgium, Bosnia and Herzegovina, Bulgaria, Croatia, Cyprus, Czechia, Denmark, Estonia, Faroe Islands, Finland, France, Germany, Gibraltar, Greece, Guernsey, Holy See (Vatican City State), Hungary, Iceland, Ireland, Isle of Man, Italy, Jersey, Kosovo, Latvia, Liechtenstein, Lithuania, Luxembourg, Malta, Moldova, Monaco, Montenegro, Netherlands, North Macedonia, Norway, Poland, Portugal, Romania, San Marino, Serbia, Slovakia, Slovenia, South Africa, Spain, Svalbard and Jan Mayen, Sweden, Switzerland, Ukraine, United Kingdom, Åland Islands
+📅 Posted 2026-10-24
+💵 💰 Competitive salary
+📂 Data Engineer • Software Engineer • DevOps Engineer • Data Analyst • Founding Data Engineer • Data Engineer Jobs
+🛠️ **Key Skills:** Data Engineering • Software Engineering • DevOps • Data Analysis • TypeScript • Next.js • AWS • Vercel +7 more
+🆔 company_slug "alguna", job_slug "data-engineer-first-data-hire"
+
+🔗 **Apply on Himalayas:** https://himalayas.app/companies/alguna/jobs/data-engineer-first-data-hire?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+🏢 **Company Page:** https://himalayas.app/companies/alguna?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+⚡ **Tech Stack:** https://himalayas.app/companies/alguna/tech-stack?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+🎁 **Benefits:** https://himalayas.app/companies/alguna/benefits?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+
+---
+
+🚀 **Data Privacy Security Engineer**
+🏢 Bjak 
+
+🕘 Full-time • 🌍 Worldwide Remote
+📅 Posted 2026-11-30
+💵 💰 Competitive salary
+📂 Data Privacy Engineer • Privacy Security Engineer • Data Security Engineer • Data Protection Engineer • Data Privacy Engineering • Data Security Engineering • Data Loss Prevention Engineer • Security Engineer • Cybersecurity Engineer • Information Security Developer
+🛠️ **Key Skills:** Data Security • Privacy Engineering • Security Engineering • Data Platform Engineering • Encryption • Tokenization • Data Masking • Anonymization +6 more
+🆔 company_slug "bjak", job_slug "data-privacy-security-engineer-6112460792"
+
+🔗 **Apply on Himalayas:** https://himalayas.app/companies/bjak/jobs/data-privacy-security-engineer-6112460792?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+🏢 **Company Page:** https://himalayas.app/companies/bjak?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+⚡ **Tech Stack:** https://himalayas.app/companies/bjak/tech-stack?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+🎁 **Benefits:** https://himalayas.app/companies/bjak/benefits?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+
+---
+
+🚀 **Software Engineer, AI Data - Prague, Czech Republic**
+🏢 Speechify 
+
+🕘 Full-time • Czechia
+📅 Posted 2026-10-23
+💵 $30,000 - $100,000 USD
+📂 Software Engineer • Data Engineer • Backend Engineer • Machine Learning Engineer • Senior Software AI Engineer • AI ML Software Engineer • AI Data Engineer
+🛠️ **Key Skills:** Python • BASH • Linux • Backend Engineering • Data Pipelines • Production Systems • Crawlers • Data Acquisition +12 more
+🆔 company_slug "speechify", job_slug "software-engineer-ai-data-prague-czech-republic"
+
+🔗 **Apply on Himalayas:** https://himalayas.app/companies/speechify/jobs/software-engineer-ai-data-prague-czech-republic?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+🏢 **Company Page:** https://himalayas.app/companies/speechify?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+⚡ **Tech Stack:** https://himalayas.app/companies/speechify/tech-stack?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+🎁 **Benefits:** https://himalayas.app/companies/speechify/benefits?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+
+---
+
+🚀 **Data Engineer**
+🏢 Hivex 
+
+🕘 Full-time • 🌍 Worldwide Remote
+📅 Posted 2026-10-12
+💵 💰 Competitive salary
+📂 Data Engineer • Data Engineer Jobs • Data Engineering • Data Engineering Specialist • Data Engineering Jobs • Data Engineering Positions
+🛠️ **Key Skills:** AWS RDS • Snowflake • Fivetran • DBT • Prefect • Looker • Datadog • ETL +9 more
+🆔 company_slug "hivex", job_slug "data-engineer-2315119875"
+
+🔗 **Apply on Himalayas:** https://himalayas.app/companies/hivex/jobs/data-engineer-2315119875?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+🏢 **Company Page:** https://himalayas.app/companies/hivex?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+⚡ **Tech Stack:** https://himalayas.app/companies/hivex/tech-stack?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+🎁 **Benefits:** https://himalayas.app/companies/hivex/benefits?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+
+---
+
+🚀 **Remote Data Engineer Lead - AI, Automation & Data Engineering (Mexico city, MEX,**
+🏢 NTT DATA 
+
+🕘 Full-time • Mexico
+📅 Posted 2026-11-22
+💵 💰 Competitive salary
+📂 Lead Data Engineer • Data Engineer • Data Engineering Lead • Automation Engineer • Data Integration Engineer
+🛠️ **Key Skills:** Python • Power Automate • Power BI • Data Engineering • ETL • Data Pipelines • Data Integration • Data Extraction +10 more
+🆔 company_slug "nttdata", job_slug "remote-data-engineer-lead-ai-automation-data-engineering-mexico-city-mex"
+
+🔗 **Apply on Himalayas:** https://himalayas.app/companies/nttdata/jobs/remote-data-engineer-lead-ai-automation-data-engineering-mexico-city-mex?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+🏢 **Company Page:** https://himalayas.app/companies/nttdata?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+⚡ **Tech Stack:** https://himalayas.app/companies/nttdata/tech-stack?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs
+🎁 **Benefits:** https://himalayas.app/companies/nttdata/benefits?utm_source=mcp&utm_medium=api&utm_campaign=search_jobs

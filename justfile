@@ -30,7 +30,7 @@ try-mcp role="data engineer" place="Brno":
     set -euo pipefail
     input="$(mktemp /tmp/nm-mcp.XXXXXX)"
     trap 'rm -f "$input"' EXIT
-    printf '{"roles":["%s"],"place":"%s","remote":false,"searches":1,"reads":1}\n' "{{role}}" "{{place}}" > "$input"
+    printf '{"roles":["%s"],"place":"%s","remote":false,"searches":1,"reads":1,"sites":["startupjobs","hitprace"]}\n' "{{role}}" "{{place}}" > "$input"
     echo "--- socket (golem daemon on this Mac; the folder must be trusted, see golem/README.md)"
     env -u GOLEM_URL -u GOLEM_KEY -u GOLEM_KEY_FILE bun server/golem/try.ts mcp_scout "$input" || echo "socket run failed (see above)"
     if [ -n "${GOLEM_URL:-}" ]; then

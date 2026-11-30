@@ -13,8 +13,8 @@ api_key_env = "ANTHROPIC_API_KEY"
 # The default, "deny", would answer every review "reject" at once.
 ask = "app"
 
-# Job sites that publish an MCP server. Public search only, no login. mcp_scout calls them with run.tool;
-# docs/sources.md says what each site's terms allow. The same two tables are in .golem/config.toml
+# Job sites that publish an MCP server (four). Public search only, no login. mcp_scout calls them with run.tool;
+# docs/sources.md says what each site's terms allow. The same tables are in .golem/config.toml
 # (for a golem on a Mac); a test fails when the two lists differ.
 [mcp.startupjobs]
 url = "https://back.startupjobs.cz/api/mcp"
@@ -30,3 +30,19 @@ url = "https://www.hitprace.cz/api/v1/mcp"
 approval = "allow"
 [mcp.hitprace.tools]
 include = ["search_jobs", "get_job_public_content"]
+
+[mcp.jobicy]
+url = "https://jobicy.com/mcp"
+# The site marks its tools read-only, so "read-only" works. Only the two tools the app needs are exposed.
+# Jobicy asks for at most one automated pass an hour; the app waits 60 minutes between searches (docs/sources.md).
+approval = "read-only"
+[mcp.jobicy.tools]
+include = ["search_jobs", "get_job"]
+
+[mcp.himalayas]
+url = "https://mcp.himalayas.app/mcp"
+# The server lists about 78 tools, most for a signed-in job seeker or employer. Both public read tools below are marked
+# read-only; the rest (an apply link, account tools) never enter golem's registry.
+approval = "read-only"
+[mcp.himalayas.tools]
+include = ["search_jobs", "get_job_details"]
