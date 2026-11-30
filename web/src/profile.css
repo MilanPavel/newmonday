@@ -1049,3 +1049,69 @@
 .pf-sk td:first-child {
   width: 38%;
 }
+
+/* About you: level, what I want next, and the one skills table (22.25.2) */
+.pf-seg.multi {
+  display: flex;
+  width: fit-content;
+}
+.pf-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 6px;
+  cursor: pointer;
+}
+.pf-switch input {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+}
+.pf-next {
+  resize: vertical;
+  line-height: 1.45;
+  min-height: 72px;
+}
+.pf-skills .pf-skadd {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 8px;
+  max-width: 420px;
+}
+.pf-skills .pf-sk td:first-child {
+  width: 34%;
+}
+@media (max-width: 720px) {
+  .pf-skills .pf-sk,
+  .pf-skills .pf-sk tbody,
+  .pf-skills .pf-sk tr,
+  .pf-skills .pf-sk td {
+    display: block;
+  }
+  .pf-skills .pf-sk thead {
+    display: none;
+  }
+  .pf-skills .pf-sk tr {
+    display: grid;
+    grid-template-columns: 1fr auto auto auto;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+  .pf-skills .pf-sk td {
+    border: 0;
+    padding: 0;
+    width: auto;
+  }
+  .pf-skills .pf-sk td:first-child {
+    width: auto;
+    grid-column: 1 / -1;
+  }
+  .pf-skills .pf-sk td .pf-in.yr {
+    width: 72px;
+  }
+  .pf-seg.multi {
+    width: auto;
+  }
+}

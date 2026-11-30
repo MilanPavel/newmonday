@@ -5,7 +5,9 @@ import { createApp } from "./app.ts";
 import { openDb } from "./db.ts";
 import { funnels } from "./feeds/pipeline.ts";
 import { MIGRATIONS } from "./migrations.ts";
-import { PERSON } from "./profile.ts";
+import { cvFor, secretsOf } from "./privacy.ts";
+import { PERSON, readProfile } from "./profile.ts";
+import { profilePayload } from "./scoring.ts";
 import { VERSION } from "./version.ts";
 
 const NOW = new Date("2026-12-01T09:00:00Z");
@@ -200,6 +202,7 @@ describe("export everything", () => {
     expect(Object.keys(out)).toEqual(["app", "profile", "cvExperience", "cv", "settings", "applications", "matches", "drafts", "prepPacks", "stories", "debriefs", "rehearsals", "drills", "nights", "yourFinds"]);
     expect(out.app).toMatchObject({ name: "newMonday", version: VERSION, exportedAt: NOW.toISOString() });
     expect(out.profile).toMatchObject({ roles: ["Data Engineer"], skills: ["SQL", "Python"], home: "Brno, Czechia", scope: "europe", version: 1 });
+    expect(out.profile).toMatchObject({ next: "", levels: [], belowLevel: true });
     expect(out.cv).toMatchObject({ name: "cv.md", text: "Data engineer, 9 years." });
     expect(out.settings).toMatchObject({ night: { hour: 4, scoresAtMost: 7, jobSiteSearchesADay: 3 }, geocoder: "off", salaryFloor: 90000, jobSites: [{ site: "startupjobs", enabled: 0 }] });
     expect(out.applications).toHaveLength(1);
@@ -260,5 +263,81 @@ describe("delete everything", () => {
     const s = setup();
     const r = await s.json("POST", "/api/data/delete", { confirm: "delete everything" });
     expect(r.body.gone).toMatchObject({ profile: false, cv: false, matches: 0 });
+  });
+});
+
+describe("what I want next, level, and the one list of skills (22.25.2)", () => {
+  const WANTS = { next: "Hands-on work on AI products in a small team.\n\n\nNo pure management.", levels: ["lead", "hands-on senior", "lead"], belowLevel: false };
+
+  test("an older profile has none of them: no text, no level, and roles below the level are shown", async () => {
+    const s = setup();
+    s.db.query("INSERT INTO people (id, name, profile, confirmed_at) VALUES (1, '', ?, '2026-01-01')").run(JSON.stringify({ roles: ["x"], skills: ["SQL"], years: 3, languages: [], wishes: [], avoid: [] }));
+    const v = (await s.json("GET", "/api/profile")).body;
+    expect(v.profile).toMatchObject({ next: "", levels: [], belowLevel: true });
+    // the plain list shows as a row, with depth basics, until the person changes it
+    expect(v.experience.skills).toEqual([{ name: "SQL", depth: "basics", last: null, edited: true }]);
+  });
+
+  test("are saved, cleaned, exported, and a change is a new profile version that makes old scores old", async () => {
+    const s = setup();
+    const p = post(s.db, "Data Engineer", "brno");
+    await s.json("PUT", "/api/profile", { home: "Brno, Czechia", profile: PROFILE });
+    s.db.query("INSERT INTO matches (person, posting, score, verdict, profile_version, scored_at) VALUES (?, ?, 80, 'strong', 1, 'x')").run(PERSON, p);
+    const same = await s.json("PUT", "/api/profile", { profile: { ...PROFILE, next: "", levels: [], belowLevel: true } });
+    expect(same.body.version).toMatchObject({ n: 1, old: 0 });
+    const saved = await s.json("PUT", "/api/profile", { profile: { ...PROFILE, ...WANTS } });
+    expect(saved.status).toBe(200);
+    expect(saved.body.profile).toMatchObject({ next: "Hands-on work on AI products in a small team.\n\nNo pure management.", levels: ["hands-on senior", "lead"], belowLevel: false });
+    expect(saved.body.version).toMatchObject({ n: 2, old: 1 });
+    expect((await s.json("GET", "/api/profile")).body.profile.levels).toEqual(["hands-on senior", "lead"]);
+    const out = (await (await s.call("GET", "/api/export")).json()) as any;
+    expect(out.profile).toMatchObject({ levels: ["hands-on senior", "lead"], belowLevel: false });
+    // each one alone is a change too
+    expect((await s.json("PUT", "/api/profile", { profile: { ...PROFILE, ...WANTS, belowLevel: true } })).body.version.n).toBe(3);
+    expect((await s.json("PUT", "/api/profile", { profile: { ...PROFILE, ...WANTS, belowLevel: true, levels: ["manager"] } })).body.version.n).toBe(4);
+  });
+
+  test("the person's save refuses what is not text, a level or a switch; golem's answer is read as far as it goes", async () => {
+    const s = setup();
+    for (const bad of [{ next: 5 }, { next: "x".repeat(601) }, { levels: "lead" }, { levels: ["principal"] }, { belowLevel: "no" }]) {
+      const r = await s.json("PUT", "/api/profile", { profile: { ...PROFILE, ...bad } });
+      expect(r.status).toBe(400);
+    }
+    expect(readProfile({ levels: ["lead", "wizard"], next: 4, belowLevel: "x" }, false)).toMatchObject({ levels: ["lead"], next: "", belowLevel: true });
+  });
+
+  test("skills are one list: the rows are the truth and the plain list is their names", async () => {
+    const s = setup();
+    const rows = [
+      { name: "Python", depth: "daily", last: 2026, edited: false },
+      { name: "PHP", depth: "worked", last: 2013, edited: false },
+    ];
+    // a skill typed by hand (only in the list) becomes a "basics" row
+    const a = await s.json("PUT", "/api/profile", { profile: { ...PROFILE, skills: ["Python", "Rust"] }, experience: { entries: [], skills: rows } });
+    expect(a.body.profile.skills).toEqual(["Python", "PHP", "Rust"]);
+    expect(a.body.experience.skills.at(-1)).toEqual({ name: "Rust", depth: "basics", last: null, edited: true });
+    // a changed depth alone changes what golem is sent, so it is a new version
+    const edited = a.body.experience.skills.map((r: any) => (r.name === "PHP" ? { ...r, depth: "basics", edited: true } : r));
+    const b = await s.json("PUT", "/api/profile", { experience: { entries: [], skills: edited } });
+    expect(b.body.version.n).toBe(a.body.version.n + 1);
+    // the profile alone, without a skill: that row goes, and one read from the CV is hidden so a re-read does not bring it back
+    const c = await s.json("PUT", "/api/profile", { profile: { ...b.body.profile, skills: ["Python", "Rust"] } });
+    expect(c.body.experience.skills.map((r: any) => r.name)).toEqual(["Python", "Rust"]);
+    expect(c.body.experience.hidden).toBeUndefined(); // PHP was the person's own by then, so it is dropped, not hidden
+    expect(c.body.profile.skills).toEqual(["Python", "Rust"]);
+    const d = await s.json("PUT", "/api/profile", { profile: { ...c.body.profile, skills: ["Rust"] } });
+    expect(d.body.experience.hidden.skills.map((r: any) => r.name)).toEqual(["Python"]);
+    const e = await s.json("PUT", "/api/profile", { experience: { ...d.body.experience, skills: [...d.body.experience.skills, { name: "Python", depth: "daily", last: 2026, edited: true }], hidden: undefined } });
+    expect(e.body.profile.skills).toEqual(["Rust", "Python"]);
+    // the model gets the names of the rows
+    const sent = cvFor(s.db, secretsOf(s.db));
+    expect(sent.skills.map((r) => r.name)).toEqual(e.body.profile.skills);
+    expect(profilePayload(readProfile(e.body.profile, false)!)["skills"]).toEqual(sent.skills.map((r) => r.name));
+  });
+
+  test("the years of work stay with the person and are never in the payload", () => {
+    const p = readProfile({ ...PROFILE, ...WANTS }, true)!;
+    expect(p.years).toBe(9);
+    expect(JSON.stringify(profilePayload(p))).not.toContain("years");
   });
 });

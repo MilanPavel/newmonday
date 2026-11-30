@@ -4,9 +4,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
 
 const STATS = { read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "" };
-const EMPTY = { roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [] };
+const EMPTY = { roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [], next: "", levels: [], belowLevel: true };
 const BLANK = { onboarded: false, home: { place: "", scope: "near", radiusKm: 30, readable: false }, profile: EMPTY, cv: null, wishes: "", night: { budget: 20, hour: 2, mcpSearches: 6 }, version: { n: 0, savedAt: null, old: 0 } };
-const READ = { roles: ["Data Engineer"], skills: ["SQL", "Python"], years: 9, languages: ["English"], wishes: ["remote"], avoid: ["on-call"] };
+const READ = { roles: ["Data Engineer"], skills: ["SQL", "Python"], years: 9, languages: ["English"], wishes: ["remote"], avoid: ["on-call"], next: "Hands-on data work in a small team. No pure management.", levels: ["hands-on senior"], belowLevel: true };
+// What the server answers for a saved profile: the plain skills are the names of the rows.
+const ROWS = [
+  { name: "SQL", depth: "daily", last: 2026, edited: false },
+  { name: "Python", depth: "daily", last: 2026, edited: false },
+];
 
 type Call = { method: string; url: string; body: unknown };
 let calls: Call[];
@@ -217,7 +222,7 @@ describe("the first run", () => {
   });
 });
 
-const SAVED = { onboarded: true, home: { place: "Prague, Czechia", scope: "near", radiusKm: 30, readable: true, lat: 50.08, lon: 14.44 }, profile: READ, cv: { name: "cv.txt", chars: 40, bytes: 40, storedAt: "2026-11-26T10:00:00Z", readAt: null }, wishes: "", night: { budget: 20, hour: 2, mcpSearches: 6 }, version: { n: 4, savedAt: "2026-11-28T09:00:00Z", old: 0 } };
+const SAVED = { onboarded: true, home: { place: "Prague, Czechia", scope: "near", radiusKm: 30, readable: true, lat: 50.08, lon: 14.44 }, profile: READ, experience: { entries: [], skills: ROWS }, cv: { name: "cv.txt", chars: 40, bytes: 40, storedAt: "2026-11-26T10:00:00Z", readAt: null }, wishes: "", night: { budget: 20, hour: 2, mcpSearches: 6 }, version: { n: 4, savedAt: "2026-11-28T09:00:00Z", old: 0 } };
 const puts = () => calls.filter((c) => c.method === "PUT");
 const unsaved = () => screen.queryByRole("region", { name: "Unsaved changes" });
 
@@ -233,7 +238,7 @@ describe("the Profile screen", () => {
     expect(screen.getByText(/saved 28 Nov/)).toBeTruthy();
     for (const name of ["About you", "Where and how far", "Your CV", "Night shift", "Privacy and data"]) expect(screen.getByRole("region", { name })).toBeTruthy();
     const reads = screen.getByLabelText("golem's reading of you");
-    expect(reads.textContent).toContain("Data Engineer with 9 years of work, mostly SQL and Python.");
+    expect(reads.textContent).toContain("Looking for Data Engineer roles at hands-on senior level. Works daily with SQL and Python. Wants next: Hands-on data work in a small team.");
     expect(reads.textContent).toContain("Not: on-call.");
     expect(unsaved()).toBeNull();
   });
@@ -241,7 +246,7 @@ describe("the Profile screen", () => {
   test("an edit shows the bar with its count and what saving does; Discard restores", async () => {
     render(<App />);
     await screen.findByText("Version 4");
-    fireEvent.click(screen.getByRole("button", { name: "remove SQL" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove SQL" }));
     const bar = await screen.findByRole("region", { name: "Unsaved changes" });
     expect(within(bar).getByText("1 unsaved change")).toBeTruthy();
     expect(bar.textContent).toContain("marks older scores “old”");
@@ -251,11 +256,11 @@ describe("the Profile screen", () => {
     expect(within(unsaved()!).getByText("3 unsaved changes")).toBeTruthy();
     expect(unsaved()!.textContent).toContain("sorts every posting again and marks older scores “old”");
     // The reading is of what is saved until it is saved.
-    expect(screen.getByLabelText("golem's reading of you").textContent).toContain("Data Engineer with 9 years");
+    expect(screen.getByLabelText("golem's reading of you").textContent).toContain("Looking for Data Engineer roles");
     expect(puts()).toHaveLength(0);
     fireEvent.click(within(unsaved()!).getByRole("button", { name: "Discard" }));
     expect(unsaved()).toBeNull();
-    expect(screen.getByRole("button", { name: "remove SQL" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove SQL" })).toBeTruthy();
     expect((screen.getByLabelText("Years of work") as HTMLInputElement).value).toBe("9");
   });
 
@@ -274,7 +279,7 @@ describe("the Profile screen", () => {
   test("Save profile sends every change in one request, and says what it did", async () => {
     render(<App />);
     await screen.findByText("Version 4");
-    fireEvent.click(screen.getByRole("button", { name: "remove SQL" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove SQL" }));
     fireEvent.change(screen.getByLabelText("Roles you want"), { target: { value: "Analytics Engineer" } });
     fireEvent.keyDown(screen.getByLabelText("Roles you want"), { key: "Enter" });
     fireEvent.change(screen.getByLabelText("“Near” means"), { target: { value: "60" } });
@@ -285,7 +290,7 @@ describe("the Profile screen", () => {
     fireEvent.click(within(unsaved()!).getByRole("button", { name: "Save profile" }));
     await screen.findByText(/Saved\./);
     expect(puts()).toHaveLength(1);
-    expect(puts()[0]?.body).toEqual({ profile: { ...READ, skills: ["Python"], roles: ["Data Engineer", "Analytics Engineer"] }, scope: "europe", radiusKm: 60, nightBudget: 30, mcpSearches: 2 });
+    expect(puts()[0]?.body).toEqual({ profile: { ...READ, skills: ["Python"], roles: ["Data Engineer", "Analytics Engineer"] }, experience: { entries: [], skills: [ROWS[1]], hidden: { entries: [], skills: [ROWS[0]] } }, scope: "europe", radiusKm: 60, nightBudget: 30, mcpSearches: 2 });
     expect(unsaved()).toBeNull();
   });
 
@@ -300,13 +305,18 @@ describe("the Profile screen", () => {
     expect(within(cv).getAllByText("CV")[0]).toBeTruthy();
     expect(unsaved()).toBeNull();
 
-    fireEvent.change(within(cv).getByLabelText("Depth of PHP"), { target: { value: "basics" } });
-    const last = within(cv).getByLabelText("Last year PHP was used");
+    // the skills are in About you, not in Your CV
+    expect(within(cv).queryByLabelText("Depth of PHP")).toBeNull();
+    expect(cv.textContent).toContain("About you");
+    const you = screen.getByRole("region", { name: "About you" });
+    fireEvent.change(within(you).getByLabelText("Depth of PHP"), { target: { value: "basics" } });
+    const last = within(you).getByLabelText("Last year PHP was used");
     fireEvent.change(last, { target: { value: "2011" } });
     fireEvent.blur(last);
-    fireEvent.click(within(cv).getByRole("button", { name: "Add a skill" }));
+    fireEvent.change(within(you).getByLabelText("Add a skill"), { target: { value: "Machine learning theory" } });
+    fireEvent.click(within(you).getByRole("button", { name: "Add" }));
     expect(within(unsaved()!).getByText("1 unsaved change")).toBeTruthy();
-    expect(unsaved()!.textContent).toContain("keeps your CV lines and privacy choice");
+    expect(unsaved()!.textContent).toContain("marks older scores “old”");
     // a profile edit that is not about the CV lines does not touch them
     fireEvent.click(within(screen.getByRole("group", { name: "Employer names in the CV lines golem gets" })).getByRole("button", { name: "kept" }));
     expect(within(unsaved()!).getByText("2 unsaved changes")).toBeTruthy();
@@ -314,12 +324,12 @@ describe("the Profile screen", () => {
     await screen.findByText(/Saved/);
     const body = puts()[0]?.body as { experience: { entries: unknown[]; skills: { name: string; depth: string; last: number | null; edited: boolean }[] }; sendEmployers: boolean; profile?: unknown };
     expect(body.sendEmployers).toBe(true);
-    expect(body.profile).toBeUndefined();
+    expect((body.profile as { skills: string[] }).skills).toEqual(["Python", "PHP", "Machine learning theory"]);
     expect(body.experience.entries).toEqual([line]);
     expect(body.experience.skills).toEqual([
       { name: "Python", depth: "daily", last: 2026, edited: false },
       { name: "PHP", depth: "basics", last: 2011, edited: true },
-      { name: "", depth: "basics", last: null, edited: true },
+      { name: "Machine learning theory", depth: "basics", last: null, edited: true },
     ]);
   });
 
@@ -329,17 +339,72 @@ describe("the Profile screen", () => {
     render(<App />);
     await screen.findByText("Version 4");
     const cv = screen.getByRole("region", { name: "Your CV" });
-    fireEvent.click(within(cv).getByRole("button", { name: "Remove PHP" }));
-    fireEvent.click(within(cv).getByRole("button", { name: "Remove Mine" }));
+    const you = screen.getByRole("region", { name: "About you" });
+    fireEvent.click(within(you).getByRole("button", { name: "Remove PHP" }));
+    fireEvent.click(within(you).getByRole("button", { name: "Remove Mine" }));
     fireEvent.click(within(cv).getByRole("button", { name: /^Remove the line/ }));
-    expect(within(cv).getByText(/2 lines you removed/)).toBeTruthy();
+    expect(within(you).getByText(/1 skill you removed/)).toBeTruthy();
+    expect(within(cv).getByText(/1 line you removed/)).toBeTruthy();
     fireEvent.click(within(unsaved()!).getByRole("button", { name: "Save profile" }));
     await screen.findByText(/Saved/);
     expect((puts()[0]?.body as { experience: unknown }).experience).toEqual({ entries: [], skills: [], hidden: { entries: [line], skills: [{ name: "PHP", depth: "worked", last: 2013, edited: false }] } });
+    expect((puts()[0]?.body as { profile: { skills: string[] } }).profile.skills).toEqual([]);
     fireEvent.click(within(cv).getByRole("button", { name: "show them" }));
+    fireEvent.click(within(you).getByRole("button", { name: "show them" }));
     expect((within(cv).getByLabelText("What you did, line 1") as HTMLInputElement).value).toBe("Built the booking API");
-    expect(within(cv).getByLabelText("Skill 1")).toBeTruthy();
-    expect(within(cv).queryByText(/lines? you removed/)).toBeNull();
+    expect(within(you).getByLabelText("Skill 1")).toBeTruthy();
+    expect(screen.queryByText(/lines? you removed/)).toBeNull();
+  });
+
+  test("About you asks what you want next and at which level, and says the years stay here", async () => {
+    render(<App />);
+    await screen.findByText("Version 4");
+    const you = screen.getByRole("region", { name: "About you" });
+    expect((within(you).getByLabelText("What I want next") as HTMLTextAreaElement).value).toContain("Hands-on data work");
+    const levels = within(you).getByRole("group", { name: "The levels you look for" });
+    expect(within(levels).getAllByRole("button").map((b) => b.textContent)).toEqual(["hands-on senior", "staff or principal", "lead", "manager"]);
+    expect(within(levels).getByRole("button", { name: "hands-on senior" }).getAttribute("aria-pressed")).toBe("true");
+    expect((within(you).getByRole("checkbox", { name: "also show roles below my level" }) as HTMLInputElement).checked).toBe(true);
+    expect(you.textContent).toContain("not sent to golem");
+    expect(within(you).getByLabelText("Years of work")).toBeTruthy();
+    // the impact line says what the level does
+    await waitFor(() => expect(you.textContent).toContain("roles below it stay in, with a note"));
+    // the plain skills tag list is gone: the skills are rows
+    expect(within(you).queryByRole("button", { name: "remove SQL" })).toBeNull();
+    expect(within(you).getByRole("table", { name: "Skills with depth and last year used" })).toBeTruthy();
+    expect(screen.getByLabelText("golem's reading of you").textContent).toContain("Works daily with SQL and Python");
+  });
+
+  test("a level, the switch and the text are saved with the profile, and the old scores turn old", async () => {
+    render(<App />);
+    await screen.findByText("Version 4");
+    const you = screen.getByRole("region", { name: "About you" });
+    fireEvent.click(within(you).getByRole("button", { name: "lead" }));
+    fireEvent.click(within(you).getByRole("button", { name: "hands-on senior" }));
+    fireEvent.click(within(you).getByRole("checkbox", { name: "also show roles below my level" }));
+    fireEvent.change(within(you).getByLabelText("What I want next"), { target: { value: "AI products. No labelling jobs." } });
+    expect(within(unsaved()!).getByText("3 unsaved changes")).toBeTruthy();
+    expect(unsaved()!.textContent).toContain("marks older scores “old”");
+    expect(unsaved()!.textContent).not.toContain("sorts every posting");
+    await waitFor(() => expect(you.textContent).toContain("roles below it are left out of the brief"));
+    fireEvent.click(within(unsaved()!).getByRole("button", { name: "Save profile" }));
+    await screen.findByText(/Saved/);
+    expect(puts()[0]?.body).toEqual({ profile: { ...READ, next: "AI products. No labelling jobs.", levels: ["lead"], belowLevel: false } });
+  });
+
+  test("a skill typed in About you is a row with the depth basics, and the profile's list follows the rows", async () => {
+    render(<App />);
+    await screen.findByText("Version 4");
+    const you = screen.getByRole("region", { name: "About you" });
+    fireEvent.change(within(you).getByLabelText("Add a skill"), { target: { value: "Rust" } });
+    fireEvent.submit(within(you).getByLabelText("Add a skill").closest("form")!);
+    expect((within(you).getByLabelText("Depth of Rust") as HTMLSelectElement).value).toBe("basics");
+    fireEvent.change(within(you).getByLabelText("Depth of Rust"), { target: { value: "worked" } });
+    fireEvent.click(within(unsaved()!).getByRole("button", { name: "Save profile" }));
+    await screen.findByText(/Saved/);
+    const body = puts()[0]?.body as { profile: { skills: string[] }; experience: { skills: { name: string; depth: string; edited: boolean }[] } };
+    expect(body.profile.skills).toEqual(["SQL", "Python", "Rust"]);
+    expect(body.experience.skills.at(-1)).toEqual({ name: "Rust", depth: "worked", last: null, edited: true });
   });
 
   test("an older profile without experience shows the empty note and Add a line", async () => {
@@ -355,7 +420,7 @@ describe("the Profile screen", () => {
   test("a failed save keeps the edits and says why", async () => {
     render(<App />);
     await screen.findByText("Version 4");
-    fireEvent.click(screen.getByRole("button", { name: "remove SQL" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove SQL" }));
     const f = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
     const orig = f.getMockImplementation() as (u: string, i?: RequestInit) => Promise<Response>;
     f.mockImplementation(async (url: string, init?: RequestInit) => (init?.method === "PUT" ? Response.json({ error: "roles holds more than 60 entries" }, { status: 400 }) : orig(url, init)));
@@ -401,6 +466,8 @@ describe("the Profile screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use these in my profile" }));
     expect(within(unsaved()!).getByText("1 unsaved change")).toBeTruthy();
     expect(screen.getByRole("button", { name: "remove Analytics Engineer" })).toBeTruthy();
+    // what golem read never replaces what the person says they want next
+    expect((screen.getByLabelText("What I want next") as HTMLTextAreaElement).value).toBe(READ.next);
     expect(puts()).toHaveLength(0);
   });
 
@@ -411,7 +478,7 @@ describe("the Profile screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
     await screen.findByText(/golem is not reachable/);
     expect((screen.getByRole("button", { name: "Read it again" }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.getByRole("button", { name: "remove SQL" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove SQL" })).toBeTruthy();
   });
 
   test("Replace opens the paste box; Read it again then sends the new CV", async () => {
@@ -427,7 +494,7 @@ describe("the Profile screen", () => {
   test("leaving with unsaved changes asks once; Stay keeps them, Leave goes", async () => {
     render(<App />);
     await screen.findByText("Version 4");
-    fireEvent.click(screen.getByRole("button", { name: "remove SQL" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove SQL" }));
     fireEvent.click(screen.getByRole("link", { name: "Sources" }));
     const dlg = await screen.findByRole("dialog", { name: "Leave without saving?" });
     expect(window.location.hash).toBe("#profile");
@@ -468,7 +535,7 @@ describe("the Profile screen", () => {
   test("passes an axe check, with the bar open too", async () => {
     const { container } = render(<App />);
     await screen.findByText("Version 4");
-    fireEvent.click(screen.getByRole("button", { name: "remove SQL" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove SQL" }));
     await screen.findByRole("region", { name: "Unsaved changes" });
     fireEvent.click(screen.getByRole("button", { name: "What golem sees" }));
     await screen.findByLabelText("The CV as golem sees it");

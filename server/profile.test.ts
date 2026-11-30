@@ -75,7 +75,7 @@ describe("the first run", () => {
     const seen = await events("run_1");
     expect(seen.map((e) => e["kind"])).toEqual(["state", "step", "state", "result"]);
     expect(seen[1]).toMatchObject({ title: "Write the profile" });
-    expect(seen[3]?.["profile"]).toEqual({ roles: ["Data Engineer"], skills: ["SQL", "Python"], years: 9, languages: ["English"], wishes: ["remote"], avoid: ["on-call"] });
+    expect(seen[3]?.["profile"]).toEqual({ roles: ["Data Engineer"], skills: ["SQL", "Python"], years: 9, languages: ["English"], wishes: ["remote"], avoid: ["on-call"], next: "", levels: [], belowLevel: true });
     expect(seen[3]?.["homePlace"]).toBe("Brno, Czechia");
 
     // The proposal is not the profile yet.

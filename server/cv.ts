@@ -128,6 +128,26 @@ export function deriveSkills(entries: Entry[], listed: string[], thisYear: numbe
   return rows.sort((a, b) => order[a.depth] - order[b.depth] || (b.last ?? 0) - (a.last ?? 0) || a.name.localeCompare(b.name));
 }
 
+/**
+ * One place for skills (22.25.2): the rows are the truth, the profile's plain list is their names. A skill that is only in the
+ * list (typed by hand, or read without dated work) becomes a row with depth "basics" and no year, as the person's own line,
+ * unless they removed it (it is in `hidden`). Returns the rows and the names, in the rows' order.
+ */
+export function unifySkills(listed: string[], cv: CvEvidence, listWins = false): { skills: string[]; cv: CvEvidence } {
+  const has = (rows: SkillRow[], n: string): boolean => rows.some((r) => r.name.toLowerCase() === n.toLowerCase());
+  if (listWins) {
+    // Only the plain list was given (an older client, or the API): a row it no longer names is removed, and one read from the CV stays hidden.
+    const gone = cv.skills.filter((r) => !has(listed.map((name) => ({ name }) as SkillRow), r.name));
+    if (gone.length) {
+      const hid = cv.hidden ?? { entries: [], skills: [] };
+      cv = { ...cv, skills: cv.skills.filter((r) => !gone.includes(r)), hidden: { entries: hid.entries, skills: [...hid.skills, ...gone.filter((r) => !r.edited)] } };
+    }
+  }
+  const rows = [...cv.skills];
+  for (const name of listed) if (name.trim() && !has(rows, name) && !has(cv.hidden?.skills ?? [], name) && rows.length < MAX_SKILLS) rows.push({ name, depth: "basics", last: null, edited: true });
+  return { skills: rows.map((r) => r.name), cv: rows.length === cv.skills.length ? cv : { ...cv, skills: rows } };
+}
+
 const sameEntry = (a: Entry, b: Entry): boolean => a.from === b.from && ((a.employer !== "" && a.employer.toLowerCase() === b.employer.toLowerCase()) || a.what.toLowerCase() === b.what.toLowerCase());
 
 /**
