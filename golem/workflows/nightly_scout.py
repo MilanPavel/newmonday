@@ -44,17 +44,18 @@ class Brief(BaseModel):
         default="",
         description="One short sentence for the morning, at most 60 characters, no score numbers.",
     )
-    brief: str
+    brief: str = Field(description="Plain text, at most 60 words.")
 
 
 HEADLINE_MAX = 60
+BRIEF_WORDS = 60
 
 
 class Output(BaseModel):
     scores: list[Scored]
     top: list[str]
     headline: str
-    brief: str
+    brief: str = Field(description="Plain text, at most 60 words.")
 
 
 def ask(profile: dict[str, Any], posting: Posting) -> str:
@@ -105,7 +106,7 @@ async def nightly_scout(run: Run) -> dict[str, Any]:
             "Write two things for this person about their best postings tonight.\n"
             f"headline: one short sentence, at most {HEADLINE_MAX} characters, that says how the "
             'morning looks, like "Three roles stand out." No score numbers.\n'
-            "brief: at most 120 words. Say why each posting fits and what to watch for. "
+            f"brief: at most {BRIEF_WORDS} words. Say why the best postings fit and what to watch for. "
             "Plain sentences, no headline repeated.\n"
             f"<postings>\n{lines}\n</postings>",
             schema=Brief,

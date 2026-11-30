@@ -54,3 +54,12 @@ export function madeHeadline(strong: number): string {
   const words = ["", "", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
   return `${words[strong] ?? strong} roles stand out.`;
 }
+
+/**
+ * A stored brief without the paragraph the server used to append to it ("Job sites not searched tonight: ..."). The
+ * paragraph is the last one, in the raw form (golem's own error text) or in plain words, and may run over several lines,
+ * so everything from the marker on goes. The sites are named in the night's search step, not in the brief.
+ */
+export function stripSkippedSites(brief: string): string {
+  return brief.replace(/(?:^|\n)[ \t]*Job sites not searched tonight:[\s\S]*$/i, "").trim();
+}

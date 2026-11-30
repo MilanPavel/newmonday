@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { fetchToday, followNight, runNight, type Night, type Stats, type Today, type TodayMatch } from "./api.ts";
 import { MatchesPane, type Opened } from "./matches-pane.tsx";
 import { NightLine } from "./night-line.tsx";
@@ -32,6 +32,39 @@ function Linked({ text, top, onOpen }: { text: string; top: TodayMatch[]; onOpen
         );
       })}
     </>
+  );
+}
+
+/** golem's brief in at most three lines; "more" opens the rest in place and "less" closes it. A brief that fits shows no control. */
+function Brief({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  const id = useId();
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Measured while it is clamped; once open, what was known stays (the width decides again on a resize).
+    const measure = () => {
+      if (!open) setLong(el.scrollHeight > el.clientHeight + 1);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [open, children]);
+  return (
+    <div className={open ? "t-briefbox open" : "t-briefbox"}>
+      <p className={open ? "t-brief open" : "t-brief"} id={id} ref={ref}>
+        {children}
+      </p>
+      {long || open ? (
+        <button type="button" className="t-tlink t-bmore" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+          {open ? "less" : "more"}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -207,12 +240,14 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
     <div className="t-page">
       <div className="t-band">
         <div className="t-lead">
-          <p className="t-date">
-            {dateLine(now)}
-            {staleBrief && today.brief ? <span> · brief of {dayWords(today.brief.at)}</span> : null}
-          </p>
-          <h1 id="view-title">{headline}</h1>
-          {body ? <p className="t-brief">{body}</p> : null}
+          <div className="t-head">
+            <h1 id="view-title">{headline}</h1>
+            <p className="t-date">
+              {dateLine(now)}
+              {staleBrief && today.brief ? <span> · brief of {dayWords(today.brief.at)}</span> : null}
+            </p>
+          </div>
+          {body ? <Brief>{body}</Brief> : null}
           <NightLine live={live} last={last} log={today.log} hour={today.hour} first={first} now={now} onRun={() => void run()} />
           {error ? (
             <p className="t-nnote bad" role="alert">

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cleanHeadline, firstSentence, madeHeadline, plainReason, shortNote, siteShort } from "./notes.ts";
+import { cleanHeadline, firstSentence, madeHeadline, plainReason, shortNote, siteShort, stripSkippedSites } from "./notes.ts";
 import { emptyRun, MCP_SITES } from "./mcp.ts";
 
 test("the first sentence, on one line, cut at a word when it is longer than the limit", () => {
@@ -43,4 +43,15 @@ test("the headline the code makes", () => {
   expect(madeHeadline(1)).toBe("One role stands out.");
   expect(madeHeadline(3)).toBe("Three roles stand out.");
   expect(madeHeadline(12)).toBe("12 roles stand out.");
+});
+
+test("the paragraph of job sites not searched is cut from a stored brief, in the raw and in the plain form", () => {
+  const text = "Two roles stand out.\nHarbor Labs fits best.";
+  const raw = `Job sites not searched tonight: Hitprace.cz (unknown tool "x"; the tools are read_file, list_dir, run).\nmore\n\nstill raw.`;
+  expect(stripSkippedSites(`${text}\n\n${raw}`)).toBe(text);
+  expect(stripSkippedSites(`${text}\n\nJob sites not searched tonight: Hitprace.cz (golem does not have this site's tools).`)).toBe(text);
+  expect(stripSkippedSites(raw)).toBe("");
+  expect(stripSkippedSites(text)).toBe(text);
+  // the words in the middle of a sentence are golem's own text and stay
+  expect(stripSkippedSites("It said job sites not searched tonight: none, good.")).toBe("It said job sites not searched tonight: none, good.");
 });

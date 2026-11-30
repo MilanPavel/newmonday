@@ -349,6 +349,7 @@ async def test_nightly_scout_scores_each_posting_and_briefs_the_top(
     assert len(out["headline"]) <= 60
     assert len(world.model.prompts) == 5
     assert "Job 0" not in world.model.prompts[-1]
+    assert "brief: at most 60 words" in world.model.prompts[-1]
 
 
 async def test_nightly_scout_keeps_a_brief_when_the_model_gives_no_headline(

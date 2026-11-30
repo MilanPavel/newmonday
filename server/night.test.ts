@@ -583,6 +583,16 @@ describe("the catch-up at start", () => {
   });
 });
 
+describe("a stored brief", () => {
+  test("loses the old appended paragraph of job sites not searched when it is read", () => {
+    const { db, shift } = setup();
+    db.run("INSERT INTO people (id, name) VALUES (1, '') ON CONFLICT DO NOTHING");
+    const stored = `Harbor Labs fits best.\n\nJob sites not searched tonight: Hitprace.cz (unknown tool "x"; the tools are read_file, list_dir).`;
+    db.query("INSERT INTO nights (person, trigger, status, started_at, finished_at, brief) VALUES (1, 'timer', 'done', '2026-11-29T02:00:00.000Z', '2026-11-29T02:05:00.000Z', ?)").run(stored);
+    expect(shift.recent(5)[0]!.brief).toBe("Harbor Labs fits best.");
+  });
+});
+
 describe("the API", () => {
   const make = (runs: GolemRuns | null = new ScoutRuns()) => {
     const db = openDb(":memory:");
@@ -893,7 +903,8 @@ describe("a site that fails, is slow or is off", () => {
     expect(n.mcp.map((s) => [s.site, s.status])).toEqual([["startupjobs", "done"], ["hitprace", "failed"]]);
     expect(n.mcp[1]!.reason).toBe("hp search 1: 503 from the site");
     expect(n.steps[1]!.note).toContain("Hitprace.cz: failed, hp search 1: 503 from the site");
-    expect(n.brief).toContain("Job sites not searched tonight: Hitprace.cz (hp search 1: 503 from the site).");
+    // the step line names the site; the brief never carries the "not searched" paragraph
+    expect(n.brief).not.toContain("not searched tonight");
     expect(n.scored).toBeGreaterThan(0);
     expect(rows(db)).toHaveLength(1);
     // A failed search still counts against the day's cap: the calls were made.
@@ -911,8 +922,7 @@ describe("a site that fails, is slow or is off", () => {
     expect(step.short).toContain("Hitprace.cz: golem does not have this site's tools (check the MCP servers in golem)");
     expect(step.short).not.toContain("tool_7");
     expect(step.note).toContain("tool_19");
-    // the brief names the site in the same few words
-    expect(shift.current()!.brief).toContain("Hitprace.cz (golem does not have this site's tools");
+    expect(shift.current()!.brief).not.toContain("Hitprace");
     expect(shift.current()!.brief).not.toContain("tool_7");
   });
 
@@ -925,7 +935,7 @@ describe("a site that fails, is slow or is off", () => {
     const n = shift.current()!;
     expect(n.mcp.map((s) => s.status)).toEqual(["done", "failed"]);
     expect(n.mcp[1]!.reason).toBe("Hitprace.cz did not answer within 1 seconds");
-    expect(n.brief).toContain("Hitprace.cz (no answer in time)");
+    expect(n.brief).not.toContain("Hitprace");
     expect(n.scored).toBeGreaterThan(0);
     expect(rows(db)).toHaveLength(1);
   });

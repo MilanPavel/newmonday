@@ -937,3 +937,13 @@
     gap: 0;
   }
 }
+
+/* on a narrow screen the bar and its toast are as wide as the screen: they ride above the run-by-golem badge, not under it */
+@media (max-width: 960px) {
+  .pf-bar {
+    bottom: calc(max(18px, env(safe-area-inset-bottom)) + 54px);
+  }
+  .pf-toast {
+    bottom: 128px;
+  }
+}

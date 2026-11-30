@@ -125,6 +125,7 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
   const [fit, setFit] = useState(0);
   const room = useRoom();
   const rowsRef = useRef<HTMLDivElement>(null);
+  const workRef = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const giveBack = useRef<{ id: number | null; opener: HTMLElement | null } | null>(null);
@@ -191,8 +192,9 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
 
-  // The drawer takes focus when it opens.
+  // The drawer takes focus when it opens; the page scrolls just enough to show the whole area it opens over.
   useEffect(() => {
+    if (opened) workRef.current?.scrollIntoView?.({ block: "nearest" });
     if (opened) drawerRef.current?.focus({ preventScroll: true });
   }, [opened?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -280,7 +282,7 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
   const label = dismissed ? "Dismissed matches" : sort === "new" ? "Matches, newest first" : "Matches, best score first";
 
   return (
-    <>
+    <div className="t-work" ref={workRef}>
       <div className="t-bar">
         <div className="t-seg" role="group" aria-label="Scope">
           {SCOPES.map((o) => (
@@ -448,6 +450,6 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
       <p className="t-toast" role="status" data-on={toast ? "" : undefined}>
         {toast}
       </p>
-    </>
+    </div>
   );
 }
