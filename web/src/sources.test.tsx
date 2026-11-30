@@ -44,9 +44,13 @@ const COMPANIES = [
 
 let calls: string[] = [];
 let failing = new Set<string>();
+let resolved: unknown = {};
+let bodies: unknown[] = [];
 beforeEach(() => {
   calls = [];
   failing = new Set();
+  resolved = {};
+  bodies = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
@@ -64,7 +68,9 @@ beforeEach(() => {
       if (url.pathname === "/api/sources/places") return Response.json({ unread: { distinct: 1, postings: 3, strings: [{ text: "EMEA", n: 3 }] }, unclear: { distinct: 1, postings: 5, strings: [{ text: "Remote", n: 5 }] } });
       if (url.pathname === "/api/mcp") return Response.json({ mcp: MCP, search: null });
       if (url.pathname === "/api/mcp/sites/startupjobs") return Response.json({ mcp: { ...MCP, sites: [{ ...MCP.sites[0], enabled: JSON.parse(String(init?.body)).enabled }] } });
-      if (url.pathname === "/api/companies" && init?.method === "POST") return Response.json({ found: true, steps: [{ ok: true, text: "found on Lever" }], open: 3, near: 1, rok: 0 });
+      if (init?.body && url.pathname.startsWith("/api/companies")) bodies.push(JSON.parse(String(init.body)));
+      if (url.pathname === "/api/companies/resolve") return Response.json(resolved);
+      if (url.pathname === "/api/companies" && init?.method === "POST") return Response.json({ found: true, reading: true, note: "Followed. Its jobs are being read now; they show up here in a minute." });
       if (url.pathname === "/api/companies/1" && init?.method === "DELETE") return Response.json({ name: "Broken Co", closed: 0 });
       if (url.pathname === "/api/sources") return Response.json({ feeds: [], funnel: {} });
       return Response.json({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near" });
@@ -208,20 +214,69 @@ describe("Sources, the researcher", () => {
 });
 
 describe("Sources, companies", () => {
-  test("problems first; follow by name; unfollow asks once", async () => {
+  test("problems first; unfollow asks once", async () => {
     const { container } = open("#sources/companies");
     expect(await screen.findByText("Broken Co")).toBeTruthy();
     expect(screen.getByText("404: the board moved or closed")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Follow a company by name"), { target: { value: "Pure Storage" } });
-    fireEvent.click(screen.getByRole("button", { name: "Follow" }));
-    expect(await screen.findByText("found on Lever")).toBeTruthy();
-    expect(calls).toContain("POST /api/companies");
     fireEvent.click(screen.getByRole("button", { name: "Unfollow Broken Co" }));
     expect(calls.some((c) => c.startsWith("DELETE"))).toBe(false);
     await audit(container);
     fireEvent.click(screen.getByRole("button", { name: "yes, unfollow" }));
     expect(await screen.findByText(/Broken Co is no longer followed/)).toBeTruthy();
     expect(calls).toContain("DELETE /api/companies/1");
+  });
+
+  const look = async (value: string) => {
+    open("#sources/companies");
+    await screen.findByText("Broken Co");
+    fireEvent.change(screen.getByLabelText("Add a company"), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Look" }));
+  };
+
+  test("add a company: found says the system, the jobs and the home country; Follow is one call", async () => {
+    resolved = { feed: "ashby", slug: "example.test", boardName: "", open: 90, inCountry: 36, how: "the company's domain on Ashby", homeCountry: "Czechia" };
+    await look("Acme Widgets");
+    expect(await screen.findByText(/Found on Ashby: 90 open jobs, 36 in Czechia\./)).toBeTruthy();
+    expect(bodies[0]).toEqual({ name: "Acme Widgets" });
+    fireEvent.click(screen.getByRole("button", { name: "Follow" }));
+    expect(await screen.findByText(/Its jobs are being read now/)).toBeTruthy();
+    expect(bodies[1]).toEqual({ name: "Acme Widgets", feed: "ashby", slug: "example.test" });
+  });
+
+  test("add a company by link: the board's own name stands for the company", async () => {
+    resolved = { feed: "greenhouse", slug: "madeup", boardName: "Madeup Ltd", open: 1, inCountry: 0, how: "its link", homeCountry: "Czechia" };
+    await look("https://boards.greenhouse.io/madeup");
+    expect(await screen.findByText(/Found on Greenhouse: 1 open job, 0 in Czechia\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Follow" }));
+    await screen.findByText(/Its jobs are being read now/);
+    expect(bodies[1]).toEqual({ name: "Madeup Ltd", feed: "greenhouse", slug: "madeup" });
+  });
+
+  test("add a company: a system that is not read yet is named", async () => {
+    resolved = { notFound: true, tried: ['Greenhouse "zeta"'], system: "workday", url: "https://zeta.wd5.myworkdayjobs.com/External" };
+    await look("Zeta Corp");
+    expect(await screen.findByText("Not found on the systems newMonday reads. Its careers page uses Workday, which is not read yet.")).toBeTruthy();
+  });
+
+  test("add a company: nothing found lists what was tried and offers a second field for the careers link", async () => {
+    resolved = { notFound: true, tried: ['Greenhouse "zeta"', 'Greenhouse "zetahq"', 'Lever "zeta"', "the careers page zeta.test/careers"] };
+    await look("Zeta Corp");
+    expect(await screen.findByText(/Nothing found: tried Greenhouse \(zeta, zetahq\); Lever \(zeta\); the careers page zeta\.test\/careers\./)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Its careers link"), { target: { value: "zeta.test/careers" } });
+    fireEvent.click(screen.getByRole("button", { name: "Look again" }));
+    await waitFor(() => expect(bodies[1]).toEqual({ name: "Zeta Corp", link: "zeta.test/careers" }));
+  });
+
+  test("add a company: an empty field and a failed call are sentences in place, nothing is disabled", async () => {
+    open("#sources/companies");
+    await screen.findByText("Broken Co");
+    fireEvent.click(screen.getByRole("button", { name: "Look" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Type a company name or paste its careers link first/);
+    failing.add("/api/companies/resolve");
+    fireEvent.change(screen.getByLabelText("Add a company"), { target: { value: "Zeta" } });
+    fireEvent.click(screen.getByRole("button", { name: "Look" }));
+    expect((await screen.findByText(/boom\. Nothing was changed; try again\./)).getAttribute("role")).toBe("alert");
+    expect((screen.getByRole("button", { name: "Look" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
 
