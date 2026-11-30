@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { message } from "./words.ts";
-import { followRun, getRunById, getRunState, saveRunSettings, startRun, startStage, stopRun, type RunInfo, type RunSettings, type RunStage, type RunState, type StageKey } from "./run-api.ts";
+import { followRun, getRunById, getRunState, saveRunSettings, startRun, startStage, stopRun, type RunInfo, type PickShares, type RunSettings, type RunStage, type RunState, type StageKey } from "./run-api.ts";
 import { LogPane, NowLine, RunningJobLog, SmallJobs } from "./sources-run-live.tsx";
 import { money, StageRow, type RowActions } from "./sources-run-stages.tsx";
 import { dayLabel, Failed, fmt, hhmm, readWords, Skeleton, took } from "./sources-ui.tsx";
@@ -213,13 +213,16 @@ function Settings({ s, left, onSaved, limitRef }: { s: RunSettings; left: number
   const [edit, setEdit] = useState<Partial<Pick<RunSettings, "hour" | "budget" | "searches" | "offices" | "places">>>({});
   const draft = { hour: s.hour, budget: s.budget, searches: s.searches, offices: s.offices, places: s.places, ...edit };
   const setDraft = (d: typeof draft) => setEdit(d);
+  const [sh, setSh] = useState<Partial<PickShares>>({});
+  const shares: PickShares = { ...s.shares, ...sh };
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const num = (key: "budget" | "searches" | "offices" | "places", v: string) => setEdit({ ...edit, [key]: v === "" ? 0 : Number(v) });
   const save = async () => {
     try {
-      await saveRunSettings(draft);
+      const r = await saveRunSettings(Object.keys(sh).length ? { ...draft, shares } : draft);
       setEdit({});
-      setSaid({ ok: true, text: "Saved. The next run uses these." });
+      setSh({});
+      setSaid({ ok: true, text: r.note ? `Saved. ${r.note}` : "Saved. The next run uses these." });
       onSaved();
     } catch (e) {
       setSaid({ ok: false, text: message(e) });
@@ -244,6 +247,22 @@ function Settings({ s, left, onSaved, limitRef }: { s: RunSettings; left: number
           <input ref={limitRef} type="number" min={0} max={s.maxBudget} value={draft.budget} onChange={(e) => num("budget", e.target.value)} />
           <small>0 to {s.maxBudget}; 0 turns scoring off</small>
         </label>
+        <fieldset className="rn-shares">
+          <legend>How the limit is shared by place</legend>
+          {(
+            [
+              ["home", "Near home and country"],
+              ["remote", "Remote"],
+              ["elsewhere", "Everywhere else"],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key}>
+              <span>{label} (%)</span>
+              <input type="number" min={0} max={100} value={shares[key]} onChange={(e) => setSh({ ...sh, [key]: e.target.value === "" ? 0 : Number(e.target.value) })} />
+            </label>
+          ))}
+          <small>Near home is picked first, then your country; a place with too few postings gives its share to the next. Three numbers that add up to 100.</small>
+        </fieldset>
         <label>
           <span>Companies read for offices</span>
           <input type="number" min={0} max={s.maxOffices} value={draft.offices} onChange={(e) => num("offices", e.target.value)} />

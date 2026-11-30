@@ -1374,6 +1374,24 @@
       margin: 0 0 var(--s2);
     }
   }
+  .rn-fields .rn-shares {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: var(--s3) var(--s4);
+    border: 1px solid var(--line2);
+    border-radius: var(--r2, 6px);
+    padding: var(--s3);
+    margin: 0;
+    legend {
+      font-size: var(--t-small);
+      font-weight: 600;
+      padding: 0 var(--s2);
+    }
+    small {
+      grid-column: 1 / -1;
+    }
+  }
   .rn-fields {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));

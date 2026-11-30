@@ -1347,6 +1347,23 @@ describe("a run as six stages", () => {
     expect(pick.detail["notPicked"]).toEqual([{ key: "scope", text: "outside your scope", count: 3 }]);
   });
 
+  test("the picking stage says how many postings are in each place and how many it picked from each", async () => {
+    const { db, shift } = setup({ budget: 2, adapters: [board(4)] });
+    await shift.runStage("feeds");
+    await shift.idle();
+    db.run("UPDATE postings SET scope_class = 'near' WHERE feed_id = 't1'");
+    db.run("UPDATE postings SET scope_class = 'rok' WHERE feed_id = 't2'");
+    db.run("UPDATE postings SET scope_class = 'world' WHERE feed_id IN ('t3', 't4')");
+    db.run("UPDATE people SET scope = 'anywhere'");
+    await shift.runStage("score");
+    await shift.idle();
+    const pick = shift.current()!.stages.find((s) => s.key === "pick")!;
+    expect(pick.counts).toMatchObject({ near: 1, country: 0, remote: 1, elsewhere: 2, pickedNear: 1, pickedCountry: 0, pickedRemote: 0, pickedElsewhere: 1, picked: 2 });
+    const lines = (db.query("SELECT text FROM activity_log WHERE stage = 'pick' ORDER BY id").all() as { text: string }[]).map((r) => r.text);
+    expect(lines).toContain("1 near home, 0 in Czechia, 1 remote, 2 elsewhere");
+    expect(lines).toContain("picked 1 near home, 1 elsewhere");
+  });
+
   test("a stage that fails says it in plain words with what to do, and keeps the raw text apart", async () => {
     const { shift, runs } = setup();
     runs.state = "failed";
@@ -1570,7 +1587,7 @@ describe("the run API", () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ running: false, run: null, missed: null, next: { hour: 2 }, history: [] });
     expect(r.body.stages.map((s: any) => [s.key, s.status, s.run])).toEqual(["feeds", "sites", "pick", "score", "places", "brief"].map((k) => [k, "idle", null]));
-    expect(r.body.settings).toEqual({ hour: 2, budget: 20, maxBudget: 60, searches: 6, maxSearches: 6, offices: 5, maxOffices: 10, places: 40, maxPlaces: 200 });
+    expect(r.body.settings).toEqual({ hour: 2, budget: 20, maxBudget: 60, searches: 6, maxSearches: 6, offices: 5, maxOffices: 10, places: 40, maxPlaces: 200, shares: { home: 50, remote: 25, elsewhere: 25 } });
   });
 
   test("POST /api/run starts a run by the person; GET shows its stages; a stage alone shows the last results of the others", async () => {

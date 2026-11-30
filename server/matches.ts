@@ -179,6 +179,16 @@ export function candidates(db: Database, o: { scope: Scope; limit: number; only?
   return ids ? out.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) : out;
 }
 
+/** The postings `candidates` would pick from (in the scope, of the person's kind, not scored yet): id, place class and quick estimate, newest first. */
+export function pool(db: Database, scope: Scope): { id: number; cls: string; estimate: number }[] {
+  return db
+    .query(
+      `SELECT p.id, p.scope_class AS cls, COALESCE(p.estimate, 0) AS estimate FROM postings p LEFT JOIN matches m ON m.posting = p.id AND m.person = ${PERSON}
+       WHERE p.closed_at IS NULL AND ${VISIBLE} AND ${scopeSql(scope, "p.scope_class")} AND p.prescore >= ${KIND_MIN} AND ${NOT_YET} ORDER BY p.id DESC`,
+    )
+    .all() as { id: number; cls: string; estimate: number }[];
+}
+
 function waitingCount(db: Database, scope: Scope): number {
   const sql = `SELECT COUNT(*) AS n FROM postings p LEFT JOIN matches m ON m.posting = p.id AND m.person = ${PERSON}
     WHERE p.closed_at IS NULL AND ${VISIBLE} AND ${scopeSql(scope, "p.scope_class")} AND p.prescore >= ${KIND_MIN} AND ${NOT_YET}`;

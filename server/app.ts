@@ -284,7 +284,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
           if (req.method === "PUT") {
             const saved = saveSettings(db, await body(req));
             night.rearm();
-            return json({ settings: saved });
+            const { note, ...settings } = saved;
+            return json({ settings, ...(note ? { note } : {}) });
           }
           return json({ settings: runState(night, db, now(), activity, 0).settings });
         }

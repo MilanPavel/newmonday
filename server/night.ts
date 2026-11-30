@@ -8,6 +8,8 @@ import type { GolemHub } from "./golem/hub.ts";
 import { personUser } from "./golem/select.ts";
 import { ENDED, type GolemRuns } from "./golem/types.ts";
 import { candidates, personScope, type Pick } from "./matches.ts";
+import { haveLine, pickByPlace, takenLine } from "./pick.ts";
+import { settingsOf } from "./run.ts";
 import type { NightPrep, PrepBuilder } from "./prep.ts";
 import { correctRefusedRuns, purgeFinds, type SiteRun } from "./mcp.ts";
 import { McpScout, scoutLine } from "./scout.ts";
@@ -747,6 +749,7 @@ export class NightShift {
     this.open(l, "pick");
     this.step(l, "pick", "running");
     const row = db.query("SELECT profile, confirmed_at AS confirmedAt, profile_version AS version, night_budget AS budget FROM people WHERE id = ?").get(PERSON) as { profile: string; confirmedAt: string | null; version: number; budget: number };
+    const shares = settingsOf(db).shares;
     const skip = (why: string, plain: Why): null => {
       this.step(l, "pick", "skipped", `scoring skipped: ${why}`);
       this.step(l, "scout", "skipped", `scoring skipped: ${why}`);
@@ -767,11 +770,17 @@ export class NightShift {
     } catch (e) {
       return skip(`golem is not reachable (${reason(e)})`, { text: "golem could not be reached", action: "start golem, then run this step again" });
     }
-    const rows = candidates(db, { scope: personScope(db), limit: budget });
+    const by = pickByPlace(db, budget, shares);
+    const rows = by.byPlace ? candidates(db, { scope: personScope(db), limit: budget, ids: by.ids }) : candidates(db, { scope: personScope(db), limit: budget });
+    const places: Record<string, number> = by.byPlace ? { near: by.have.near, country: by.have.country, remote: by.have.remote, elsewhere: by.have.elsewhere, pickedNear: by.taken.near, pickedCountry: by.taken.country, pickedRemote: by.taken.remote, pickedElsewhere: by.taken.elsewhere } : {};
+    if (by.byPlace) {
+      say(haveLine(by.have, by.country));
+      say(takenLine(by.taken, by.country));
+    }
     if (rows.length === 0) {
       this.step(l, "pick", "done", "nothing new to score");
       this.step(l, "scout", "skipped", "nothing to score");
-      this.close(l, "pick", "done", { counts: f.counts, detail: { notPicked: f.notPicked }, note: "nothing new to score" });
+      this.close(l, "pick", "done", { counts: { ...f.counts, ...places }, detail: { notPicked: f.notPicked, ...(by.byPlace ? { country: by.country } : {}) }, note: "nothing new to score" });
       this.stage(l, "score", { status: "skipped", note: "nothing to score" });
       return null;
     }
@@ -782,8 +791,8 @@ export class NightShift {
     say(`picked ${rows.length} of at most ${budget}; reading their text`);
     this.step(l, "pick", "done", `${rows.length} picked of at most ${budget}, ${texts.filter(Boolean).length} with their text`);
     this.close(l, "pick", "done", {
-      counts: { ...f.counts, picked: rows.length, withText: texts.filter(Boolean).length },
-      detail: { notPicked: f.notPicked },
+      counts: { ...f.counts, ...places, picked: rows.length, waiting: Math.max(0, f.counts["yourKind"]! - rows.length), withText: texts.filter(Boolean).length },
+      detail: { notPicked: f.notPicked, ...(by.byPlace ? { country: by.country } : {}) },
       note: `${rows.length} picked of ${f.counts["yourKind"]} postings of your kind`,
     });
     const profile = readProfile(json<unknown>(row.profile, {}), false) ?? readProfile({}, false)!;
