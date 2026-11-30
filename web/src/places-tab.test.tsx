@@ -33,6 +33,7 @@ beforeEach(() => {
       if (url.pathname === "/api/places/companies") return Response.json({ companies: COMPANIES });
       if (key === "GET /api/places/queue") return Response.json(queue);
       if (key === "POST /api/places/queue" || key === "POST /api/places/model") {
+        if (queue["total"] === 1) return Response.json({ id: 1, companies: 1, progress: { ...queue, pending: 1 } }, { status: 202 });
         queue = { ...IDLE, running: true, phase: "requests", total: 2, done: 1, found: 1, current: { company: "Moorland Co", city: "Prague", how: "osm" } };
         return Response.json({ id: 1, companies: 2, progress: queue }, { status: 202 });
       }
@@ -103,6 +104,20 @@ describe("Sources, the Places tab", () => {
     hand = { status: 200, body: { ok: true, address: "Real Road 2" } };
     fireEvent.click(within(r).getByRole("button", { name: "save" }));
     await waitFor(() => expect(within(r).queryByRole("alert")).toBeNull());
+  });
+
+  test("a row whose address was found but not put on the map says so, and a request that ends before the first look re-reads the table", async () => {
+    COMPANIES.push(row("Lakeside Co", { unmapped: "Sample Road 9" }));
+    render(<App />);
+    const r = (await screen.findByText("Lakeside Co")).closest("tr") as HTMLElement;
+    expect(within(r).getByText("address found, not on the map: Sample Road 9")).toBeTruthy();
+    const reads = () => calls.filter((c) => c.key === "GET /api/places/companies").length;
+    const before = reads();
+    // The run ends at once: the answer to the request already says idle with nothing waiting.
+    queue = { ...IDLE, total: 1, done: 1, found: 1 };
+    fireEvent.click(within(r).getByRole("button", { name: "ask golem to read the company page" }));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 4000 });
+    COMPANIES.pop();
   });
 
   test("the estimate is about a second a company", () => {

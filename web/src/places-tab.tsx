@@ -122,7 +122,9 @@ function fromWords(c: PlaceCompany, busy: boolean): string {
   if (busy) return "looking…";
   if (c.source) return `${FROM[c.source] ?? c.source}${c.approx ? " · one of several offices here" : ""}`;
   if (c.how === "district") return "district only";
-  return c.notFound ? "not found" : "not looked up yet";
+  if (c.unmapped) return `address found, not on the map: ${c.unmapped}`;
+  if (c.notFound) return "not found";
+  return c.lookedUp ? "asked, no address kept" : "not looked up yet";
 }
 
 export function PlacesTab() {
@@ -134,6 +136,7 @@ export function PlacesTab() {
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [queue, setQueue] = useState<QueueProgress | null>(null);
+  const [watching, setWatching] = useState(false);
   const [asked, setAsked] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -157,11 +160,24 @@ export function PlacesTab() {
   const running = queue?.running ?? false;
   const wasRunning = useRef(false);
   useEffect(() => void getQueue().then(setQueue, () => undefined), []);
+  // After a request, keep reading the queue until it is empty: a short run may end before the first look, and the table is read again then.
   useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => void getQueue().then(setQueue, () => undefined), 1000);
+    if (!running && !watching) return;
+    const t = setInterval(
+      () =>
+        void getQueue().then((q) => {
+          setQueue(q);
+          if (watching && !q.running && q.pending === 0) {
+            setWatching(false);
+            setTick((n) => n + 1);
+            stats.reload();
+          }
+        }, () => undefined),
+      1000,
+    );
     return () => clearInterval(t);
-  }, [running]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, watching]);
   useEffect(() => {
     if (wasRunning.current && !running) {
       setTick((n) => n + 1);
@@ -186,6 +202,7 @@ export function PlacesTab() {
       const r = await run();
       setQueue(r.progress);
       if (r.companies === 0) note(key, doneText);
+      setWatching(true);
     } catch (e) {
       note(key, said(e));
       setAsked((s) => {

@@ -4,7 +4,7 @@ import { personUser } from "./golem/select.ts";
 import { ENDED, type GolemRuns } from "./golem/types.ts";
 import { PERSON } from "./profile.ts";
 import { finishRun } from "./scoring.ts";
-import { cityKey, companyKey, placePostings } from "./placing.ts";
+import { cityKey, companyKey, mergeOffices, placePostings } from "./placing.ts";
 import { scopeSql } from "./feeds/home.ts";
 import type { Place } from "./feeds/places.ts";
 import { noteResearcher, researcherOf, researcherRefusal } from "./researcher.ts";
@@ -70,7 +70,7 @@ export function companyCities(db: Database, company: string): string[] {
 
 /**
  * The one-time pass at start, no model and no geocoder: the city keys of the offices already stored are made again (the keys
- * of "110 00 Prague 1" and "602 00 Brno-Veveri" were never the city), then every posting is placed again. Run twice, it
+ * of "110 00 Prague 1" and "602 00 Brno-Veveri" were never the city), the same address stored twice is made one, then every posting is placed again. Run twice, it
  * changes nothing the second time. Returns how many offices got another key.
  */
 export function attachStoredOffices(db: Database, now: Date): number {
@@ -82,6 +82,8 @@ export function attachStoredOffices(db: Database, now: Date): number {
       if (key !== o.city_key && set.run(key, o.id).changes) changed++;
     }
   })();
+  // Offices stored twice (the same address from two sources, spelled differently) become one.
+  mergeOffices(db);
   placePostings(db, now);
   return changed;
 }
@@ -104,6 +106,8 @@ export function storeOffices(db: Database, company: string, offices: Office[], n
     }
     // A read that found nothing never wipes what an earlier one found. Only the page's own offices go: the person's and OpenStreetMap's stay.
     if (keep.length) db.query(`DELETE FROM company_offices WHERE company_key = ? AND source = 'page' AND id NOT IN (${keep.map(() => "?").join(",")})`).run(key, ...keep);
+    // The same address from two sources is one office.
+    mergeOffices(db);
     db.query("UPDATE postings SET office_id = NULL, place_how = '' WHERE office_id IS NOT NULL AND office_id NOT IN (SELECT id FROM company_offices)").run();
   })();
   return offices.length;

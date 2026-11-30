@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { cached, MAX_FROM_CITY_KM, type GeoQuery } from "./geocode.ts";
 import { addressInText, districtInPlace } from "./textAddress.ts";
+import { resolveHome } from "./feeds/home.ts";
 import { countryCode, countryName, fold, gazetteer, km, readText, type Place } from "./feeds/places.ts";
 
 /**
@@ -82,7 +83,7 @@ export function cityKey(city: string, country: string | null | undefined): strin
 }
 
 /** The city key of a posting's place, from the name the feed gave. */
-const placeKey = (p: Place): string | null => (p.city ? cityKey(p.city, p.cc && !REGION_CODES.has(p.cc) ? countryName(p.cc) : null) : null);
+export const placeKey = (p: Place): string | null => (p.city ? cityKey(p.city, p.cc && !REGION_CODES.has(p.cc) ? countryName(p.cc) : null) : null);
 
 /** `address` with its city and country said once each: the string a geocoder is sent. Only the place of an office or a posting: nothing about the person. */
 export function addressQuery(address: string, city: string | null, country: string | null, cc: string | null): GeoQuery {
@@ -91,6 +92,61 @@ export function addressQuery(address: string, city: string | null, country: stri
   if (city && !has(city)) q += `, ${city}`;
   if (country && !has(country)) q += `, ${country}`;
   return { q, cc: cc && /^[A-Za-z]{2}$/.test(cc) && !REGION_CODES.has(cc.toUpperCase()) ? cc.toUpperCase() : null };
+}
+
+/** An address without what differs between spellings: diacritics, case, punctuation and spacing ("Na Příkopě 959/27" and "na prikope 959 27" meet). */
+export const addressKey = (a: string): string => fold(a).replace(/[^a-z0-9]+/g, " ").trim();
+
+/**
+ * The cities a posting lists, each once, the one nearest `home` first (the city its label shows); cities with no point come last, in
+ * the order listed. A place with no city is not one of them.
+ */
+export function citiesOf(places: Place[], home: Spot | null): { key: string; place: Place }[] {
+  const seen = new Map<string, Place>();
+  for (const p of places) {
+    const key = placeKey(p);
+    if (key === null) continue;
+    const have = seen.get(key);
+    if (!have || (have.lat === null && p.lat !== null)) seen.set(key, p);
+  }
+  const all = [...seen].map(([key, place], i) => ({ key, place, i }));
+  const far = (c: { place: Place }): number => (home && c.place.lat !== null && c.place.lon !== null ? km(home.lat, home.lon, c.place.lat, c.place.lon) : Number.POSITIVE_INFINITY);
+  return all.sort((a, b) => (far(a) === far(b) ? a.i - b.i : far(a) - far(b))).map(({ key, place }) => ({ key, place }));
+}
+
+/** Display order of the sources of an address: the person's own, a posting's text, OpenStreetMap, the company's page. */
+export const SOURCE_ORDER = ["hand", "text", "osm", "page"] as const;
+export const sourceRank = (s: string | undefined): number => {
+  const i = (SOURCE_ORDER as readonly string[]).indexOf(s ?? "page");
+  return i < 0 ? SOURCE_ORDER.length : i;
+};
+
+/**
+ * One office per company, city and address: the same address from two sources (differing only by diacritics, case or spacing) is
+ * one office. The one with a point stays; of equals, the source that comes first in SOURCE_ORDER, then the older. Postings that
+ * pointed at a removed office point at the one that stays. Returns how many offices went.
+ */
+export function mergeOffices(db: Database): number {
+  const rows = db.query("SELECT id, company_key AS k, city_key AS c, address, source, lat FROM company_offices").all() as { id: number; k: string; c: string; address: string; source: string; lat: number | null }[];
+  const groups = new Map<string, typeof rows>();
+  for (const r of rows) {
+    const id = `${r.k}|${r.c}|${addressKey(r.address)}`;
+    groups.set(id, [...(groups.get(id) ?? []), r]);
+  }
+  let gone = 0;
+  db.transaction(() => {
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      g.sort((a, b) => Number(b.lat !== null) - Number(a.lat !== null) || sourceRank(a.source) - sourceRank(b.source) || a.id - b.id);
+      const win = g[0] as (typeof rows)[number];
+      for (const l of g.slice(1)) {
+        db.query("UPDATE postings SET office_id = ? WHERE office_id = ?").run(win.id, l.id);
+        db.query("DELETE FROM company_offices WHERE id = ?").run(l.id);
+        gone++;
+      }
+    }
+  })();
+  return gone;
 }
 
 export type PostingPlace = { places: Place[]; ccHint: string | null };
@@ -165,7 +221,8 @@ export function officeFor<T extends Office>(there: T[], centre?: Spot | null): T
  * Decide where every open posting is, from what is already known: the geocode cache and the offices. It asks no one, so it is
  * cheap and can run after every change. In this order: the person's typed address of the company in that city; an address in the
  * posting (its field, its place, its text); the company's office in the city (found on its page, else in OpenStreetMap); the
- * district named in the posting; only the city. An office in another city is never used. Returns how many postings have a point.
+ * district named in the posting; only the city. A posting that lists several cities takes the company's office in the one nearest
+ * the person's home, else in the first listed that has one. An office in a city the posting does not list is never used. Returns how many postings have a point.
  */
 export function placePostings(db: Database, now: Date): number {
   const rows = db
@@ -182,6 +239,8 @@ export function placePostings(db: Database, now: Date): number {
   }
   const update = db.query("UPDATE postings SET lat = ?, lon = ?, place_how = ?, office_id = ?, place_address = ?, place_source = ? WHERE id = ?");
   const readText = db.query("UPDATE postings SET text_address = ?, text_district = ?, text_read = ? WHERE id = ?");
+  const person = resolveHome(db);
+  const home: Spot = { lat: person.lat, lon: person.lon };
   let pointed = 0;
   db.transaction(() => {
     for (const r of rows) {
@@ -203,9 +262,18 @@ export function placePostings(db: Database, now: Date): number {
       let office: number | null = null;
       if (r.remote !== 1) {
         const mine = offices.get(companyKey(r.company));
-        const keys = new Set(places.map(placeKey).filter((k): k is string => k !== null));
-        // Offices in the posting's own city. The posting names exactly one city, else none is used.
-        const there = mine && keys.size === 1 ? officesIn(mine, keys, places) : [];
+        // The company's offices in one of the posting's cities: the city nearest the person's home (the one its label shows), else the next one listed that has an office. An office in a city the posting does not list is never used.
+        let there: Office[] = [];
+        let centre: Place | undefined;
+        if (mine) {
+          for (const c of citiesOf(places, home)) {
+            there = officesIn(mine, new Set([c.key]), [c.place]);
+            if (there.length) {
+              centre = c.place;
+              break;
+            }
+          }
+        }
         const typed = there.filter((o) => o.source === "hand");
         const hit = address ? cached(db, postingQuery(address, { places, ccHint: r.cc_hint }).query, now) : null;
         const place = { places, ccHint: r.cc_hint };
@@ -219,8 +287,7 @@ export function placePostings(db: Database, now: Date): number {
           ({ how, lat, lon, office, source } = { how: "office", lat: o.lat, lon: o.lon, office: o.id, source: "hand" });
         } else if (hit?.found) ({ how, source, lat, lon } = { how: "address", source: "text", lat: hit.lat, lon: hit.lon });
         else {
-          const centre = places.find((p) => p.city && p.lat !== null && p.lon !== null);
-          const only = officeFor(there, centre ? { lat: centre.lat as number, lon: centre.lon as number } : null);
+          const only = officeFor(there, centre && centre.lat !== null && centre.lon !== null ? { lat: centre.lat, lon: centre.lon } : null);
           if (only) ({ how, lat, lon, office, source } = { how: "office", lat: only.lat, lon: only.lon, office: only.id, source: (only.source === "osm" ? "osm" : "page") as PlaceSource });
           else if (dist?.found && inCity(dist)) ({ how, source, lat, lon } = { how: "district", source: "text", lat: dist.lat, lon: dist.lon });
           else if (places.some((p) => p.city)) how = "city";

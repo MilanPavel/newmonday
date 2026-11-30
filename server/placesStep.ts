@@ -6,7 +6,7 @@ import type { GolemHub } from "./golem/hub.ts";
 import type { GolemRuns } from "./golem/types.ts";
 import { dueCompanies, findOffices, OFFICES_TIMEOUT_MS, type OfficesRead } from "./offices.ts";
 import type { PlacesQueue, QueueProgress } from "./placesQueue.ts";
-import { officeQuery, placePostings, postingQuery, streetAddressIn } from "./placing.ts";
+import { mergeOffices, officeQuery, placePostings, postingQuery, streetAddressIn } from "./placing.ts";
 import { districtInPlace } from "./textAddress.ts";
 import { PERSON } from "./profile.ts";
 import { REFUSED_LINE } from "./researcher.ts";
@@ -108,6 +108,7 @@ export async function placesStep(d: { db: Database; hub: GolemHub; geocoder: Geo
         const got = await point(query, near);
         if (got) setOffice.run(got.lat, got.lon, o.id);
       }
+      mergeOffices(db);
       const seen = new Set<string>();
       for (const p of postingAddresses(db, scopeSql(person.scope, "p.scope_class"))) {
         const { query, near } = postingQuery(p.address || p.district, p);

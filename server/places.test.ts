@@ -300,7 +300,7 @@ describe("placing a posting", () => {
     expect(row(db, vienna)).toMatchObject({ how: "city", lat: null });
   });
 
-  test("a posting that names two cities is not guessed: only the city; a city with two offices takes the one nearer the centre", () => {
+  test("a posting that names two cities takes the office in the one nearest home, else the first listed with an office; a city with two offices takes the one nearer the centre", () => {
     const db = openDb(":memory:");
     const both = job(db, { place: "Prague, Czechia; Brno, Czechia" });
     const twin = job(db, { place: "Brno, Czechia" });
@@ -308,7 +308,7 @@ describe("placing a posting", () => {
     withOffice(db, "Acme", office({ label: "Brno A", address: "Sample Road 3", city: "Brno" }), [49.2, 16.6]);
     withOffice(db, "Acme", office({ label: "Brno B", address: "Other Road 9", city: "Brno" }), [49.21, 16.61]);
     placePostings(db, NOW);
-    expect(row(db, both)).toMatchObject({ how: "city", lat: null });
+    expect(row(db, both)).toMatchObject({ how: "office", lat: 50.1, lon: 14.45 });
     expect(row(db, twin)).toMatchObject({ how: "office", lat: 49.2, lon: 16.6 });
   });
 
