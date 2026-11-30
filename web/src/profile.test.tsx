@@ -232,6 +232,12 @@ describe("the Profile screen", () => {
     window.location.hash = "#profile";
   });
 
+  test("Night shift leads to the Run tab in Sources", async () => {
+    render(<App />);
+    const section = await screen.findByRole("region", { name: "Night shift" });
+    expect(within(section).getByRole("link", { name: "Sources, Run" }).getAttribute("href")).toBe("#sources");
+  });
+
   test("shows the sections, the version and golem's reading, built by code", async () => {
     render(<App />);
     await screen.findByText("Version 4");
