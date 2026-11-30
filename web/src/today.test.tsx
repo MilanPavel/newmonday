@@ -16,7 +16,7 @@ afterEach(() => {
   window.location.hash = "";
 });
 
-const isList = (c: string) => /^GET \/api\/matches(\?.*)?$/.test(c);
+const isList = (c: string) => /^GET \/api\/postings\/area(\?.*)?$/.test(c);
 const AXE = { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } };
 const violations = async (el: Element) => (await axe.run(el, AXE)).violations.map((v) => `${v.id}: ${v.help}`);
 const band = async () => (await screen.findByRole("heading", { level: 1, name: "Two roles stand out." })).closest(".t-card") as HTMLElement;
@@ -450,7 +450,7 @@ describe("the page", () => {
   test("passes an axe check with a brief, and on the first day", async () => {
     const a = render(<App />);
     await band();
-    await screen.findByRole("list", { name: "Matches, best score first" });
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
     expect(await violations(a.container)).toEqual([]);
     a.unmount();
     fake.today = today({ night: null, brief: null, top: [], log: [], needs: { drafts: [], due: [] } });

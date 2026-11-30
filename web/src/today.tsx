@@ -231,6 +231,8 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
     <div className="t-page">
       <MatchesPane
         home={stats.home}
+        confirmed={today.confirmed}
+        golem={today.golem}
         opened={opened}
         onOpen={setOpened}
         onClose={closeMatch}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, fetchMcp, followBatch, followSearch, scoreMatches, startSearch, stopScoring, type BatchView, type McpState, type SearchView } from "./api.ts";
+import { ApiError, fetchMcp, followBatch, followSearch, scoreMatches, startSearch, stopScoring, type BatchView, type Bounds, type McpState, type SearchView } from "./api.ts";
 import { message } from "./words.ts";
 
 /** Scoring a batch of waiting postings: start it, follow it live, stop it. `onDone` runs when a batch ends. */
@@ -29,19 +29,22 @@ export function useScoring(onDone: () => void) {
   }, []);
   useEffect(() => () => abort.current?.abort(), []);
 
-  /** A batch the server already runs when the page opens: show it and follow it. */
-  const adopt = useCallback(
-    (b: BatchView) => {
-      if (abort.current) return;
-      setBatch(b);
-      follow();
-    },
-    [follow],
-  );
+  // A batch the server already runs when the page opens: show it and follow it. (The stream says nothing when there is none.)
+  useEffect(() => {
+    const ctl = new AbortController();
+    followBatch((b) => {
+      if (b.state === "running" && !abort.current) {
+        setBatch(b);
+        follow();
+      }
+      ctl.abort();
+    }, ctl.signal).catch(() => undefined);
+    return () => ctl.abort();
+  }, [follow]);
 
   /** Start a batch (the best `limit`, or one posting). Rejects with the sentence the page shows, which it also keeps as `problem`. */
   const start = useCallback(
-    async (body: { limit?: number; posting?: number }): Promise<void> => {
+    async (body: { bounds?: Bounds; limit?: number; posting?: number }): Promise<void> => {
       setProblem(null);
       try {
         const b = await scoreMatches(body);
@@ -65,7 +68,7 @@ export function useScoring(onDone: () => void) {
     setBatch((b) => (b && b.state === "running" ? b : null));
     setProblem(null);
   }, []);
-  return { batch, problem, setProblem, adopt, start, stop, clear };
+  return { batch, problem, setProblem, start, stop, clear };
 }
 
 /** "Search more sources": the sites' state (what is left of today's cap), the search as it runs, and what it said. */

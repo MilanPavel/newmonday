@@ -1,102 +1,166 @@
-import type { MatchRow, Scope, Verdict } from "./api.ts";
+import type { Area, AreaPosting, Bounds as Box, MatchRow, Scope, Show } from "./api.ts";
 import type { MapInfo } from "./map-api.ts";
 
-/** From this zoom on a posting that names only its city leaves the map for the tray: a pin at the city centre would claim a place nobody knows. */
-export const CITY_ZOOM = 10;
-/** Company names show on the pins from this zoom on. */
-export const NAME_ZOOM = 11.5;
+export type { Box };
 
-export type Pin = {
-  /** One pin per point: an office (or address), or a city that is the only thing a posting names. */
-  key: string;
-  kind: "place" | "city";
-  lat: number;
-  lon: number;
-  /** The matches here, best score first. */
-  rows: MatchRow[];
-  best: number;
-  verdict: Verdict;
-  /** The company when all the jobs are its, else null. */
-  company: string | null;
-  /** What the chip says: the office's address, or "<city>, no address". */
-  label: string;
-};
+/** Below this zoom the map draws one circle per city; from it on, a tag per address and a bubble per city for the postings without one. */
+export const CITY_ZOOM = 8.5;
+/** Company names show next to the tags from this zoom on. */
+export const NAME_ZOOM = 12;
 
 const finite = (n: number | null | undefined): n is number => typeof n === "number" && Number.isFinite(n);
 const round = (n: number, d = 5): string => n.toFixed(d);
 
-/** The most exact point newmonday knows for a match: its own (address, office), else its city's, else none. Never made up. */
-export function pointOf(m: MatchRow): { kind: "place" | "city"; lat: number; lon: number } | null {
-  if ((m.placeHow === "address" || m.placeHow === "office") && finite(m.lat) && finite(m.lon)) return { kind: "place", lat: m.lat, lon: m.lon };
-  if (finite(m.cityLat) && finite(m.cityLon)) return { kind: "city", lat: m.cityLat, lon: m.cityLon };
-  return null;
+/** What the quick estimate says in words, for a posting that has no score: the box on its row shows "–" with these. */
+export const estimateWord = (e: number): string => (e >= 70 ? "looks close" : e >= 48 ? "possible" : "unlikely");
+
+/** A match the person sent away, in the shape of the area's postings, so one list draws both. */
+export function fromMatch(m: MatchRow): AreaPosting {
+  const own = (m.placeHow === "address" || m.placeHow === "office") && finite(m.lat) && finite(m.lon);
+  const lat = own ? m.lat : (m.cityLat ?? null);
+  const lng = own ? m.lon : (m.cityLon ?? null);
+  return {
+    id: m.posting,
+    title: m.title,
+    company: m.company,
+    city: (m.place.split(",")[0] ?? "").trim() || m.place,
+    lat,
+    lng,
+    placeHow: m.placeHow || (finite(lat) ? "city" : "none"),
+    hasAddress: own,
+    remote: false,
+    score: m.score,
+    verdict: m.verdict,
+    stale: m.stale,
+    estimate: m.prescore,
+    distanceKm: null,
+  };
 }
 
-const cityName = (m: MatchRow): string => (m.place.split(",")[0] ?? "").trim() || "city";
-
-/** The pins of some matches, best first, and the matches that have no point at all (remote, or a place nobody read): they go to the tray. */
-export function placePins(rows: MatchRow[]): { pins: Pin[]; unplaced: MatchRow[] } {
-  const groups = new Map<string, Pin>();
-  const unplaced: MatchRow[] = [];
-  for (const m of rows) {
-    const p = pointOf(m);
-    if (!p) {
-      unplaced.push(m);
-      continue;
-    }
-    const key = `${p.kind === "place" ? "p" : "c"}|${round(p.lat)},${round(p.lon)}`;
-    const g = groups.get(key);
-    if (g) {
-      g.rows.push(m);
-    } else {
-      groups.set(key, { key, kind: p.kind, lat: p.lat, lon: p.lon, rows: [m], best: 0, verdict: "skip", company: null, label: "" });
-    }
-  }
-  const pins = [...groups.values()];
-  for (const g of pins) {
-    g.rows.sort((a, b) => b.score - a.score);
-    const top = g.rows[0]!;
-    g.best = top.score;
-    g.verdict = top.verdict;
-    g.company = g.rows.every((r) => r.company === top.company) ? top.company : null;
-    g.label = g.kind === "city" ? `${cityName(top)}, no address` : (g.rows.find((r) => r.office)?.office ?? (g.company ? `${g.company}, ${top.place}` : top.place));
-  }
-  pins.sort((a, b) => b.best - a.best);
-  unplaced.sort((a, b) => b.score - a.score);
-  return { pins, unplaced };
-}
-
-export type Box = { west: number; south: number; east: number; north: number };
-/** How far the view's centre may be from a city for that city's no-address jobs to show in the tray. */
-export const TRAY_KM = 15;
-
-function kmBetween(aLat: number, aLon: number, bLat: number, bLon: number): number {
-  const r = Math.PI / 180;
-  const x = Math.sin(((bLat - aLat) * r) / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin(((bLon - aLon) * r) / 2) ** 2;
-  return 6371 * 2 * Math.asin(Math.sqrt(x));
-}
-const nearView = (p: { lat: number; lon: number }, b: Box): boolean => kmBetween((b.south + b.north) / 2, (b.west + b.east) / 2, p.lat, p.lon) <= TRAY_KM;
-
-/** What the map shows at a zoom: the pins that stay on it, and the city-only matches that moved to the tray (those whose city the view is centred on, within 15 km: in a street view of the city, the tray stays). */
-export function onTheMap(pins: Pin[], zoom: number, view: Box | null): { shown: Pin[]; tray: MatchRow[] } {
-  if (zoom < CITY_ZOOM) return { shown: pins, tray: [] };
-  const tray = pins.filter((p) => p.kind === "city" && (!view || nearView(p, view))).flatMap((p) => p.rows);
-  tray.sort((a, b) => b.score - a.score);
-  return { shown: pins.filter((p) => p.kind === "place"), tray };
-}
-
-export type PinFeature = {
-  type: "Feature";
-  geometry: { type: "Point"; coordinates: [number, number] };
-  properties: { key: string; kind: string; n: number; best: number; verdict: Verdict };
+/** One thing drawn on the map. A tag is the address of one or more postings, a bubble is a city's postings without an address, a circle is a whole city. */
+export type Mark = {
+  key: string;
+  kind: "circle" | "tag" | "bubble";
+  lat: number;
+  lng: number;
+  /** The postings it stands for (none for a circle: it is a count from the server, not a list). */
+  ids: number[];
+  verdict: "strong" | "maybe" | "skip" | "none";
+  /** The big text: the best score, or "–". For a circle, the count. */
+  text: string;
+  /** The small text: "+2", "best 82", "no score", a company name, "Prague · 6 without address". */
+  sub: string;
+  /** How many more postings are at the same address (tag only). */
+  more: number;
+  /** Circle: its diameter in pixels. */
+  size: number;
+  /** Words for the screen reader and the tooltip. */
+  label: string;
+  /** The city a circle or a bubble belongs to. */
+  city: string;
+  /** A tag whose postings sit at a district, not a street address: drawn lighter. */
+  rough: boolean;
 };
 
-/** The features handed to the clustering source: one per pin. */
-export function pinFeatures(pins: Pin[]): { type: "FeatureCollection"; features: PinFeature[] } {
-  return {
-    type: "FeatureCollection",
-    features: pins.map((p) => ({ type: "Feature", geometry: { type: "Point", coordinates: [p.lon, p.lat] }, properties: { key: p.key, kind: p.kind, n: p.rows.length, best: p.best, verdict: p.verdict } })),
-  };
+const verdictOf = (p: AreaPosting): Mark["verdict"] => (p.score === null ? "none" : (p.verdict ?? "skip"));
+const rank = (a: AreaPosting, b: AreaPosting): number => (b.score ?? -1) - (a.score ?? -1) || b.estimate - a.estimate || b.id - a.id;
+const plus = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * What the map draws for an area read. Zoomed out: one circle per city, counted by the server's `cities` (so a thousand postings are
+ * a handful of circles). Zoomed in: a tag per address with the best score there, and one dashed bubble per city for the postings
+ * that name only the city. `show` narrows the circles the way it narrows the list.
+ */
+export function marksFor(area: Area, zoom: number, show: Show): Mark[] {
+  if (zoom < CITY_ZOOM) {
+    const out: Mark[] = [];
+    for (const c of area.cities) {
+      const n = show === "all" ? c.count : show === "scored" ? c.scored : c.good;
+      if (n === 0) continue;
+      const best = c.bestScore;
+      out.push({
+        key: `c|${c.city}|${round(c.lat, 2)}|${round(c.lng, 2)}`,
+        kind: "circle",
+        lat: c.lat,
+        lng: c.lng,
+        ids: [],
+        verdict: "none",
+        text: String(n),
+        sub: best !== null ? `best ${best}` : "no score",
+        more: 0,
+        size: Math.round(34 + Math.sqrt(n) * 9),
+        label: `${c.city}: ${plus(n, "posting")}${best !== null ? `, best score ${best}` : ", none scored"}. Zoom in.`,
+        city: c.city,
+        rough: false,
+      });
+    }
+    return out;
+  }
+  const out: Mark[] = [];
+  const at = new Map<string, AreaPosting[]>();
+  const nowhere = new Map<string, { city: string; lat: number; lng: number; list: AreaPosting[] }>();
+  for (const p of area.postings) {
+    if (p.remote || !finite(p.lat) || !finite(p.lng)) continue;
+    if (p.hasAddress || p.placeHow === "district") {
+      const k = `${round(p.lat)},${round(p.lng)}`;
+      const g = at.get(k);
+      if (g) g.push(p);
+      else at.set(k, [p]);
+    } else {
+      const k = p.city.toLowerCase();
+      const g = nowhere.get(k);
+      if (g) g.list.push(p);
+      else nowhere.set(k, { city: p.city, lat: p.lat, lng: p.lng, list: [p] });
+    }
+  }
+  for (const [k, list] of at) {
+    list.sort(rank);
+    const top = list[0]!;
+    const companies = new Set(list.map((p) => p.company));
+    out.push({
+      key: `t|${k}`,
+      kind: "tag",
+      lat: top.lat!,
+      lng: top.lng!,
+      ids: list.map((p) => p.id),
+      verdict: verdictOf(top),
+      text: top.score === null ? "–" : String(top.score),
+      sub: list.length > 1 ? `+${list.length - 1}` : zoom >= NAME_ZOOM ? top.company : "",
+      more: list.length - 1,
+      size: 0,
+      label: list.length === 1 ? `${top.score ?? "not scored"}: ${top.title}, ${top.company}` : `${plus(list.length, "posting")} at ${companies.size === 1 ? top.company : "this address"}, best ${top.score ?? "not scored"}`,
+      city: top.city,
+      rough: list.every((p) => !p.hasAddress),
+    });
+  }
+  for (const [k, g] of nowhere) {
+    g.list.sort(rank);
+    out.push({
+      key: `b|${k}`,
+      kind: "bubble",
+      lat: g.lat,
+      lng: g.lng,
+      ids: g.list.map((p) => p.id),
+      verdict: "none",
+      text: `${g.city} · ${g.list.length} without address`,
+      sub: "",
+      more: 0,
+      size: 0,
+      label: `${g.city}: ${plus(g.list.length, "posting")} without an address. Show them in the list.`,
+      city: g.city,
+      rough: false,
+    });
+  }
+  // The best scores are drawn on top and survive when there are too many to draw.
+  out.sort((a, b) => Number(b.verdict !== "none") - Number(a.verdict !== "none") || Number(b.text) - Number(a.text) || a.key.localeCompare(b.key));
+  return out;
+}
+
+/** The view a map reports can run past the globe; the server wants longitudes in -180..180 and latitudes in -90..90. */
+export function clampBox(b: Box): Box {
+  const span = b.east - b.west;
+  const lng = (n: number) => Math.max(-180, Math.min(180, n));
+  return { west: span >= 360 ? -180 : lng(b.west), east: span >= 360 ? 180 : lng(b.east), south: Math.max(-85, Math.min(85, b.south)), north: Math.max(-85, Math.min(85, b.north)) };
 }
 
 /** A circle on the ground, as a polygon: the "near" radius around home. */
@@ -133,33 +197,49 @@ export function scopeBounds(scope: Scope, home: MapInfo["home"]): Bounds {
   return [[home.lon - dx, home.lat - dy], [home.lon + dx, home.lat + dy]];
 }
 
-/**
- * The box around the pins of the current scope: the places (offices, addresses) when there are any, else the cities that have
- * only a "no address" pin; null with no pin at all. One point gets a box of a few hundred metres, so the map opens at street level.
- */
-export function pinsBounds(pins: Pin[]): Bounds | null {
-  const set = pins.some((p) => p.kind === "place") ? pins.filter((p) => p.kind === "place") : pins;
-  if (!set.length) return null;
-  const lons = set.map((p) => p.lon);
-  const lats = set.map((p) => p.lat);
-  let [w, e, s, n] = [Math.min(...lons), Math.max(...lons), Math.min(...lats), Math.max(...lats)];
-  if (e - w < 0.004) [w, e] = [w - 0.003, e + 0.003];
-  if (n - s < 0.003) [s, n] = [s - 0.002, n + 0.002];
-  return [[w, s], [e, n]];
+/** The places the "jump to" chips go to. They only move the map. */
+export type Jump = "near" | "city" | "country" | "europe";
+
+/** A box that frames one city (about 30 km across). */
+export function cityBox(lat: number, lng: number): Bounds {
+  const dy = 0.13;
+  const dx = (dy / Math.cos((lat * Math.PI) / 180)) * 1.6;
+  return [[lng - dx, lat - dy], [lng + dx, lat + dy]];
 }
 
-const ORDER: Scope[] = ["near", "country", "europe", "anywhere"];
-const spanOf = (b: Bounds): number => b[1][0] - b[0][0];
+/** The box a map of about 800 by 700 pixels shows when it is centred on a point at a zoom (what the Places tab asks for). */
+export function boxAt(lat: number, lng: number, zoom: number): Bounds {
+  const dx = (360 * (800 / 512)) / 2 ** zoom / 2;
+  const dy = (dx * 0.875) * Math.cos((lat * Math.PI) / 180);
+  return [[lng - dx, lat - dy], [lng + dx, lat + dy]];
+}
 
-/**
- * The scope a zoomed-out view belongs to. Zooming out widens the scope when the view is clearly wider than the current one;
- * zooming in never narrows it (a person looking at a street in another city still wants that city's jobs). `lonSpan` is the
- * width in degrees of the part of the map the person can see.
- */
-export function scopeForSpan(current: Scope, lonSpan: number, home: MapInfo["home"]): Scope {
-  for (let i = ORDER.indexOf(current); i < ORDER.length; i++) {
-    const s = ORDER[i]!;
-    if (s === "anywhere" || lonSpan <= spanOf(scopeBounds(s, home)) * 1.5) return s;
-  }
-  return "anywhere";
+/** Kilometres between two points. */
+export function kmBetween(aLat: number, aLng: number, bLat: number, bLng: number): number {
+  const r = Math.PI / 180;
+  const x = Math.sin(((bLat - aLat) * r) / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin(((bLng - aLng) * r) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(x));
+}
+
+/** The box a jump frames; null when it needs a home and there is none. */
+export function jumpBounds(to: Jump, home: MapInfo["home"]): Bounds | null {
+  if (to === "europe") return EUROPE;
+  if (!home) return null;
+  if (to === "city") return cityBox(home.lat, home.lon);
+  return scopeBounds(to === "near" ? "near" : "country", home);
+}
+
+/** The box a map of `w` by `h` pixels shows when it is fitted to `b` (what the list asks for while no map is on screen, as on a phone's list view). */
+export function viewOf(b: Bounds, w = 760, h = 640): Box {
+  const lat = (a: number) => Math.log(Math.tan(Math.PI / 4 + (a * Math.PI) / 360));
+  const un = (y: number) => ((2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180) / Math.PI;
+  const spanLng = Math.max(1e-6, b[1][0] - b[0][0]);
+  const spanY = Math.max(1e-6, lat(b[1][1]) - lat(b[0][1]));
+  // pixels per degree of longitude and per unit of Mercator y, the tighter of the two fits
+  const k = Math.min(w / spanLng, h / ((spanY * 180) / Math.PI));
+  const cx = (b[0][0] + b[1][0]) / 2;
+  const cy = (lat(b[0][1]) + lat(b[1][1])) / 2;
+  const halfLng = w / k / 2;
+  const halfY = ((h / k / 2) * Math.PI) / 180;
+  return clampBox({ west: cx - halfLng, east: cx + halfLng, south: un(cy - halfY), north: un(cy + halfY) });
 }
