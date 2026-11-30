@@ -143,7 +143,7 @@ describe("what goes to the model", () => {
     expect(JSON.stringify(sent)).not.toMatch(/Brno|dana@|edited/);
   });
   test("the profile payload no longer carries the years of work", () => {
-    expect(Object.keys(profilePayload({ roles: [], skills: [], years: 12, languages: [], wishes: [], avoid: [] })).sort()).toEqual(["avoid", "languages", "roles", "skills", "wishes"]);
+    expect(Object.keys(profilePayload({ roles: [], skills: [], years: 12, languages: [], wishes: [], avoid: [], next: "", levels: [], belowLevel: true })).sort()).toEqual(["avoid", "languages", "roles", "skills", "wishes"]);
   });
 });
 
@@ -176,7 +176,9 @@ describe("the API", () => {
     exp.skills = exp.skills.map((s) => (s.name === "PHP" ? { ...s, depth: "basics" as const, last: 2011, edited: true } : s));
     exp.skills.push({ name: "Machine learning theory", depth: "basics", last: null, edited: true });
     const fixed = await json("PUT", "/api/profile", { experience: exp });
-    expect(fixed.body["version"].n).toBe(version); // not a new profile version
+    // the skill rows are the profile's skills: a new row is a new name, so a new version; the plain list is the rows' names
+    expect(fixed.body["version"].n).toBe(version + 1);
+    expect(fixed.body["profile"].skills).toEqual(exp.skills.map((s) => s.name));
 
     // the CV is read again; golem now sees the PHP job differently and one more job
     runs.result = { profile: PROFILE, experience: [...READ_ENTRIES.slice(0, 2), { ...READ_ENTRIES[2], kind: "management" }, { what: "Intern", employer: "Example Web Studio", tech: ["HTML"], from_year: 2010, to_year: 2011, kind: "hands-on" }] };

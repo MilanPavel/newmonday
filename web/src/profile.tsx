@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApiError, SCOPES, type CvEvidence, type Profile, type Scope, type Stats } from "./api.ts";
-import { CvExperience } from "./cv-experience.tsx";
+import { ApiError, LEVELS, SCOPES, type CvEvidence, type Level, type Profile, type Scope, type Stats } from "./api.ts";
+import { CvExperience, SkillRows } from "./cv-experience.tsx";
 import { CvInput } from "./fields.tsx";
 import { RunSteps, useIntake } from "./intake.tsx";
 import { fetchMapInfo, mapTilesText, type MapInfo } from "./map-api.ts";
@@ -16,20 +16,34 @@ type Draft = { profile: Profile; home: string; scope: Scope; radius: number; hou
 
 const draftOf = (v: ProfileFull): Draft => ({ profile: v.profile, home: v.home.place, scope: v.home.scope, radius: v.home.radiusKm, hour: v.night.hour, budget: v.night.budget, searches: v.night.mcpSearches, experience: v.experience, sendEmployers: v.sendEmployers });
 
-type Key = "roles" | "skills" | "years" | "languages" | "wishes" | "avoid" | "home" | "scope" | "radius" | "hour" | "budget" | "searches" | "experience" | "employers";
-const PROFILE_KEYS = ["roles", "skills", "years", "languages", "wishes", "avoid"] as const;
+type Key = "roles" | "skills" | "years" | "next" | "levels" | "belowLevel" | "languages" | "wishes" | "avoid" | "home" | "scope" | "radius" | "hour" | "budget" | "searches" | "experience" | "employers";
+const PROFILE_KEYS = ["roles", "skills", "years", "next", "levels", "belowLevel", "languages", "wishes", "avoid"] as const;
+/** The skill rows and the lines the person removed from them; the other half of the CV evidence is the experience. */
+const skillPart = (e: CvEvidence) => [e.skills, e.hidden?.skills ?? []];
+const entryPart = (e: CvEvidence) => [e.entries, e.hidden?.entries ?? []];
+
+/** Skills are one list: the rows are the truth and the profile's plain list is their names. A listed name without a row gets a "basics" row. */
+export function unified(profile: Profile, experience: CvEvidence): { profile: Profile; experience: CvEvidence } {
+  const rows = [...experience.skills];
+  const hidden = experience.hidden?.skills ?? [];
+  for (const name of profile.skills) {
+    const k = name.toLowerCase();
+    if (!rows.some((r) => r.name.toLowerCase() === k) && !hidden.some((r) => r.name.toLowerCase() === k)) rows.push({ name, depth: "basics", last: null, edited: true });
+  }
+  return { profile: { ...profile, skills: rows.map((r) => r.name) }, experience: { ...experience, skills: rows } };
+}
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The fields that differ from what is saved: one change each, as the bar counts them. */
 export function changesOf(d: Draft, s: Draft): Key[] {
-  const out: Key[] = PROFILE_KEYS.filter((k) => !same(d.profile[k], s.profile[k]));
+  const out: Key[] = PROFILE_KEYS.filter((k) => (k === "skills" ? !same(skillPart(d.experience), skillPart(s.experience)) || !same(d.profile.skills, s.profile.skills) : !same(d.profile[k], s.profile[k])));
   if (d.home.trim() !== s.home.trim()) out.push("home");
   if (d.scope !== s.scope) out.push("scope");
   if (d.radius !== s.radius) out.push("radius");
   if (d.hour !== s.hour) out.push("hour");
   if (d.budget !== s.budget) out.push("budget");
   if (d.searches !== s.searches) out.push("searches");
-  if (!same(d.experience, s.experience)) out.push("experience");
+  if (!same(entryPart(d.experience), entryPart(s.experience))) out.push("experience");
   if (d.sendEmployers !== s.sendEmployers) out.push("employers");
   return out;
 }
@@ -70,8 +84,8 @@ function Section({ id, title, lead, children }: { id: string; title: string; lea
   );
 }
 
-function Reading({ saved, pending }: { saved: Profile; pending: boolean }) {
-  const segs = reading(saved);
+function Reading({ saved, rows, pending }: { saved: Profile; rows: CvEvidence["skills"]; pending: boolean }) {
+  const segs = reading(saved, rows);
   return (
     <div className="pf-reads" aria-label="golem's reading of you">
       {segs.length ? (
@@ -100,6 +114,13 @@ function ImpactLine({ impact, draft, saved, country }: { impact: Impact | null; 
       ) : (
         <>Scoring is off, so golem scores nothing at night.</>
       )}
+      {draft.profile.levels.length ? (
+        <>
+          {" "}
+          Level: <b>{draft.profile.levels.join(", ")}</b>
+          {draft.profile.belowLevel ? "; roles below it stay in, with a note." : "; roles below it are left out of the brief."}
+        </>
+      ) : null}
       {diff !== 0 && (changesOf(draft, saved).some((k) => ["roles", "home", "radius", "scope"].includes(k))) ? (
         <span className="delta">
           {" "}
@@ -114,13 +135,38 @@ function ImpactLine({ impact, draft, saved, country }: { impact: Impact | null; 
 function AboutYou({ view, draft, set, impact, country }: { view: ProfileFull; draft: Draft; set: (p: Partial<Draft>) => void; impact: Impact | null; country: string }) {
   const p = draft.profile;
   const edit = (patch: Partial<Profile>) => set({ profile: { ...p, ...patch } });
+  // The skill rows are the one list; the profile's plain list is kept as their names.
+  const rows = (experience: CvEvidence) => set({ experience, profile: { ...p, skills: experience.skills.map((r) => r.name).filter((n) => n.trim() !== "") } });
+  const levels = (l: Level) => edit({ levels: p.levels.includes(l) ? p.levels.filter((x) => x !== l) : LEVELS.filter((x) => x === l || p.levels.includes(x)) });
   return (
-    <Section id="p-you" title="About you" lead="What golem read from your CV, then what you changed. Each line here is sent to golem with every posting it scores.">
-      <Reading saved={view.profile} pending={!same(view.profile, p)} />
+    <Section id="p-you" title="About you" lead="What golem read from your CV, then what you changed. Each line here is sent to golem with every posting it scores, except the years of work.">
+      <Reading saved={view.profile} rows={view.experience.skills} pending={!same(view.profile, p) || !same(view.experience.skills, draft.experience.skills)} />
       <ChipRow label="Roles you want" items={p.roles} onChange={(roles) => edit({ roles })} hint="add, then Enter" />
-      <ChipRow label="Skills" items={p.skills} onChange={(skills) => edit({ skills })} hint="add, then Enter" />
+      <Row label="Level">
+        <div className="pf-seg multi" role="group" aria-label="The levels you look for">
+          {LEVELS.map((l) => (
+            <button key={l} type="button" aria-pressed={p.levels.includes(l)} className={p.levels.includes(l) ? "on" : undefined} onClick={() => levels(l)}>
+              {l}
+            </button>
+          ))}
+        </div>
+        <label className="pf-switch">
+          <input type="checkbox" checked={p.belowLevel} onChange={(e) => edit({ belowLevel: e.target.checked })} />
+          <span>also show roles below my level</span>
+        </label>
+        <p className="pf-hint nom">{p.levels.length ? "More than one is fine. A role above or below your level gets a note; with the switch off, roles below it are left out." : "Pick the levels you look for, or none to leave it open."}</p>
+      </Row>
+      <Row label="What I want next" htmlFor="pf-next">
+        <textarea id="pf-next" className="pf-in pf-next" rows={3} maxLength={600} value={p.next} placeholder="Hands-on work on AI products in a small team. No pure management. Not interested in data labelling jobs." onChange={(e) => edit({ next: e.target.value })} />
+        <p className="pf-hint nom">What you want to do next and what you are done with, in a few lines. golem reads it with every posting.</p>
+      </Row>
+      <Row label="Skills" htmlFor="pf-skills">
+        <p className="pf-hint nom first">With depth and the year last used. golem fills this from your CV and you correct it; a skill you type here starts as “basics”.</p>
+        <SkillRows value={draft.experience} onChange={rows} />
+      </Row>
       <Row label="Years of work" htmlFor="pf-years">
         <input id="pf-years" className="pf-in short" type="number" min={0} max={70} value={p.years} onChange={(e) => edit({ years: Math.min(70, Math.max(0, Math.round(Number(e.target.value)) || 0)) })} />
+        <span className="pf-aside">for you only; not sent to golem</span>
       </Row>
       <ChipRow label="Languages" items={p.languages} onChange={(languages) => edit({ languages })} hint="add, then Enter" />
       <ChipRow label="Wishes" items={p.wishes} onChange={(wishes) => edit({ wishes })} hint="add, then Enter" />
@@ -725,7 +771,7 @@ export function ProfileScreen({ onChange, stats, live }: { onChange: () => void;
     if (changed.includes("home")) edit.home = draft.home.trim();
     if (changed.includes("scope")) edit.scope = draft.scope;
     if (changed.includes("radius")) edit.radiusKm = draft.radius;
-    if (changed.includes("experience")) edit.experience = draft.experience;
+    if (changed.includes("experience") || changed.includes("skills")) edit.experience = draft.experience;
     if (changed.includes("employers")) edit.sendEmployers = draft.sendEmployers;
     if (changed.includes("budget")) edit.nightBudget = draft.budget;
     if (changed.includes("hour")) edit.nightHour = draft.hour;
@@ -814,7 +860,9 @@ export function ProfileScreen({ onChange, stats, live }: { onChange: () => void;
           <AboutYou view={view} draft={draft} set={set} impact={impact.data} country={country} />
           <Where view={view} draft={draft} set={set} impact={impact.data} impactFailed={impact.failed} cities={cities} />
           <Cv view={view} draft={draft} cv={cv} refresh={load} onExperience={(experience) => set({ experience })} onUse={(profile, experience) => {
-              set({ profile, ...(experience ? { experience } : {}) });
+              // What golem read never touches what the person said they want next.
+              const one = unified({ ...profile, next: draft.profile.next, levels: draft.profile.levels, belowLevel: draft.profile.belowLevel }, experience && (experience.entries.length || experience.skills.length) ? experience : draft.experience);
+              set({ profile: one.profile, experience: one.experience });
               shout({ ok: true, text: "Added to the fields above. Press “Save profile” to keep them." });
             }} />
           <Night draft={draft} set={set} />

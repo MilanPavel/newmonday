@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import type { CvEntry, CvEvidence, CvSkill, Depth, Kind } from "./api.ts";
 
 export const KIND_LABEL: Record<Kind, string> = { "hands-on": "hands-on", lead: "lead", management: "management", research: "research" };
@@ -16,34 +16,32 @@ function TypedBox({ value, onCommit, label, className = "pf-in", placeholder }: 
 
 const years = (e: CvEntry) => `${e.from}–${e.to ?? "now"}`;
 
-/** "Your CV", the part that holds what golem read: dated experience and the skills it gives. Every line can be corrected; a corrected or added line wins over the CV. */
+/** "Your CV", the part that holds what golem read: dated experience. Every line can be corrected; a corrected or added line wins over the CV. */
 export function CvExperience({ value, onChange }: { value: CvEvidence; onChange: (v: CvEvidence) => void }) {
   const setEntry = (i: number, patch: Partial<CvEntry>) => onChange({ ...value, entries: value.entries.map((e, j) => (j === i ? { ...e, ...patch, edited: true } : e)) });
-  const setSkill = (i: number, patch: Partial<CvSkill>) => onChange({ ...value, skills: value.skills.map((s, j) => (j === i ? { ...s, ...patch, edited: true } : s)) });
   const addEntry = () => onChange({ ...value, entries: [{ what: "", employer: "", tech: [], from: thisYear(), to: null, kind: "hands-on", edited: true }, ...value.entries] });
-  const addSkill = () => onChange({ ...value, skills: [...value.skills, { name: "", depth: "basics", last: null, edited: true }] });
   const hid = value.hidden ?? { entries: [], skills: [] };
-  const hiddenN = hid.entries.length + hid.skills.length;
+  const hiddenN = hid.entries.length;
   // A line read from the CV that is removed is hidden, so a re-read does not bring it back; a line of the person's own is simply dropped.
   const dropEntry = (i: number) => {
     const e = value.entries[i]!;
     onChange({ ...value, entries: value.entries.filter((_, j) => j !== i), ...(e.edited ? {} : { hidden: { ...hid, entries: [...hid.entries, e] } }) });
   };
-  const dropSkill = (i: number) => {
-    const s = value.skills[i]!;
-    onChange({ ...value, skills: value.skills.filter((_, j) => j !== i), ...(s.edited ? {} : { hidden: { ...hid, skills: [...hid.skills, s] } }) });
-  };
   const showAgain = () => {
-    onChange({ entries: [...value.entries, ...hid.entries].sort((a, b) => b.from - a.from), skills: [...value.skills, ...hid.skills] });
+    onChange({ ...value, entries: [...value.entries, ...hid.entries].sort((a, b) => b.from - a.from), hidden: { entries: [], skills: hid.skills } });
   };
-  const empty = value.entries.length === 0 && value.skills.length === 0;
+  const goSkills = (e: MouseEvent) => {
+    e.preventDefault();
+    document.getElementById("pf-skills")?.scrollIntoView?.({ block: "start" });
+  };
+  const empty = value.entries.length === 0;
   return (
     <div className="pf-xp">
       <h3>What golem read in it</h3>
       {empty ? (
         <p className="pf-hint first">Nothing yet. Press “Read it again” and golem lists the jobs in your CV with their years and technologies; you correct what it got wrong. You can also add lines yourself.</p>
       ) : (
-        <p className="pf-hint first">Lines you change or add are yours: reading the CV again keeps them.</p>
+        <p className="pf-hint first">Lines you change or add are yours: reading the CV again keeps them. The skills they give are in <a href="#p-you" onClick={goSkills}>About you</a>.</p>
       )}
 
       <div className="pf-xp-head">
@@ -87,12 +85,51 @@ export function CvExperience({ value, onChange }: { value: CvEvidence; onChange:
         </ul>
       ) : null}
 
-      <div className="pf-xp-head">
-        <h4>Skills, with depth</h4>
-        <button type="button" className="pf-btn" onClick={addSkill}>
-          Add a skill
+      {hiddenN > 0 ? (
+        <p className="pf-hint">
+          {hiddenN} line{hiddenN === 1 ? "" : "s"} you removed ·{" "}
+          <button type="button" className="lnk" onClick={showAgain}>
+            show them
+          </button>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The one place for skills (22.25.2): rows with depth and the last year used, from the CV or typed by hand, each editable.
+ * A skill typed here is a "basics" row until its depth is changed. A line read from the CV that is removed is hidden, so a re-read does not bring it back.
+ */
+export function SkillRows({ value, onChange }: { value: CvEvidence; onChange: (v: CvEvidence) => void }) {
+  const [typed, setTyped] = useState("");
+  const setSkill = (i: number, patch: Partial<CvSkill>) => onChange({ ...value, skills: value.skills.map((s, j) => (j === i ? { ...s, ...patch, edited: true } : s)) });
+  const hid = value.hidden ?? { entries: [], skills: [] };
+  const add = () => {
+    const name = typed.trim().replace(/\s+/g, " ");
+    setTyped("");
+    if (!name || value.skills.some((s) => s.name.toLowerCase() === name.toLowerCase())) return;
+    onChange({ ...value, skills: [...value.skills, { name, depth: "basics", last: null, edited: true }], hidden: { entries: hid.entries, skills: hid.skills.filter((s) => s.name.toLowerCase() !== name.toLowerCase()) } });
+  };
+  const dropSkill = (i: number) => {
+    const s = value.skills[i]!;
+    onChange({ ...value, skills: value.skills.filter((_, j) => j !== i), ...(s.edited ? {} : { hidden: { ...hid, skills: [...hid.skills, s] } }) });
+  };
+  const showAgain = () => onChange({ ...value, skills: [...value.skills, ...hid.skills], hidden: { entries: hid.entries, skills: [] } });
+  return (
+    <div className="pf-skills" id="pf-skills">
+      <form
+        className="pf-skadd"
+        onSubmit={(e) => {
+          e.preventDefault();
+          add();
+        }}
+      >
+        <input className="pf-in" aria-label="Add a skill" placeholder="add a skill, then Enter" value={typed} onChange={(e) => setTyped(e.target.value)} />
+        <button type="submit" className="pf-btn">
+          Add
         </button>
-      </div>
+      </form>
       {value.skills.length ? (
         <table className="pf-sk" aria-label="Skills with depth and last year used">
           <thead>
@@ -101,14 +138,16 @@ export function CvExperience({ value, onChange }: { value: CvEvidence; onChange:
               <th>Depth</th>
               <th>Last used</th>
               <th>From</th>
-              <th />
+              <th>
+                <span className="sr">Remove</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             {value.skills.map((s, i) => (
               <tr key={i}>
                 <td>
-                  <Box label={`Skill ${i + 1}`} placeholder="skill" value={s.name} onCommit={(name) => setSkill(i, { name })} />
+                  <Box label={`Skill ${i + 1}`} placeholder="skill" value={s.name} onCommit={(name) => name.trim() && setSkill(i, { name: name.trim() })} />
                 </td>
                 <td>
                   <select className="pf-in short" aria-label={`Depth of ${s.name || `skill ${i + 1}`}`} value={s.depth} onChange={(ev) => setSkill(i, { depth: ev.target.value as Depth })}>
@@ -133,9 +172,9 @@ export function CvExperience({ value, onChange }: { value: CvEvidence; onChange:
           </tbody>
         </table>
       ) : null}
-      {hiddenN > 0 ? (
+      {hid.skills.length > 0 ? (
         <p className="pf-hint">
-          {hiddenN} line{hiddenN === 1 ? "" : "s"} you removed ·{" "}
+          {hid.skills.length} skill{hid.skills.length === 1 ? "" : "s"} you removed ·{" "}
           <button type="button" className="lnk" onClick={showAgain}>
             show them
           </button>

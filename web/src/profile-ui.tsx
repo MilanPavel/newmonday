@@ -34,33 +34,34 @@ export function nextRun(hour: number, now: Date = new Date()): string {
 
 export type Seg = { text: string; b?: boolean };
 
-const listOf = (xs: string[], last: "and" | "or"): string => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} ${last} ${xs.at(-1)}`);
+/** The first sentence of a free text, without its closing stop; "" for none. */
+export const firstSentence = (t: string): string => (t.trim().split(/(?<=[.!?])\s+|\n/)[0] ?? "").replace(/[.!?]+$/, "").trim();
+
+const boldList = (xs: string[], last: "and" | "or"): Seg[] => xs.flatMap((x, i): Seg[] => [...(i === 0 ? [] : [{ text: i === xs.length - 1 ? ` ${last} ` : ", " }]), { text: x, b: true }]);
 
 /**
- * The sentence golem's scorer can be said to read, built from the fields by code (no model): who, for how long, mostly what; what they
- * look for and wish; the languages; what they never want. Each value is a bold segment. The home is not in it: golem is never sent it.
+ * The sentence golem's scorer can be said to read, built from the fields by code (no model): the roles looked for and at which
+ * level, the skills of daily work, what they want next (its first sentence), the languages, the wishes and what they never want.
+ * Each value is a bold segment. The years of work are not in it (golem is not sent them), and neither is the home.
  */
-export function reading(p: Profile): Seg[] {
+export function reading(p: Profile, rows: { name: string; depth: string }[] = []): Seg[] {
   const out: Seg[] = [];
   const say = (...s: Seg[]) => out.push(...s);
-  const role = p.roles[0];
-  if (role || p.years > 0) {
-    say(role ? { text: role, b: true } : { text: "Someone" });
-    if (p.years > 0) say({ text: " with " }, { text: `${p.years} year${p.years === 1 ? "" : "s"}`, b: true }, { text: " of work" });
-    if (p.skills.length) say({ text: ", mostly " }, { text: listOf(p.skills.slice(0, 3), "and"), b: true });
-    say({ text: ". " });
-  } else if (p.skills.length) {
-    say({ text: "Skills: " }, { text: listOf(p.skills.slice(0, 3), "and"), b: true }, { text: ". " });
-  }
   if (p.roles.length) {
-    say({ text: "Looking for " }, ...p.roles.flatMap((r, i): Seg[] => [...(i === 0 ? [] : [{ text: i === p.roles.length - 1 ? " or " : ", " }]), { text: r, b: true }]), { text: " roles" });
-    if (p.wishes.length) say({ text: ": " }, ...p.wishes.flatMap((w, i): Seg[] => [...(i === 0 ? [] : [{ text: ", " }]), { text: w, b: true }]));
+    say({ text: "Looking for " }, ...boldList(p.roles, "or"), { text: " roles" });
+    if (p.levels.length) say({ text: " at " }, ...boldList(p.levels, "or"), { text: " level" });
     say({ text: ". " });
-  } else if (p.wishes.length) {
-    say({ text: "Wishes: " }, ...p.wishes.flatMap((w, i): Seg[] => [...(i === 0 ? [] : [{ text: ", " }]), { text: w, b: true }]), { text: ". " });
+  } else if (p.levels.length) {
+    say({ text: "Level: " }, ...boldList(p.levels, "or"), { text: ". " });
   }
-  if (p.languages.length) say({ text: "Speaks " }, { text: listOf(p.languages, "and"), b: true }, { text: ". " });
-  if (p.avoid.length) say({ text: "Not: " }, ...p.avoid.flatMap((a, i): Seg[] => [...(i === 0 ? [] : [{ text: ", " }]), { text: a, b: true }]), { text: "." });
+  const daily = rows.filter((r) => r.depth === "daily").map((r) => r.name);
+  if (daily.length) say({ text: "Works daily with " }, ...boldList(daily.slice(0, 4), "and"), { text: ". " });
+  else if (!rows.length && p.skills.length) say({ text: "Skills: " }, ...boldList(p.skills.slice(0, 3), "and"), { text: ". " });
+  const next = firstSentence(p.next);
+  if (next) say({ text: "Wants next: " }, { text: next, b: true }, { text: ". " });
+  if (p.wishes.length) say({ text: "Wishes: " }, ...boldList(p.wishes, "and"), { text: ". " });
+  if (p.languages.length) say({ text: "Speaks " }, ...boldList(p.languages, "and"), { text: ". " });
+  if (p.avoid.length) say({ text: "Not: " }, ...boldList(p.avoid, "and"), { text: "." });
   if (out.length && out.at(-1)?.text.endsWith(" ")) out[out.length - 1] = { text: out.at(-1)!.text.trimEnd() };
   return out;
 }

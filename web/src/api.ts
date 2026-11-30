@@ -131,8 +131,11 @@ export const deleteApplication = (id: number) => send("DELETE", `/api/applicatio
 
 // ---- the profile and the first run ----------------------------------------------------------------------------------
 
-export type Profile = { roles: string[]; skills: string[]; years: number; languages: string[]; wishes: string[]; avoid: string[] };
-export const EMPTY_PROFILE: Profile = { roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [] };
+export const LEVELS = ["hands-on senior", "staff or principal", "lead", "manager"] as const;
+export type Level = (typeof LEVELS)[number];
+/** `skills` are the names of the skill rows; `years` stays with the person; `next`, `levels` and `belowLevel` say what they want next (22.25.2). */
+export type Profile = { roles: string[]; skills: string[]; years: number; languages: string[]; wishes: string[]; avoid: string[]; next: string; levels: Level[]; belowLevel: boolean };
+export const EMPTY_PROFILE: Profile = { roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [], next: "", levels: [], belowLevel: true };
 
 /** The CV as dated work (22.25.1). `to` null means it goes on; `edited` marks the person's own lines, which a re-read keeps. */
 export type Kind = "hands-on" | "lead" | "management" | "research";

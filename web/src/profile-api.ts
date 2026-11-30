@@ -1,4 +1,4 @@
-import { ApiError, call, EMPTY_CV, type CvEvidence, type Profile, type Scope } from "./api.ts";
+import { ApiError, call, EMPTY_CV, EMPTY_PROFILE, type CvEvidence, type Profile, type Scope } from "./api.ts";
 
 /** What `/api/profile` answers on the Profile page: the profile, the home, the night shift, the version and the CV file. */
 export type ProfileFull = {
@@ -20,7 +20,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const isFull = (v: unknown): v is ProfileFull => isObj(v) && typeof v["onboarded"] === "boolean" && isObj(v["home"]) && isObj(v["profile"]) && isObj(v["version"]) && isObj(v["night"]);
 
 /** A profile answer from before the CV's experience existed has none: it reads as empty. */
-const normal = <T extends ProfileFull>(v: T): T => ({ ...v, experience: v.experience ?? EMPTY_CV, sendEmployers: v.sendEmployers ?? false });
+const normal = <T extends ProfileFull>(v: T): T => ({ ...v, profile: { ...EMPTY_PROFILE, ...v.profile }, experience: v.experience ?? EMPTY_CV, sendEmployers: v.sendEmployers ?? false });
 
 export async function fetchProfileFull(): Promise<ProfileFull> {
   const v = await call<unknown>("GET", "/api/profile");
