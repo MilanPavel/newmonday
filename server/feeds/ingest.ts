@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { ADAPTERS, adapterOf, isCompanyFeed } from "./adapters.ts";
 import { resolveHome, type Person } from "./home.ts";
 import { EMPTY_DOUBT, lastRunId, markMissing, openCount, seedCompanies, syncHome, touchSource, upsertPosting } from "./store.ts";
-import { COMPANY_FEEDS, type Adapter, type FeedId, type FetchResult, type Http } from "./types.ts";
+import { COMPANY_FEEDS, type Adapter, type FeedId, type FetchResult, type Http, type RequestOptions, type RequestOutcome } from "./types.ts";
 
 export type IngestOptions = {
   http: Http;
@@ -20,13 +20,42 @@ export type IngestOptions = {
 };
 
 export type ReadKind = "full" | "hourly";
-export type FeedSummary = { feed: FeedId; asked: number; answered: number; unchanged: number; postings: number; added: number; duplicates: number; error: string | null };
+export type FeedSummary = {
+  feed: FeedId;
+  asked: number;
+  answered: number;
+  unchanged: number;
+  postings: number;
+  added: number;
+  duplicates: number;
+  /** Ads this read closed. */
+  closed: number;
+  /** Calls to the client (a page is one), and how many times a 429 or 503 made it try again. */
+  requests: number;
+  retries: number;
+  /** From the first task's start to the last one's end. */
+  tookMs: number;
+  /** Tasks the page cap cut short. */
+  truncated: number;
+  error: string | null;
+};
 export type IngestResult = { run: number; feeds: FeedSummary[]; person: Person };
 
 type CompanyRow = { id: number; name: string; feed: string; slug: string };
 
 /** Thrown by the hourly read's client for a source with no stored validator: no request is made. */
 class Skipped extends Error {}
+
+/** The same client, but every request it makes is counted and its outcome handed to `onOutcome`. Adapters call it as before. */
+function counted(http: Http, onRequest: () => void, onOutcome: (o: RequestOutcome) => void): Http {
+  const opts = (o?: RequestOptions): RequestOptions => ({ ...o, report: onOutcome });
+  const { getText } = http;
+  return {
+    ...http,
+    getJson: (url, o) => (onRequest(), http.getJson(url, opts(o))),
+    ...(getText ? { getText: (url: string, o?: RequestOptions) => (onRequest(), getText.call(http, url, opts(o))) } : {}),
+  };
+}
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -81,7 +110,9 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
         }
       : o.http;
   const sums = new Map<FeedId, FeedSummary>();
-  for (const a of adapters) sums.set(a.feed, { feed: a.feed, asked: 0, answered: 0, unchanged: 0, postings: 0, added: 0, duplicates: 0, error: null });
+  for (const a of adapters) sums.set(a.feed, { feed: a.feed, asked: 0, answered: 0, unchanged: 0, postings: 0, added: 0, duplicates: 0, closed: 0, requests: 0, retries: 0, tookMs: 0, truncated: 0, error: null });
+  const span = new Map<FeedId, { from: number; to: number }>();
+  const insCompany = db.query("INSERT OR REPLACE INTO company_runs (run, feed, source, at, answered, not_modified, postings, closed, retries, took_ms, truncated, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 
   // Every task goes through the one request limiter inside `http`, so this is as polite as one at a time per slot.
   await Promise.all(
@@ -90,22 +121,37 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
       sum.asked++;
       const source = company?.slug ?? "";
       const label = company ? `${adapter.feed}/${company.slug}` : adapter.feed;
+      const began = +new Date(now());
+      const mine = { requests: 0, retries: 0 };
+      const taskHttp = counted(http, () => mine.requests++, (r) => (mine.retries += r.retries));
+      const done = (): number => {
+        const end = +new Date(now());
+        const w = span.get(adapter.feed);
+        span.set(adapter.feed, { from: Math.min(w?.from ?? began, began), to: Math.max(w?.to ?? end, end) });
+        sum.requests += mine.requests;
+        sum.retries += mine.retries;
+        return Math.max(0, end - began);
+      };
       let res: FetchResult;
       try {
-        res = await adapter.fetch(company ? { name: company.name, slug: company.slug } : undefined, http, o.maxPages ? { maxPages: o.maxPages } : undefined);
+        res = await adapter.fetch(company ? { name: company.name, slug: company.slug } : undefined, taskHttp, o.maxPages ? { maxPages: o.maxPages } : undefined);
       } catch (e) {
         if (e instanceof Skipped) {
           sum.asked--;
           return;
         }
         const err = message(e);
-        if (company) db.query("UPDATE companies SET last_error = ? WHERE id = ?").run(err, company.id);
+        if (company) {
+          db.query("UPDATE companies SET last_error = ? WHERE id = ?").run(err, company.id);
+          insCompany.run(run, adapter.feed, source, now(), 0, 0, 0, 0, mine.retries, done(), 0, err);
+        } else done();
         sum.error ??= company ? `${company.slug}: ${err}` : err;
         log(`${label}: ${err}`);
         return;
       }
       const at = now();
       sum.answered++;
+      let closed = 0;
       if (res.notModified) {
         sum.unchanged++;
         touchSource(db, adapter.feed, source, run, at);
@@ -122,15 +168,26 @@ export async function ingest(db: Database, o: IngestOptions): Promise<IngestResu
         // answer with no ads from a source that holds many is more likely a broken feed than a closed company.
         const scope = company ? source : null;
         const doubted = res.postings.length === 0 && openCount(db, adapter.feed, scope) >= EMPTY_DOUBT;
-        if (!res.truncated && !doubted) markMissing(db, adapter.feed, scope, run, at);
+        if (!res.truncated && !doubted) closed = markMissing(db, adapter.feed, scope, run, at);
+        sum.closed += closed;
       }
-      if (company) db.query("UPDATE companies SET last_ok = ?, last_error = NULL WHERE id = ?").run(at, company.id);
+      if (res.truncated) sum.truncated++;
+      if (company) {
+        db.query("UPDATE companies SET last_ok = ?, last_error = NULL WHERE id = ?").run(at, company.id);
+        insCompany.run(run, adapter.feed, source, at, 1, res.notModified ? 1 : 0, res.postings.length, closed, mine.retries, done(), res.truncated ? 1 : 0, null);
+      } else done();
       log(`${label}: ${res.notModified ? "not modified" : `${res.postings.length} postings`}`);
     }),
   );
 
-  const ins = db.query("INSERT INTO feed_runs (run, feed, asked, answered, unchanged, postings, added, duplicates, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-  for (const s of sums.values()) ins.run(run, s.feed, s.asked, s.answered, s.unchanged, s.postings, s.added, s.duplicates, s.error);
+  const ins = db.query(
+    "INSERT INTO feed_runs (run, feed, asked, answered, unchanged, postings, added, duplicates, closed, requests, retries, took_ms, truncated, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+  for (const s of sums.values()) {
+    const w = span.get(s.feed);
+    s.tookMs = w ? Math.max(0, w.to - w.from) : 0;
+    ins.run(run, s.feed, s.asked, s.answered, s.unchanged, s.postings, s.added, s.duplicates, s.closed, s.requests, s.retries, s.tookMs, s.truncated, s.error);
+  }
   db.query("UPDATE ingest_runs SET finished_at = ? WHERE id = ?").run(now(), run);
   return { run, feeds: [...sums.values()], person };
 }

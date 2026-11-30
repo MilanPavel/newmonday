@@ -305,6 +305,57 @@ CREATE INDEX mcp_runs_day ON mcp_runs(person, site, day);
 ALTER TABLE nights ADD COLUMN mcp TEXT NOT NULL DEFAULT '[]';
 `,
   },
+  {
+    id: 11,
+    sql: `
+-- Sources, the whole pipeline (22.23.5). A feed's read now keeps what it closed, its requests and retries, how long it took and whether a page cap cut it.
+-- (How many answers were "not modified" is feed_runs.unchanged since migration 9.)
+ALTER TABLE feed_runs ADD COLUMN closed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE feed_runs ADD COLUMN requests INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE feed_runs ADD COLUMN retries INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE feed_runs ADD COLUMN took_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE feed_runs ADD COLUMN truncated INTEGER NOT NULL DEFAULT 0;
+-- What each earlier read closed is known from the ads' own closing time.
+UPDATE feed_runs SET closed = (
+  SELECT COUNT(*) FROM postings p JOIN ingest_runs r ON r.id = feed_runs.run
+  WHERE p.feed = feed_runs.feed AND p.closed_at >= r.started_at AND p.closed_at <= COALESCE(r.finished_at, '9999')
+);
+CREATE INDEX feed_runs_feed ON feed_runs(feed, run);
+-- One row per followed company and read: when it last answered, and what went wrong when it did not.
+CREATE TABLE company_runs (
+  run INTEGER NOT NULL REFERENCES ingest_runs(id),
+  feed TEXT NOT NULL,
+  source TEXT NOT NULL,
+  at TEXT NOT NULL,
+  answered INTEGER NOT NULL DEFAULT 0,
+  not_modified INTEGER NOT NULL DEFAULT 0,
+  postings INTEGER NOT NULL DEFAULT 0,
+  closed INTEGER NOT NULL DEFAULT 0,
+  retries INTEGER NOT NULL DEFAULT 0,
+  took_ms INTEGER NOT NULL DEFAULT 0,
+  truncated INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  PRIMARY KEY (run, feed, source)
+);
+CREATE INDEX company_runs_source ON company_runs(feed, source, run);
+-- Which reader step decided a posting's place: "feed" (its own fields), "gazetteer", "remote" (the wording) or "none". Empty until the posting is classified; the next start classifies every posting again.
+ALTER TABLE postings ADD COLUMN place_step TEXT NOT NULL DEFAULT '';
+DELETE FROM meta WHERE key = 'home';
+-- "Ads first seen / closed since the last night" per feed (fresh.ts), without a scan of the table for each of the feeds.
+CREATE INDEX postings_feed_seen ON postings(feed, first_seen);
+CREATE INDEX postings_feed_closed ON postings(feed, closed_at) WHERE closed_at IS NOT NULL;
+-- The copy of an ad that was dropped because another feed held it: kept so the posting can say where else it was.
+CREATE TABLE posting_dupes (
+  posting INTEGER NOT NULL REFERENCES postings(id) ON DELETE CASCADE,
+  feed TEXT NOT NULL,
+  feed_id TEXT NOT NULL,
+  url TEXT NOT NULL,
+  first_seen TEXT NOT NULL,
+  last_seen TEXT NOT NULL,
+  PRIMARY KEY (posting, feed, feed_id)
+);
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

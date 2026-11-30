@@ -17,13 +17,15 @@ export const scopeOf = (db: Database, asked: string | null): Scope => (isScope(a
 export type Funnel = { read: number; inScope: number; yourKind: number; strong: number };
 
 export function funnel(db: Database, scope: Scope): Funnel {
-  const s = scopeSql(scope);
-  return {
-    read: n(db, `SELECT COUNT(*) AS n FROM postings WHERE ${OPEN}`),
-    inScope: n(db, `SELECT COUNT(*) AS n FROM postings WHERE ${OPEN} AND ${s}`),
-    yourKind: n(db, `SELECT COUNT(*) AS n FROM postings WHERE ${OPEN} AND ${s} AND prescore >= ${KIND_MIN}`),
-    strong: n(db, `SELECT COUNT(*) AS n FROM postings WHERE ${OPEN} AND ${s} AND prescore >= ${STRONG_MIN}`),
-  };
+  const inScope = scopeSql(scope);
+  // One pass over the open postings.
+  const r = db
+    .query(
+      `SELECT COUNT(*) AS read, COALESCE(SUM(${inScope}), 0) AS inScope, COALESCE(SUM(${inScope} AND prescore >= ${KIND_MIN}), 0) AS yourKind, COALESCE(SUM(${inScope} AND prescore >= ${STRONG_MIN}), 0) AS strong
+       FROM postings WHERE ${OPEN}`,
+    )
+    .get() as Funnel;
+  return { read: r.read, inScope: r.inScope, yourKind: r.yourKind, strong: r.strong };
 }
 
 type Count = { text: string; n: number };

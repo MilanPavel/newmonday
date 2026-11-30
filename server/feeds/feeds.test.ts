@@ -10,7 +10,7 @@ import { kids, parseXml, textOf, XmlError } from "./xml.ts";
 import { classify, readPlaces, remoteScope, type PlaceClass } from "./places.ts";
 import { prescore } from "./prescore.ts";
 import { dedupKey, markMissing, reclassifyAll, seedCompanies, syncHome, upsertPosting, validatorStore } from "./store.ts";
-import { HttpError, type FeedId, type FeedPosting, type Http } from "./types.ts";
+import { HttpError, type FeedId, type FeedPosting, type Http, type RequestOutcome } from "./types.ts";
 
 const xmlFixture = (name: string): string => readFileSync(new URL(`./fixtures/${name}.xml`, import.meta.url), "utf8");
 
@@ -274,6 +274,42 @@ describe("polite fetching", () => {
   test("gives up after its retries and says which status", async () => {
     const http = createHttp({ sleep: async () => undefined, retries: 1, fetch: (async () => new Response("", { status: 429 })) });
     await expect(http.getJson("https://x.test/a")).rejects.toMatchObject({ status: 429 });
+  });
+
+  test("reports how each request ended: the last status, the retries, the time, a 304, a failure", async () => {
+    const db = openDb(":memory:");
+    const seen: RequestOutcome[] = [];
+    let calls = 0;
+    const http = createHttp({
+      validators: validatorStore(db),
+      sleep: async () => undefined,
+      retries: 2,
+      fetch: (async (u) => {
+        const url = String(u);
+        if (url.endsWith("/gone")) return new Response("", { status: 404 });
+        if (url.endsWith("/busy")) return new Response("", { status: 503 });
+        return ++calls === 3 ? new Response(null, { status: 304 }) : calls === 1 ? new Response("", { status: 429 }) : Response.json({ ok: true }, { headers: { etag: '"a"' } });
+      }),
+    });
+    const report = (o: RequestOutcome) => void seen.push(o);
+    await http.getJson("https://x.test/a", { conditional: true, report });
+    await http.getJson("https://x.test/a", { conditional: true, report });
+    await expect(http.getJson("https://x.test/gone", { report })).rejects.toMatchObject({ status: 404 });
+    await expect(http.getJson("https://x.test/busy", { report })).rejects.toMatchObject({ status: 503 });
+    expect(seen.map((o) => [o.url.slice(14), o.status, o.retries, o.notModified])).toEqual([
+      ["/a", 200, 1, false],
+      ["/a", 304, 0, true],
+      ["/gone", 404, 0, false],
+      ["/busy", 503, 2, false],
+    ]);
+    expect(seen.every((o) => Number.isInteger(o.ms) && o.ms >= 0)).toBe(true);
+  });
+
+  test("a request that never got an answer is reported with status 0", async () => {
+    const seen: RequestOutcome[] = [];
+    const http = createHttp({ fetch: (async () => { throw new Error("offline"); }) });
+    await expect(http.getJson("https://x.test/a", { report: (o) => void seen.push(o) })).rejects.toThrow("offline");
+    expect(seen).toMatchObject([{ status: 0, retries: 0, notModified: false }]);
   });
 
   test("conditional requests: keeps the validators, sends them, hears 304", async () => {

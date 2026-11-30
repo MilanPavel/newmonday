@@ -11,7 +11,7 @@ export type Home = { cc: string; lat: number; lon: number; /** How far "near" re
 
 /** One place a posting is in. cc is "EU" or "XX" for a region read without a country (Europe, North America). */
 export type Place = { city: string | null; cc: string; lat: number | null; lon: number | null };
-export type ReadPlaces = { places: Place[]; unread: string[] };
+export type ReadPlaces = { places: Place[]; unread: string[]; /** True when the places came from the feed's structured fields, not from its text. */ fromFeed?: boolean };
 
 export const NEAR_KM = 30;
 
@@ -211,7 +211,7 @@ export function readPlaces(input: PlaceInput, g: Gazetteer = gazetteer()): ReadP
       else if (cc) places.push({ city: null, cc, lat: null, lon: null });
     } else if (cc) places.push({ city: null, cc, lat: null, lon: null });
   }
-  if (places.length) return { places, unread: [] };
+  if (places.length) return { places, unread: [], fromFeed: true };
   return readText(input.text, g);
 }
 
@@ -244,9 +244,25 @@ export type StoredPlace = {
 const spaced = (n: number) => n.toLocaleString("en").replace(/,/g, " ");
 const classOfCountry = (cc: string, home: Home): PlaceClass => (cc === home.cc ? "cz" : cc === "EU" || EUROPE.has(cc) ? "eu" : "world");
 
+/** Which part of the reader decided the class: the places read, the feed's country field, the remote wording, or none (nothing was read). */
+export type PlaceVia = "places" | "country" | "remote" | "none";
+
+/** The reader step shown on the Sources screen: the feed's own fields, the gazetteer, the remote wording, or "none" (kept as written). */
+export const PLACE_STEPS = ["feed", "gazetteer", "remote", "none"] as const;
+export type PlaceStep = (typeof PLACE_STEPS)[number];
+
+/** The step for a class decided by `via`. `fromFeed` is true when the places came from the feed's structured fields, not from its text. */
+export const stepOf = (via: PlaceVia, fromFeed: boolean): PlaceStep => (via === "places" ? (fromFeed ? "feed" : "gazetteer") : via === "country" ? "feed" : via === "remote" ? "remote" : "none");
+
 /** The class of a posting relative to the home, and the label shown for it. */
 export function classify(sp: StoredPlace, home: Home): { cls: PlaceClass; label: string } {
-  let best: { cls: PlaceClass; label: string } = { cls: "unk", label: (sp.text || "?").slice(0, 40) };
+  const { cls, label } = classifyVia(sp, home);
+  return { cls, label };
+}
+
+/** `classify`, and which reader step decided it. */
+export function classifyVia(sp: StoredPlace, home: Home): { cls: PlaceClass; label: string; via: PlaceVia } {
+  let best: { cls: PlaceClass; label: string; via: PlaceVia } = { cls: "unk", label: (sp.text || "?").slice(0, 40), via: "none" };
   const isRemote = sp.remote === true || (sp.remote === null && REMOTE_WORDING.test(sp.text));
   if (sp.remote !== true) {
     for (const p of sp.places) {
@@ -257,9 +273,9 @@ export function classify(sp: StoredPlace, home: Home): { cls: PlaceClass; label:
         const d = Math.round(km(home.lat, home.lon, p.lat, p.lon));
         r = d <= (home.radiusKm ?? NEAR_KM) ? { cls: "near", label: `${p.city ?? p.cc} · ${d} km` } : { cls: classOfCountry(p.cc, home), label: `${p.city ?? p.cc} · ${spaced(d)} km` };
       }
-      if (RANK[r.cls] < RANK[best.cls]) best = r;
+      if (RANK[r.cls] < RANK[best.cls]) best = { ...r, via: "places" };
     }
-    if (!sp.places.length && sp.ccHint && !isRemote) best = { cls: classOfCountry(sp.ccHint, home), label: sp.ccHint };
+    if (!sp.places.length && sp.ccHint && !isRemote) best = { cls: classOfCountry(sp.ccHint, home), label: sp.ccHint, via: "country" };
   }
   if (isRemote) {
     const s = new Set([...sp.scopeHint, ...remoteScope(sp.text, sp.places)]);
@@ -269,7 +285,7 @@ export function classify(sp: StoredPlace, home: Home): { cls: PlaceClass; label:
     if (open) r = { cls: "rok", label: "Remote · " + (s.has("WORLD") ? "worldwide" : s.has(home.cc) ? home.cc : "Europe") };
     else if (s.size) r = { cls: "rno", label: "Remote · " + [...s].filter((x) => x !== "XX").sort().join("/").slice(0, 14) + " only" };
     else r = { cls: "run", label: "Remote · who can apply?" };
-    if (RANK[r.cls] < RANK[best.cls] || best.cls === "unk") best = r;
+    if (RANK[r.cls] < RANK[best.cls] || best.cls === "unk") best = { ...r, via: "remote" };
   }
   return best;
 }
