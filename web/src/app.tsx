@@ -136,6 +136,7 @@ export function App() {
   const { stats, live, tick, refresh } = useStats();
   const trouble = useFeedTrouble(tick);
   const profile = useFirstRun(tick);
+  const [lastStep, setLastStep] = useState(false);
   const current = route === START.key ? START : route === STUDIO.key ? STUDIO : (ROUTES.find((r) => r.key === route) ?? ROUTES[0]);
 
   return (
@@ -159,7 +160,7 @@ export function App() {
         <main className="main">
           <section className="view" data-route={route} aria-labelledby="view-title">
             <h1 className="page-title" id="view-title">
-              {current.title}
+              {route === START.key && lastStep ? "4 · Start the first search" : current.title}
             </h1>
             {route === "sources" ? (
               <SourcesScreen />
@@ -170,7 +171,7 @@ export function App() {
             ) : route === "studio" && posting !== null ? (
               <StudioScreen key={posting} posting={posting} onChange={refresh} />
             ) : (
-              <StartScreen view={profile} onSaved={refresh} />
+              <StartScreen view={profile} onSaved={refresh} onLast={setLastStep} />
             )}
           </section>
         </main>

@@ -1384,24 +1384,6 @@ a.btn {
   background: var(--accent);
   animation: blink 2.4s steps(2) infinite;
 }
-.t-hist {
-  margin-top: 8px;
-  padding-left: 12px;
-  border-left: 2px solid var(--line2);
-  color: var(--muted);
-  font-size: var(--t-small);
-}
-.t-hist[hidden] {
-  display: none;
-}
-.t-hist ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.t-hist li.bad {
-  color: var(--rose);
-}
 .t-nnote {
   margin-top: 8px;
   color: var(--muted);
@@ -1412,10 +1394,6 @@ a.btn {
 }
 .t-nnote.warn {
   color: var(--amber);
-}
-.t-card .t-steps {
-  max-height: 12em;
-  overflow: auto;
 }
 .t-steps {
   margin: 6px 0 0;
