@@ -25,7 +25,7 @@ const CASE_KEYS = new Set(["name", "agent", "workflow", "ask", "inputs", "contai
 const SET_KEYS = new Set(["description", "pass_mark", "case"]);
 const cases = [...sets].flatMap(([set, s]) => s.case.map((c) => ({ set, c })));
 
-test("the eight sets are there", () => {
+test("the nine sets are there", () => {
   expect([...sets.keys()]).toEqual(["draft_stories", "drill_feedback", "find_offices", "intake", "interviewer", "nightly_scout", "prep_pack", "safety", "scoring"]);
 });
 
