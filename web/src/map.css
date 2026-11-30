@@ -393,7 +393,7 @@
 }
 
 /* a narrow map has no room for the hint next to the legend and the zoom buttons */
-@media (max-width: 1000px) {
+@media (max-width: 1180px) {
   .mp-hint {
     display: none;
   }
@@ -402,8 +402,9 @@
 /* a phone: the map is its own view, full width under the filters, and the pane has the height of the screen */
 @media (max-width: 720px) {
   .t-split.l-map .t-map {
-    height: calc(100dvh - var(--header-h) - 120px);
-    min-height: 420px;
+    /* the two-row header, the filters and the brief strip sit above the pane: the pane ends inside the screen */
+    height: calc(100dvh - 330px);
+    min-height: 380px;
   }
   .mp-hint {
     display: none;
@@ -428,5 +429,21 @@
     /* above the credit line and the "run by golem" badge in the screen's corner */
     bottom: 84px;
     max-width: calc(100% - 20px);
+  }
+}
+
+/* The drawer lies over the right 480 px of the pane: the legend, the zoom buttons, the hint and the trays keep to what is left of it (a phone has its own rules above). */
+@media (min-width: 721px) {
+  .t-split.has-drawer .mp-hint {
+    display: none;
+  }
+  .t-split.has-drawer .mp-legend {
+    max-width: max(220px, calc(100% - 480px - 76px));
+  }
+  .t-split.has-drawer .mp-trays {
+    max-width: max(220px, calc(100% - 480px - 28px));
+  }
+  .t-split.has-drawer .mp-zoom {
+    right: 494px;
   }
 }

@@ -377,6 +377,16 @@ describe("the map view", () => {
     fireEvent.keyDown(panel, { key: "Escape" });
     expect(document.querySelector(".t-bpanel")).toBeNull();
   });
+
+  test("Escape on the strip's own button closes the panel too", async () => {
+    window.localStorage.setItem("newmonday-layout", "map");
+    render(<App />);
+    const open = await screen.findByRole("button", { name: "read the brief" });
+    fireEvent.click(open);
+    expect(document.querySelector(".t-bpanel")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("button", { name: "close" }), { key: "Escape" });
+    expect(document.querySelector(".t-bpanel")).toBeNull();
+  });
 });
 
 describe("the problems of a night", () => {

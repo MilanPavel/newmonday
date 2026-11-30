@@ -45,6 +45,9 @@ const el = (tag: string, cls: string, text?: string): HTMLElement => {
   return e;
 };
 
+/** A camera move lasts `n` ms, or none when the person asked for reduced motion. */
+const ms = (n: number): number => (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : n);
+
 export class MapView {
   private map: MapLibre.Map;
   private entries = new Map<string, Entry>();
@@ -201,7 +204,7 @@ export class MapView {
   fitScope(scope: Scope, animate: boolean): void {
     const cam = this.map.cameraForBounds(scopeBounds(scope, this.home), { padding: this.pad(this.drawer), maxZoom: 16 });
     if (!cam || !cam.center) return;
-    const o = { center: cam.center, zoom: cam.zoom ?? 4, duration: animate ? 800 : 0 };
+    const o = { center: cam.center, zoom: cam.zoom ?? 4, duration: animate ? ms(800) : 0 };
     if (animate) this.map.easeTo(o);
     else this.map.jumpTo(o);
   }
@@ -210,7 +213,7 @@ export class MapView {
   flyToPin(pin: Pin): void {
     const target = pin.kind === "place" ? 15.5 : 11;
     const side = this.drawer && window.innerWidth > 720 ? -240 : 0;
-    this.map.flyTo({ center: [pin.lon, pin.lat], zoom: Math.max(this.map.getZoom(), target), offset: [side, 0], duration: 1100 });
+    this.map.flyTo({ center: [pin.lon, pin.lat], zoom: Math.max(this.map.getZoom(), target), offset: [side, 0], duration: ms(1100) });
   }
 
   /** Frame some pins (a cluster's leaves). */
@@ -219,11 +222,11 @@ export class MapView {
     const lats = points.map((p) => p[1]);
     const b: [[number, number], [number, number]] = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
     if (Math.abs(b[1][0] - b[0][0]) < 1e-4 && Math.abs(b[1][1] - b[0][1]) < 1e-4) {
-      this.map.easeTo({ center: b[0], zoom: this.map.getZoom() + 2, duration: 700 });
+      this.map.easeTo({ center: b[0], zoom: this.map.getZoom() + 2, duration: ms(700) });
       return;
     }
     const cam = this.map.cameraForBounds(b, { padding: this.pad(this.drawer), maxZoom: 17 });
-    if (cam?.center) this.map.easeTo({ center: cam.center, zoom: cam.zoom ?? this.map.getZoom() + 1, duration: 900 });
+    if (cam?.center) this.map.easeTo({ center: cam.center, zoom: cam.zoom ?? this.map.getZoom() + 1, duration: ms(900) });
   }
 
   private zoomed(user: boolean): void {

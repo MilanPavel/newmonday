@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+/// <reference types="node" />
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
+import { readFileSync } from "node:fs";
 import { ROUTES, matchOf, routeOf, todayMatchHash } from "./routes.ts";
 
 const STATS = { read: 1234, inArea: 56, yourKind: 21, matches: 7, needsYou: 3, applications: 0, feeds: 4, snapshot: "2026-11-29T10:00:00Z", scope: "near" };
@@ -102,8 +102,8 @@ describe("the shell", () => {
 
 describe("the header", () => {
   test("the app box contains hidden text and cannot scroll, so the header never scrolls away", () => {
-    const css = readFileSync(join(__dirname, "styles.css"), "utf8");
-    const rule = /\n\.app \{([^}]*)\}/.exec(css)![1]!;
+    const css = readFileSync(`${process.cwd()}/web/src/styles.css`, "utf8");
+    const rule = /(?:^|\n)\.app\s*\{([^}]*)\}/.exec(css)![1]!;
     expect(rule).toMatch(/position:\s*relative/);
     expect(rule).toMatch(/overflow:\s*clip/);
   });

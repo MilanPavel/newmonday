@@ -68,8 +68,6 @@ export type Sources = {
 };
 
 export type PostingRow = { id: number; title: string; company: string; feed: string; url: string; postedAt: string | null; place: string; cls: string; prescore: number };
-export type PostingsPage = { total: number; postings: PostingRow[]; next: string | null };
-export type FollowResult = { found: boolean; steps: { ok: boolean; text: string }[]; open: number; near: number; rok: number };
 
 async function getJson<T>(url: string, ok: (v: unknown) => boolean): Promise<T> {
   const res = await fetch(url);
@@ -82,15 +80,6 @@ async function getJson<T>(url: string, ok: (v: unknown) => boolean): Promise<T> 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
 export const fetchSources = (scope: Scope | null) => getJson<Sources>(scope ? `/api/sources?scope=${scope}` : "/api/sources", (v) => isObj(v) && Array.isArray(v["feeds"]) && isObj(v["funnel"]));
-
-export const fetchPostings = (p: { q: string; scope: Scope; after?: string | null }) =>
-  getJson<PostingsPage>(`/api/postings?scope=${p.scope}&q=${encodeURIComponent(p.q)}${p.after ? `&after=${encodeURIComponent(p.after)}` : ""}`, (v) => isObj(v) && Array.isArray(v["postings"]));
-
-export async function followCompany(name: string): Promise<FollowResult> {
-  const res = await fetch("/api/companies", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
-  if (!res.ok) throw new Error(`follow: ${res.status}`);
-  return (await res.json()) as FollowResult;
-}
 
 export type Stage = "saved" | "drafting" | "applied" | "interview" | "offer" | "closed";
 export const STAGES: readonly Stage[] = ["saved", "drafting", "applied", "interview", "offer", "closed"];

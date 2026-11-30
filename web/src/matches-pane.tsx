@@ -364,7 +364,12 @@ export function MatchesPane({ home, opened, onOpen, onClose, onChange, reload: o
 
       <div className={`t-split l-${layout}${opened ? " has-drawer" : ""}`}>
         {layout === "map" ? (
-          <div ref={stripBtn}>
+          <div
+            ref={stripBtn}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && briefOpen) setBriefOpen(false);
+            }}
+          >
             <BriefStrip {...strip} open={briefOpen} panelId={panelId} onToggle={() => setBriefOpen(!briefOpen)} />
           </div>
         ) : null}

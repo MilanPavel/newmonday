@@ -84,7 +84,7 @@ function Ready({ pack }: { pack: Pack }) {
   const go = (key: string) => {
     const el = document.getElementById(ids[key] ?? "");
     if (!el) return;
-    el.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    el.scrollIntoView?.({ behavior: typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     el.focus({ preventScroll: true });
   };
   return (

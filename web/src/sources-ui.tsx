@@ -21,8 +21,6 @@ export const scopeLabel = (scope: Scope, cc: string): string => ({ near: "near m
 export const CLASS_ORDER: PlaceClass[] = ["near", "rok", "cz", "eu", "world", "run", "rno", "unk"];
 export const classLabel = (cls: PlaceClass | string, cc: string): string =>
   ({ near: "near you", rok: "remote, open to you", cz: `in ${countryName(cc)}`, eu: "in Europe", world: "elsewhere", run: "remote, unclear who may apply", rno: "remote, not open to you", unk: "place not read" })[cls as PlaceClass] ?? cls;
-/** The classes a scope lets in (the screen's own copy of the server's rule, for words only). */
-export const IN_SCOPE: PlaceClass[] = ["near", "rok", "cz"];
 
 const p2 = (x: number) => String(x).padStart(2, "0");
 export const hhmm = (iso: string): string => {
