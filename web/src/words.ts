@@ -90,18 +90,82 @@ export function skipped(n: Night): string | null {
   return step ? stepShort(step) : null;
 }
 
-/** What a night did, in one line: "9 feeds read · 131 new · 12 of 12 scored", then why it failed or what it skipped. */
+/**
+ * What a night did, in one line: "9 feeds read · 131 new · 12 of 12 scored". With `detail` (the default) the line also says why
+ * it failed or what it skipped; the card's line leaves that out, because the problems under it say it once, in plain words.
+ */
 export function nightFacts(n: Night, detail = true): string[] {
   if (n.status === "running") return ["under way"];
   const parts = [`${plural(n.feeds, "feed")} read`, `${fmt(n.added)} new`];
   if (n.scored > 0 || (n.picked > 0 && n.status !== "failed")) parts.push(`${fmt(n.scored)} of ${fmt(n.picked)} scored`);
-  if (n.officesLine) parts.push(n.officesLine);
+  if (n.officesLine && (detail || !/^offices not read/.test(n.officesLine))) parts.push(n.officesLine);
   if (n.unscoredLine) parts.push(n.unscoredLine);
   if (n.cost !== null) parts.push(`cost ${n.cost.toFixed(2)}`);
   if (n.status === "failed") parts.push(failure(n, detail));
-  else {
+  else if (detail) {
     const s = skipped(n);
     if (s) parts.push(s);
   }
   return parts;
 }
+
+/** One thing that went wrong in a night: a plain sentence, what to do, and golem's own text for the "technical details". */
+export type Problem = {
+  key: string;
+  kind: "failed" | "skipped";
+  /** The sentence: what happened, in plain words. */
+  what: string;
+  /** What the person can do; "" when there is nothing to do. */
+  todo: string;
+  /** The server's text of the step, whole; "" when it adds nothing to the sentence. */
+  raw: string;
+  /** True when golem was not reachable: the page already says so in its own note. */
+  golem: boolean;
+};
+
+const sentence = (t: string): string => {
+  const s = t.replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "");
+  return s ? `${s.charAt(0).toUpperCase()}${s.slice(1)}.` : "";
+};
+
+/** Notes of a skipped step that are no problem: the night had nothing to do there. */
+const BENIGN = /^(?:nothing to score|nothing new to score|not reached)$/i;
+
+/** The plain words for the known cases; null for one the page has no words for. */
+function known(s: NightStep): Pick<Problem, "what" | "todo" | "golem"> | null {
+  const note = s.note;
+  if (/golem is not reachable/i.test(note)) return { what: "Nothing was scored: golem was not reachable.", todo: "Start golem, then run the night again.", golem: true };
+  if (/may not use the web/i.test(note)) return { what: "The offices were not read: golem's researcher may not use the web.", todo: "Allow web_search and web_fetch in golem's settings.", golem: false };
+  if (s.key === "mcp" && /cap of \d+ searches/i.test(note)) return { what: "The job sites were not searched: today's cap of searches on a site is reached.", todo: "It starts again tomorrow. You can raise today's limit in Profile → Night shift.", golem: false };
+  if (s.key === "scout" && s.status === "failed") return { what: "Scoring failed, so nothing new was scored.", todo: "Run the night again.", golem: false };
+  return null;
+}
+
+/**
+ * The problems of a night, one per failed or skipped step: a plain sentence and what to do. A step the night had nothing to do
+ * in is no problem, and two steps that say the same thing (scoring skipped twice) are one. An unknown case gives the reason itself.
+ */
+export function problems(n: Night): Problem[] {
+  const out: Problem[] = [];
+  const seen = new Set<string>();
+  for (const s of n.steps) {
+    if (s.status !== "failed" && s.status !== "skipped") continue;
+    if (s.status === "skipped" && (BENIGN.test(s.note.trim()) || s.note.trim() === "")) continue;
+    const words = known(s);
+    const why = stepShort(s);
+    const what = words?.what ?? (s.status === "failed" ? sentence(`${STEP_FAILED[s.key]}${why ? `: ${why}` : ""}`) : sentence(why));
+    if (seen.has(what)) continue;
+    seen.add(what);
+    // golem's text, whole, only when it says more than the sentence does.
+    const full = s.note.replace(/\s+/g, " ").trim();
+    const same = (t: string): boolean => t.toLowerCase().replace(/[.\s]+$/, "") === full.toLowerCase().replace(/[.\s]+$/, "");
+    out.push({ key: s.key, kind: s.status === "failed" ? "failed" : "skipped", what, todo: words?.todo ?? "", raw: full && !same(what) && (words || !same(why)) ? s.note.trim() : "", golem: words?.golem ?? false });
+  }
+  if (n.status === "failed" && out.every((p) => p.kind !== "failed")) {
+    const e = n.error ?? "";
+    out.push({ key: "night", kind: "failed", what: e ? `The night failed: ${firstShort(e)}` : "The night failed.", todo: "Run the night again.", raw: e.trim().length > 120 ? e.trim() : "", golem: false });
+  }
+  return out;
+}
+
+const firstShort = (t: string): string => sentence(t.replace(/\s+/g, " ").trim().slice(0, 140));
