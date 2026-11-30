@@ -54,7 +54,11 @@ export type RunState = {
 
 export const STAGE_KEYS: StageKey[] = ["feeds", "sites", "pick", "score", "places", "brief"];
 
-export const getRunState = () => call<RunState>("GET", "/api/run");
+export const getRunState = async (): Promise<RunState> => {
+  const v = await call<RunState>("GET", "/api/run");
+  if (!Array.isArray(v?.stages) || !Array.isArray(v.history) || !v.settings || !v.next) throw new ApiError("/api/run: not the answer expected");
+  return v;
+};
 export const getRunById = async (id: number) => (await call<{ run: RunInfo }>("GET", `/api/run/${id}`)).run;
 export const startRun = () => call<{ run: RunInfo }>("POST", "/api/run");
 export const startStage = (stage: StageKey) => call<{ run: RunInfo }>("POST", `/api/run/stage/${stage === "pick" ? "score" : stage}`);
