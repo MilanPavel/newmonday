@@ -162,6 +162,23 @@
   background: #f6f6f3eb;
   border-style: dashed;
 }
+/* the bubble of a dense centre, as a chip in a row at the top edge of the map */
+.mp-chips {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 70%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.mp.chip {
+  box-shadow: 1px 1px 0 #0000001f;
+}
 .mp:hover,
 .mp.hov {
   z-index: 5;

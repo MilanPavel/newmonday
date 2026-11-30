@@ -323,6 +323,15 @@ export async function fetchArea(q: { bounds: Bounds | null; show: Show; remote: 
   return v;
 }
 
+/** A posting as the feed gave it, scored or not: what the drawer of an unscored posting reads. */
+export type PostingDetail = { id: number; title: string; company: string; place: string; url: string | null; postedAt: string | null; ageDays: number | null; sourceName: string; text: string; remote: boolean; scored: boolean };
+
+export async function fetchPosting(id: number): Promise<PostingDetail> {
+  const v = await call<{ posting?: PostingDetail }>("GET", `/api/postings/${id}`);
+  if (!v.posting) throw new ApiError(`/api/postings/${id}: not the answer expected`);
+  return v.posting;
+}
+
 export async function fetchMatch(id: number): Promise<MatchDetail> {
   const v = await call<{ match?: MatchDetail }>("GET", `/api/matches/${id}`);
   if (!v.match) throw new ApiError(`/api/matches/${id}: not the answer expected`);

@@ -246,6 +246,32 @@ describe("the list follows the map", () => {
     expect(all()).toEqual(["Data Analyst", "Junior Developer"]);
   });
 
+  test("a bubble that would sit on score tags stands as a chip at the top edge; a clear one stays at its city", async () => {
+    // Tags a few pixels from the city centre (the fake map is flat, 1000 px a degree).
+    fake.postings = [post(1, { score: 80, verdict: "strong", lat: GENT.lat + 0.002, lng: GENT.lng + 0.002 }), cityOnly(3), cityOnly(4)];
+    render(<App />);
+    await screen.findByRole("list", { name: "Scored postings, best score first" });
+    await waitFor(() => expect(state.map).not.toBeNull());
+    state.map!.zoom = 12;
+    await act(async () => state.map!.fire("moveend"));
+    const chip = await waitFor(() => {
+      const c = document.querySelector<HTMLButtonElement>(".mp-chips .mp.na.chip");
+      if (!c) throw new Error("no chip");
+      return c;
+    });
+    expect(chip.textContent).toBe("Gent · 2 without address");
+    expect((document.querySelector(".mp-wrap:has(.mp.na)") as HTMLElement).style.display).toBe("none");
+    fireEvent.click(chip);
+    await screen.findByText("2 postings in Gent without an address");
+    // The tag moves far away: the chip goes and the bubble is back at its city.
+    fake.postings = [post(1, { score: 80, verdict: "strong", lat: GENT.lat + 0.2, lng: GENT.lng + 0.2 }), cityOnly(3), cityOnly(4)];
+    fireEvent.click(screen.getByRole("button", { name: /Show all the postings of this area again/ }));
+    state.box = { west: 3, south: 50.5, east: 4.5, north: 51.5 };
+    await act(async () => state.map!.fire("moveend"));
+    await waitFor(() => expect(document.querySelector(".mp-chips .chip")).toBeNull());
+    expect((document.querySelector(".mp-wrap:has(.mp.na)") as HTMLElement).style.display).toBe("");
+  });
+
   test("zoomed out the map draws one circle per city with its count and best score; a click zooms in", async () => {
     render(<App />);
     await screen.findByRole("list", { name: "Scored postings, best score first" });
@@ -653,6 +679,35 @@ describe("the drawer", () => {
     expect(fake.calls.some((c) => c.startsWith("GET /api/matches/20"))).toBe(false);
     fireEvent.click(within(drawer).getByRole("button", { name: "Score this posting" }));
     await waitFor(() => expect(fake.body("POST /api/postings/area/score")).toEqual({ posting: 20 }));
+  });
+
+  test("the drawer of an unscored posting shows the posting: company, place, age, source, the text as plain text and the original link", async () => {
+    fake.postingTexts[20] = "We build things.\n<b>not bold</b><img src=x onerror=alert(1)>";
+    const list = await shown();
+    fireEvent.click(rowOf(list, /Platform Engineer/));
+    const drawer = await screen.findByRole("dialog", { name: "Platform Engineer, Birch" });
+    await within(drawer).findByText("Read the posting's text");
+    expect(fake.calls).toContain("GET /api/postings/20");
+    const pre = drawer.querySelector("pre")!;
+    expect(pre.textContent).toBe("We build things.\n<b>not bold</b><img src=x onerror=alert(1)>");
+    expect(pre.querySelector("b, img")).toBeNull();
+    expect(drawer.textContent).toContain("Birch");
+    expect(drawer.textContent).toContain("posted 4 d ago");
+    expect(drawer.textContent).toContain("from Lever");
+    expect(drawer.textContent).toContain("Plain text, as the feed gave it.");
+    const link = within(drawer).getByRole("link", { name: "Open the original ↗" });
+    expect(link.getAttribute("href")).toBe("https://jobs.example.test/p/20");
+    expect(within(drawer).getByRole("button", { name: "Score this posting" })).toBeTruthy();
+  });
+
+  test("when the posting cannot be read the drawer still scores and says so", async () => {
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (/^\/api\/postings\/\d+$/.test(String(input)) ? Response.json({ error: "database is locked" }, { status: 500 }) : real(input, init))));
+    const list = await shown();
+    fireEvent.click(rowOf(list, /Platform Engineer/));
+    const drawer = await screen.findByRole("dialog", { name: "Platform Engineer, Birch" });
+    await within(drawer).findByText(/database is locked/);
+    expect(within(drawer).getByRole("button", { name: "Score this posting" })).toBeTruthy();
   });
 
   test("the drawer of an unscored posting says where the address came from, when the server says so", async () => {

@@ -1,5 +1,6 @@
-import { forwardRef, useState } from "react";
-import type { AreaPosting } from "./api.ts";
+import { forwardRef, useEffect, useState } from "react";
+import { fetchPosting, type AreaPosting, type PostingDetail } from "./api.ts";
+import { PostingText, postedWords } from "./match-drawer.tsx";
 import { estimateWord } from "./map-data.ts";
 import { message } from "./words.ts";
 
@@ -21,6 +22,19 @@ export const placeWords = (p: AreaPosting): string => (p.remote ? "Remote" : p.h
 export const UnscoredDrawer = forwardRef<HTMLDivElement, Props>(function UnscoredDrawer({ row, working, onClose, onScore }, ref) {
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [detail, setDetail] = useState<{ id: number; posting: PostingDetail } | { id: number; error: string } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetchPosting(row.id).then(
+      (posting) => alive && setDetail({ id: row.id, posting }),
+      (e: unknown) => alive && setDetail({ id: row.id, error: message(e) }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [row.id]);
+  const read = detail && detail.id === row.id ? detail : null;
+  const posting = read && "posting" in read ? read.posting : null;
   const score = () => {
     setError(null);
     setStarting(true);
@@ -47,6 +61,7 @@ export const UnscoredDrawer = forwardRef<HTMLDivElement, Props>(function Unscore
           <p className="t-ds">
             {row.company}
             {row.city ? ` · ${row.city}` : ""}
+            {posting ? ` · ${postedWords(posting.ageDays)}` : ""}
           </p>
         </div>
         <div className="t-big none" role="group" aria-label={`Not scored, the quick estimate says ${estimateWord(row.estimate)}`}>
@@ -76,6 +91,24 @@ export const UnscoredDrawer = forwardRef<HTMLDivElement, Props>(function Unscore
           {row.distanceKm !== null ? <span>{row.distanceKm} km from home</span> : null}
           {from ? <span>address from {from}</span> : null}
         </p>
+        {posting ? (
+          <p className="t-where">
+            <span>
+              from <b>{posting.sourceName}</b>
+            </span>
+          </p>
+        ) : null}
+        {!read ? (
+          <p className="t-faint" role="status" aria-busy="true">
+            Reading the posting…
+          </p>
+        ) : posting ? (
+          <PostingText text={posting.text} url={posting.url} />
+        ) : (
+          <p className="t-err" role="alert">
+            {"error" in read ? read.error : ""} The posting could not be read. Close this panel and open it again.
+          </p>
+        )}
       </div>
     </div>
   );

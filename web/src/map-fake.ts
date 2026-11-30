@@ -92,8 +92,9 @@ export class FakeMap {
     void o;
     void e;
   }
-  project() {
-    return { x: 100, y: 100 };
+  /** A flat map: 1000 px a degree, so two points in one place are at one pixel and a tenth of a degree is far apart. */
+  project(ll: [number, number]) {
+    return { x: ll[0] * 1000, y: -ll[1] * 1000 };
   }
   unproject(p: [number, number]) {
     return { lng: p[0] / 10, lat: 50 };

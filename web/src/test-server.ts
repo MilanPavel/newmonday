@@ -156,6 +156,8 @@ export type Fake = {
   matches: MatchRow[];
   dismissed: MatchRow[];
   details: Record<number, MatchDetail>;
+  /** The text the detail of a posting without a score answers with, by id. */
+  postingTexts: Record<number, string>;
   batch: BatchView | null;
   scoreStatus: number;
   batchEvents: unknown[];
@@ -213,6 +215,7 @@ export function serve(): Fake {
     mapInfo: { tiles: "online", file: null, bytes: null, home: { lat: GENT.lat, lon: GENT.lng, radiusKm: 30, countryBounds: [2.5, 49.5, 6.4, 51.5] } },
     matches: [a, b, c],
     dismissed: [dismissed],
+    postingTexts: {},
     details: { 1: detail(a), 2: detail(b), 3: detail(c, { text: "", reasons: [], gaps: [] }), 4: detail(dismissed) },
     batch: null,
     scoreStatus: 202,
@@ -277,6 +280,13 @@ export function serve(): Fake {
       }
       if (p === "/api/matches/score/events") return sse(fake.batchEvents);
       if (p === "/api/matches/score/stop") return Response.json({ batch: null });
+      const plain = /^\/api\/postings\/(\d+)$/.exec(p);
+      if (plain && method === "GET") {
+        const id = Number(plain[1]);
+        const x = fake.postings.find((q) => q.id === id) ?? fake.remotePostings.find((q) => q.id === id);
+        if (!x) return Response.json({ error: "no such posting" }, { status: 404 });
+        return Response.json({ posting: { id, title: x.title, company: x.company, place: x.city, url: `https://jobs.example.test/p/${id}`, postedAt: null, ageDays: 4, sourceName: "Lever", text: fake.postingTexts[id] ?? `The made-up text of posting ${id}.`, remote: x.remote, scored: x.score !== null } });
+      }
       const one = /^\/api\/matches\/(\d+)(?:\/(pipeline|dismiss|restore|seen))?$/.exec(p);
       if (one) {
         const id = Number(one[1]);

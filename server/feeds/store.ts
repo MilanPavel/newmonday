@@ -131,7 +131,8 @@ export function markMissing(db: Database, feed: string, source: string | null, r
   })();
 }
 
-const signature = (p: Person) => `${p.cc}|${p.lat}|${p.lon}|${p.roles.join(",")}|${p.radiusKm ?? ""}`;
+/** `L2` is the version of the label wording: change it and every label is made again. */
+const signature = (p: Person) => `L2|${p.cc}|${p.lat}|${p.lon}|${p.roles.join(",")}|${p.radiusKm ?? ""}`;
 
 /** Classify every posting again (class, label, pre-score) for the person's home and roles. Cheap: nothing is fetched. */
 export function reclassifyAll(db: Database, person: Person): number {

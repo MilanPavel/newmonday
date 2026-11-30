@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { Refused } from "./applications.ts";
 import { resolveHome } from "./feeds/home.ts";
 import { explainPrescore } from "./feeds/prescore.ts";
-import { km, type Place } from "./feeds/places.ts";
+import { EUROPE, km, remoteScope, type Place } from "./feeds/places.ts";
 import { PLACE_HOWS, type PlaceHow } from "./placing.ts";
 import { EMPTY_PROFILE, PERSON, stored, type Profile } from "./profile.ts";
 import { verdictOf, type Verdict } from "./matches.ts";
@@ -58,9 +58,10 @@ export function estimateKit(profile: Profile, roles: string[]): EstimateKit {
  * profile's skills found in the title (+6 each) and the text (+2 each, together at most +20), words of "what I want next" and the
  * wishes (+4 in the title, +1 in the text, at most +10), the never-list (-40 in the title, -15 in the text), and the levels the person
  * looks for (a title above or below them -10; a junior title -30 when roles below the level are switched off). A title that
- * does not read as the person's kind is held at 35 at most. Not a judgement: golem judges.
+ * does not read as the person's kind is held at 35 at most; so is a remote job that `away` says the person may not do from where they live
+ * (see `remoteAway`). Not a judgement: golem judges.
  */
-export function estimate(title: string, text: string, kit: EstimateKit): number {
+export function estimate(title: string, text: string, kit: EstimateKit, away = false): number {
   const why = explainPrescore(title, kit.roles);
   const t = title.toLowerCase();
   const body = text.slice(0, TEXT_CHARS).toLowerCase();
@@ -78,13 +79,31 @@ export function estimate(title: string, text: string, kit: EstimateKit): number 
     if (s === "manager" && kit.levels.has("manager") && why.adjust.some((a) => a.startsWith("manager"))) n += 25;
     if (!kit.levels.has(s)) n -= s === "junior" && !kit.belowLevel ? 30 : 10;
   }
+  if (away) n = Math.min(n, AWAY_CAP);
   return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+/** The version of the estimate's rules: a change here makes every estimate again. 2: a remote job closed to the person's country is held at `AWAY_CAP`. */
+export const ESTIMATE_RULES = 2;
+/** The most a remote job closed to the person's region may be estimated at: "unlikely". */
+export const AWAY_CAP = 35;
+
+/**
+ * True when a remote job may not be done from the person's country: its remote scope (class `rno`) leaves the home country and, for a
+ * European home, Europe out, or its title names a place that does ("... - Brazil/Remote", "US only") and not the home. Worldwide or an unstated
+ * region is not away: the person is told, not turned away.
+ */
+export function remoteAway(title: string, scopeClass: string, homeCc: string): boolean {
+  if (scopeClass === "rno") return true;
+  const s = new Set(remoteScope(title));
+  if (!s.size || s.has("WORLD")) return false;
+  return !(s.has(homeCc) || (EUROPE.has(homeCc) && s.has("EU")));
 }
 
 const kitOf = (db: Database): { kit: EstimateKit; signature: string } => {
   const profile = stored(db)?.profile ?? EMPTY_PROFILE;
   const roles = resolveHome(db).roles;
-  const signature = JSON.stringify({ roles, skills: profile.skills, wishes: profile.wishes, avoid: profile.avoid, next: profile.next, levels: profile.levels, belowLevel: profile.belowLevel });
+  const signature = JSON.stringify({ rules: ESTIMATE_RULES, cc: resolveHome(db).cc, roles, skills: profile.skills, wishes: profile.wishes, avoid: profile.avoid, next: profile.next, levels: profile.levels, belowLevel: profile.belowLevel });
   return { kit: estimateKit(profile, roles), signature };
 };
 
@@ -96,11 +115,12 @@ export function refreshEstimates(db: Database): number {
   const { kit, signature } = kitOf(db);
   const old = db.query("SELECT value FROM meta WHERE key = 'estimate'").get() as { value: string } | null;
   if (old?.value !== signature) db.query("UPDATE postings SET estimate = NULL").run();
-  const rows = db.query("SELECT id, title, substr(text, 1, ?) AS text FROM postings WHERE closed_at IS NULL AND estimate IS NULL").all(TEXT_CHARS) as { id: number; title: string; text: string }[];
+  const cc = resolveHome(db).cc;
+  const rows = db.query("SELECT id, title, remote, scope_class AS cls, substr(text, 1, ?) AS text FROM postings WHERE closed_at IS NULL AND estimate IS NULL").all(TEXT_CHARS) as { id: number; title: string; remote: number | null; cls: string; text: string }[];
   if (!rows.length && old?.value === signature) return 0;
   const set = db.query("UPDATE postings SET estimate = ? WHERE id = ?");
   db.transaction(() => {
-    for (const r of rows) set.run(estimate(r.title, r.text, kit), r.id);
+    for (const r of rows) set.run(estimate(r.title, r.text, kit, r.remote === 1 && remoteAway(r.title, r.cls, cc)), r.id);
     db.query("INSERT OR REPLACE INTO meta (key, value) VALUES ('estimate', ?)").run(signature);
   })();
   return rows.length;
@@ -132,6 +152,8 @@ export type AreaPosting = {
   stale: boolean;
   /** The quick estimate from code (0 to 100). */
   estimate: number;
+  /** A remote job that is closed to the person's country: its estimate is held at "unlikely" and it sorts after the open ones. */
+  away: boolean;
   /** Kilometres from home; null when no home is set or the posting has no point. */
   distanceKm: number | null;
 };
@@ -161,7 +183,7 @@ export function readBounds(q: URLSearchParams | Record<string, unknown>): Bounds
 
 const inside = (b: Bounds, lat: number, lon: number): boolean => lat >= b.south && lat <= b.north && (b.west <= b.east ? lon >= b.west && lon <= b.east : lon >= b.west || lon <= b.east);
 
-type Row = { id: number; title: string; company: string; label: string; remote: number | null; lat: number | null; lon: number | null; how: string; places: string; estimate: number | null; score: number | null; verdict: string | null; old: number | null };
+type Row = { id: number; title: string; company: string; label: string; remote: number | null; lat: number | null; lon: number | null; how: string; places: string; estimate: number | null; cls: string; score: number | null; verdict: string | null; old: number | null };
 
 const parsePlaces = (s: string): Place[] => {
   try {
@@ -173,17 +195,17 @@ const parsePlaces = (s: string): Place[] => {
 };
 
 /** The open postings a person may see, with their match (not the ones sent away). Own finds only; never another person's. */
-const LOAD = `SELECT p.id, p.title, p.company, p.place_label AS label, p.remote, p.lat, p.lon, p.place_how AS how, p.places, p.estimate,
+const LOAD = `SELECT p.id, p.title, p.company, p.place_label AS label, p.remote, p.lat, p.lon, p.place_how AS how, p.places, p.estimate, p.scope_class AS cls,
     m.score, m.verdict, m.profile_version <> (SELECT profile_version FROM people WHERE id = ${PERSON}) AS old
   FROM postings p LEFT JOIN matches m ON m.posting = p.id AND m.person = ${PERSON}
   WHERE p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = ${PERSON}) AND (m.id IS NULL OR m.state <> 'dismissed')`;
 
 type Placed = { post: AreaPosting; city: { name: string; lat: number; lng: number } | null };
 
-/** Rank: scored first (best first), then not scored by estimate (best first); the newest posting wins a tie. */
-const byRank = (a: AreaPosting, b: AreaPosting): number => (b.score ?? -1) - (a.score ?? -1) || b.estimate - a.estimate || b.id - a.id;
+/** Rank: scored first (best first), then not scored by estimate (best first), the remote jobs closed to the person's country last of those; the newest posting wins a tie. */
+const byRank = (a: AreaPosting, b: AreaPosting): number => (b.score ?? -1) - (a.score ?? -1) || Number(a.away) - Number(b.away) || b.estimate - a.estimate || b.id - a.id;
 
-function place(r: Row, home: { lat: number; lon: number } | null): Placed {
+function place(r: Row, home: { lat: number; lon: number } | null, cc: string): Placed {
   const places = parsePlaces(r.places);
   const named = places.find((p) => p.city) ?? null;
   const cityPoint = places.find((p) => p.city && p.lat !== null && p.lon !== null) ?? null;
@@ -206,6 +228,7 @@ function place(r: Row, home: { lat: number; lon: number } | null): Placed {
     verdict: score === null ? null : ((r.verdict as Verdict | null) ?? verdictOf(score)),
     stale: r.old === 1,
     estimate: r.estimate ?? 0,
+    away: r.remote === 1 && remoteAway(r.title, r.cls, cc),
     distanceKm: home && lat !== null && lng !== null ? Math.round(km(home.lat, home.lon, lat, lng)) : null,
   };
   return { post, city: cityPoint?.city && cityPoint.lat !== null && cityPoint.lon !== null ? { name: cityPoint.city, lat: cityPoint.lat, lng: cityPoint.lon as number } : null };
@@ -230,12 +253,12 @@ export function postingsInArea(db: Database, q: AreaQuery): AreaResult {
   for (const r of rows) {
     if (r.remote === 1) {
       remoteCount++;
-      if (q.remote) remote.push(place(r, home).post);
+      if (q.remote) remote.push(place(r, home, person.cc).post);
       continue;
     }
     // A cheap test first: a posting with its own point outside the bounds needs nothing more.
     if (q.bounds && r.lat !== null && r.lon !== null && !inside(q.bounds, r.lat, r.lon)) continue;
-    const { post, city } = place(r, home);
+    const { post, city } = place(r, home, person.cc);
     if (q.bounds && (post.lat === null || post.lng === null || !inside(q.bounds, post.lat, post.lng))) continue;
     inArea.push(post);
     if (city) {

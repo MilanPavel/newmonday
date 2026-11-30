@@ -24,7 +24,11 @@ export type Handlers = {
 
 export type Options = { info: MapInfo; handlers: Handlers; start?: Bounds; style?: Style };
 
-type Entry = { marker: MapLibre.Marker; el: HTMLElement; btn: HTMLButtonElement; mark: Mark; sig: string };
+type Entry = { marker: MapLibre.Marker; el: HTMLElement; btn: HTMLButtonElement; mark: Mark; sig: string; /** The city bubble, shown in the row at the top edge because tags lie where it would be. */ chip?: HTMLButtonElement };
+
+/** A "without address" bubble (about 150 px wide) and a tag (about 40 px wide) both stand above their point: they overlap when the points are this close. */
+const CLASH_X = 95;
+const CLASH_Y = 28;
 
 /** The style for the map: the offline file's, else OpenFreeMap's positron in paper. Throws when it cannot be had. */
 export async function styleFor(info: MapInfo, fetcher: typeof fetch = fetch): Promise<Style> {
@@ -52,6 +56,7 @@ export class MapView {
   private selected: number | null = null;
   private hover = new Set<number>();
   private drawer = false;
+  private chips: HTMLElement;
   private tileErrors = 0;
   private dead = false;
   private ready: Promise<void>;
@@ -76,6 +81,9 @@ export class MapView {
       renderWorldCopies: false,
     });
     this.map.touchZoomRotate.disableRotation();
+    this.chips = el("div", "mp-chips");
+    container.appendChild(this.chips);
+    this.map.on("zoomend", () => this.arrange());
     this.ready = new Promise((resolve) => this.map.once("style.load", () => (this.addLayers(), resolve())));
     this.map.on("moveend", () => this.opts.handlers.onView({ zoom: this.map.getZoom(), box: this.box() }));
     this.map.on("error", (e: { sourceId?: string; error?: unknown }) => {
@@ -145,9 +153,42 @@ export class MapView {
     for (const [key, e] of this.entries) {
       if (keep.has(key)) continue;
       e.marker.remove();
+      e.chip?.remove();
       this.entries.delete(key);
     }
+    this.arrange();
     this.highlight();
+  }
+
+  /**
+   * In a dense centre the dashed "City · N without address" bubble would sit on the score tags. When a tag is where the bubble would be,
+   * the bubble leaves the map and stands as a chip in a row at the top edge; otherwise it stays at its city. Tags are never covered.
+   */
+  private arrange(): void {
+    if (this.dead) return;
+    const tags = [...this.entries.values()].filter((e) => e.mark.kind === "tag").map((e) => this.map.project([e.mark.lng, e.mark.lat]));
+    for (const e of this.entries.values()) {
+      if (e.mark.kind !== "bubble") continue;
+      const p = this.map.project([e.mark.lng, e.mark.lat]);
+      const clash = tags.some((t) => Math.abs(t.x - p.x) < CLASH_X && Math.abs(t.y - p.y) < CLASH_Y);
+      e.el.style.display = clash ? "none" : "";
+      if (!clash) {
+        e.chip?.remove();
+        e.chip = undefined;
+        continue;
+      }
+      if (!e.chip) {
+        e.chip = document.createElement("button");
+        e.chip.type = "button";
+        e.chip.tabIndex = -1;
+        this.wire(e, e.chip);
+        this.chips.appendChild(e.chip);
+      }
+      e.chip.className = "mp na chip";
+      e.chip.textContent = e.mark.text;
+      e.chip.setAttribute("aria-label", e.mark.label);
+      e.chip.title = e.mark.label;
+    }
   }
 
   private draw(e: Entry): void {
@@ -169,16 +210,16 @@ export class MapView {
     }
   }
 
-  private wire(e: Entry): void {
+  private wire(e: Entry, btn: HTMLButtonElement = e.btn): void {
     const stop = (ev: Event) => ev.stopPropagation();
-    e.btn.addEventListener("pointerdown", stop);
-    e.btn.addEventListener("dblclick", stop);
-    e.btn.addEventListener("click", (ev) => {
+    btn.addEventListener("pointerdown", stop);
+    btn.addEventListener("dblclick", stop);
+    btn.addEventListener("click", (ev) => {
       ev.stopPropagation();
       this.opts.handlers.onMark(e.mark);
     });
-    e.btn.addEventListener("mouseenter", () => this.opts.handlers.onHover(e.mark.ids.length ? e.mark.ids : null));
-    e.btn.addEventListener("mouseleave", () => this.opts.handlers.onHover(null));
+    btn.addEventListener("mouseenter", () => this.opts.handlers.onHover(e.mark.ids.length ? e.mark.ids : null));
+    btn.addEventListener("mouseleave", () => this.opts.handlers.onHover(null));
   }
 
   setSelected(id: number | null, drawer: boolean): void {
@@ -200,6 +241,8 @@ export class MapView {
       const sel = this.selected !== null && has(this.selected);
       e.btn.classList.toggle("hov", hov);
       e.btn.classList.toggle("sel", sel);
+      e.chip?.classList.toggle("hov", hov);
+      e.chip?.classList.toggle("sel", sel);
       e.el.style.zIndex = String(sel ? 1000 : hov ? 900 : e.mark.verdict === "none" ? 1 : 10);
     }
   }

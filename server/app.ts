@@ -3,7 +3,7 @@ import { Activity, merge, trackSearch } from "./activity.ts";
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { board, create, dueCount, edit, move, Refused, remove } from "./applications.ts";
-import { dismiss, isSort, isVerdict, listMatches, markSeen, matchDetail, toPipeline } from "./matches.ts";
+import { dismiss, isSort, isVerdict, listMatches, markSeen, matchDetail, postingDetail, toPipeline } from "./matches.ts";
 import { HourlyRead } from "./hourly.ts";
 import { NightShift, nextRunAt, type Timer } from "./night.ts";
 import { runState, saveSettings } from "./run.ts";
@@ -574,6 +574,15 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (path === "/api/postings/area") {
       try {
         return json(postingsInArea(db, readAreaQuery(q)));
+      } catch (err) {
+        if (err instanceof Refused) return json({ error: err.message }, err.status);
+        throw err;
+      }
+    }
+    const one = /^\/api\/postings\/(\d{1,9})$/.exec(path);
+    if (one) {
+      try {
+        return json({ posting: postingDetail(db, Number(one[1]), now()) });
       } catch (err) {
         if (err instanceof Refused) return json({ error: err.message }, err.status);
         throw err;
