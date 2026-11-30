@@ -201,7 +201,7 @@ export class MapView {
   fitScope(scope: Scope, animate: boolean): void {
     const cam = this.map.cameraForBounds(scopeBounds(scope, this.home), { padding: this.pad(this.drawer), maxZoom: 16 });
     if (!cam || !cam.center) return;
-    const o = { center: cam.center, zoom: cam.zoom ?? 4, duration: animate ? 800 : 0, essential: true };
+    const o = { center: cam.center, zoom: cam.zoom ?? 4, duration: animate ? 800 : 0 };
     if (animate) this.map.easeTo(o);
     else this.map.jumpTo(o);
   }
@@ -210,7 +210,7 @@ export class MapView {
   flyToPin(pin: Pin): void {
     const target = pin.kind === "place" ? 15.5 : 11;
     const side = this.drawer && window.innerWidth > 720 ? -240 : 0;
-    this.map.flyTo({ center: [pin.lon, pin.lat], zoom: Math.max(this.map.getZoom(), target), offset: [side, 0], duration: 1100, essential: true });
+    this.map.flyTo({ center: [pin.lon, pin.lat], zoom: Math.max(this.map.getZoom(), target), offset: [side, 0], duration: 1100 });
   }
 
   /** Frame some pins (a cluster's leaves). */

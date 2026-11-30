@@ -418,8 +418,8 @@
   }
   .mp-trays {
     left: 10px;
-    bottom: 10px;
-    /* clear of the "run by golem" badge in the screen's corner */
-    max-width: calc(100% - 140px);
+    /* above the credit line and the "run by golem" badge in the screen's corner */
+    bottom: 84px;
+    max-width: calc(100% - 20px);
   }
 }

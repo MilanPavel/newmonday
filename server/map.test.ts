@@ -37,10 +37,10 @@ describe("which tiles", () => {
 
   test("the home point comes with the radius once a home is set", async () => {
     const db = openDb(":memory:");
-    db.run("INSERT INTO people (name, home_place, scope, radius_km) VALUES ('p', 'Brno, Czechia', 'near', 25)");
+    db.run("INSERT INTO people (name, home_place, scope, radius_km) VALUES ('p', 'Prague, Czechia', 'near', 25)");
     const body = (await (await call(createApp(db, "/x"), "/api/map")).json()) as { home: { lat: number; lon: number; radiusKm: number } | null };
     expect(body.home?.radiusKm).toBe(25);
-    expect(body.home?.lat).toBeCloseTo(49.2, 0);
+    expect(body.home?.lat).toBeCloseTo(50.08, 0);
     const b = (body.home as unknown as { countryBounds: number[] }).countryBounds;
     expect(b[0]).toBeLessThan(13);
     expect(b[2]).toBeGreaterThan(17);
