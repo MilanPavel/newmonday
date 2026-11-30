@@ -95,6 +95,7 @@ export function nightFacts(n: Night, detail = true): string[] {
   if (n.status === "running") return ["under way"];
   const parts = [`${plural(n.feeds, "feed")} read`, `${fmt(n.added)} new`];
   if (n.scored > 0 || (n.picked > 0 && n.status !== "failed")) parts.push(`${fmt(n.scored)} of ${fmt(n.picked)} scored`);
+  if (n.officesLine) parts.push(n.officesLine);
   if (n.cost !== null) parts.push(`cost ${n.cost.toFixed(2)}`);
   if (n.status === "failed") parts.push(failure(n, detail));
   else {

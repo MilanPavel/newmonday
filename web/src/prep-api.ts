@@ -26,7 +26,7 @@ export type Pack = {
   daysTo: number | null;
   steps: { key: string; title: string; status: string }[];
   builtAt: string | null;
-  missing: { part: "research" | "stories"; reason: string }[];
+  missing: { part: "research" | "stories"; reason: string; kind?: "failed" | "refused" }[];
   sources: Source[];
   facts: { text: string; sources: number[] }[];
   process: { name: string; detail: string; origin: "their page" | "your notes"; sources: number[] }[];

@@ -133,6 +133,8 @@ class Written(BaseModel):
 class Missing(BaseModel):
     part: Literal["research"]
     reason: str
+    kind: Literal["failed", "refused"] = "failed"
+    """refused: golem did not let the researcher use the web (not a failure of the pack)."""
 
 
 class Output(Written):
@@ -268,6 +270,34 @@ def problems(written: Written, given: Input, research: str) -> list[str]:
     return found
 
 
+REFUSED_REASON = "golem's researcher may not use the web (allow web_search and web_fetch in golem)"
+
+
+# --- the researcher without the web (the same few lines are in find_offices, prepare_application and
+# prep_pack: golem loads each workflow file on its own, so a shared module cannot be imported; a test
+# checks that the three copies are identical) -------------------------------------------------------
+
+
+def web_refused(text: str) -> bool:
+    """True when `text` (the researcher's answer, or the error its run raised) says golem did not let it
+    use the web. In a workflow the researcher cannot ask for approval, so a `web_search` or `web_fetch`
+    that needs it is refused at once."""
+    low = " ".join(text.lower().split())
+    # Hard signals, golem's own words: the refusal of a call, and a researcher that ended with no tool run
+    # ("agent researcher stopped (calls): stopped at 12 calls, no tools used").
+    if "a helper cannot ask for approval" in low:
+        return True
+    if "stopped" in low and "no tools used" in low:
+        return True
+    # Fallback, a guess: the model "finished" with a short apology that its search and fetch tools failed.
+    # A real answer names the pages it read, so an answer with an address in it is never taken for one.
+    if len(low) > 1500 or "http" in low:
+        return False
+    tools = "search" in low and ("fetch" in low or "tool" in low)
+    failed = re.search(r"\b(fail\w*|unable|unavailable|not available|cannot|can't|could not|couldn't|error\w*|refus\w*)\b", low)
+    return bool(tools and failed)
+
+
 @workflow(
     inputs={
         "mode": str,
@@ -293,10 +323,16 @@ async def prep_pack(run: Run) -> dict[str, Any]:
                 "researcher", research_brief(given), key="research", title="Research the company"
             )
             research = str(found["answer"]).strip()
-            if not research:
+            if research and web_refused(research):
+                research = ""
+                missing.append(Missing(part="research", reason=REFUSED_REASON, kind="refused"))
+            elif not research:
                 missing.append(Missing(part="research", reason="the researcher found nothing"))
         except Exception as error:  # the writer still runs on what the app knows
-            missing.append(Missing(part="research", reason=str(error) or "the research failed"))
+            if web_refused(str(error)):
+                missing.append(Missing(part="research", reason=REFUSED_REASON, kind="refused"))
+            else:
+                missing.append(Missing(part="research", reason=str(error) or "the research failed"))
     brief = write_brief(given, research, missing)
     last = ""
     written: Written | None = None

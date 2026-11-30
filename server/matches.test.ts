@@ -671,7 +671,7 @@ describe("without golem", () => {
 
   test("a golem that is there is reported so", async () => {
     const { call } = setup();
-    expect((await call("GET", "/api/matches")).body.golem).toEqual({ available: true, reason: null });
+    expect((await call("GET", "/api/matches")).body.golem).toEqual({ available: true, reason: null, researcher: "unknown" });
   });
 });
 

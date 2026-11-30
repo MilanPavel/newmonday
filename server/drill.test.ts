@@ -227,7 +227,7 @@ describe("starting a drill", () => {
     const pack = s.pack({ states: { 0: "strong" } });
     const r = await s.call("POST", `/api/prep/packs/${pack}/drill`, {});
     expect(r.status).toBe(201);
-    expect(r.body.golem).toEqual({ available: true, reason: null });
+    expect(r.body.golem).toEqual({ available: true, reason: null, researcher: "unknown" });
     const d = r.body.drill;
     expect(d).toMatchObject({ status: "open", minutes: 20, position: 0, role: "one of Thursday's two engineers", title: "Senior Data Engineer", company: "Harbor Labs", kind: "posting", now: NOW.toISOString(), running: false, answers: [] });
     expect(d.questions.map((q: any) => q.text)).toEqual(QUESTIONS.slice(1, 6).map((q) => q.text));
@@ -281,7 +281,7 @@ describe("starting a drill", () => {
     const s = setup({ hub: NO_GOLEM });
     const r = await s.call("POST", `/api/prep/packs/${s.pack()}/drill`, {});
     expect(r.status).toBe(201);
-    expect(r.body.golem).toEqual({ available: false, reason: "golem is not running here" });
+    expect(r.body.golem).toEqual({ available: false, reason: "golem is not running here", researcher: "unknown" });
   });
 });
 

@@ -7,6 +7,7 @@ import { personUser } from "./golem/select.ts";
 import { REMOVED, stripContacts } from "./golem/strip.ts";
 import { ENDED, type GolemRuns, type RunState, type Verdict } from "./golem/types.ts";
 import { ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
+import { noteResearcher, researcherOf, researcherState } from "./researcher.ts";
 import { profilePayload } from "./scoring.ts";
 
 /**
@@ -35,6 +36,8 @@ export type PrepView = {
   questions: string[];
   steps: Step[];
   research: string;
+  /** "refused": golem's researcher may not use the web, so there is no research (the last run that used it said so). */
+  researcher: "ok" | "refused";
   /** The addresses found in the research, `http:` and `https:` only. */
   links: string[];
   draft: Draft | null;
@@ -187,6 +190,7 @@ function viewOf(db: Database, r: Row): PrepView {
     questions: parse<string[]>(r.questions, []),
     steps: parse<Step[]>(r.steps, []),
     research: r.research,
+    researcher: r.research === "" && researcherState(db) === "refused" ? "refused" : "ok",
     links: linksIn(r.research),
     draft,
     changedCv,
@@ -351,6 +355,8 @@ export async function* relayPreparation(db: Database, hub: GolemHub, id: number,
         const review = (await runs.status(row.run)).reviews[0];
         if (review) {
           const raw = isObj(review.draft) ? review.draft : {};
+          const said = researcherOf(raw);
+          if (said) noteResearcher(db, said);
           settle(db, row, "waiting", null, now(), { interrupt: review.interrupt, draft: JSON.stringify(readDraft(raw)), research: cap(raw["research"]) || row.research });
         }
       } else if (state === "submitted" || state === "working") {
@@ -363,6 +369,8 @@ export async function* relayPreparation(db: Database, hub: GolemHub, id: number,
           settle(db, row, "failed", "golem finished, but what it returned is not an application draft", now());
         } else {
           const research = isObj(out) ? cap(out["research"]) : "";
+          const said = researcherOf(out);
+          if (said) noteResearcher(db, said);
           settle(db, row, status, null, now(), { research: research || row.research, draft: status === "dropped" ? null : JSON.stringify(draft) });
         }
       } else if (state === "canceled") {

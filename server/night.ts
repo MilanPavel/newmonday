@@ -8,11 +8,11 @@ import { personUser } from "./golem/select.ts";
 import { ENDED, type GolemRuns } from "./golem/types.ts";
 import { candidates, personScope, type Pick } from "./matches.ts";
 import type { NightPrep, PrepBuilder } from "./prep.ts";
-import { purgeFinds, type SiteRun } from "./mcp.ts";
+import { correctRefusedRuns, purgeFinds, type SiteRun } from "./mcp.ts";
 import { McpScout, scoutLine } from "./scout.ts";
-import { cleanHeadline, shortNote, stripSkippedSites } from "./notes.ts";
+import { cleanHeadline, officesLine, shortNote, stripSkippedSites } from "./notes.ts";
 import { activeGeocoder, type Geocoder } from "./geocode.ts";
-import { placesStep, type PlacesCaps } from "./placesStep.ts";
+import { placesStep, type OfficesTally, type PlacesCaps } from "./placesStep.ts";
 import { DEFAULT_BUDGET, DEFAULT_HOUR, MAX_BUDGET, ensurePerson, PERSON, readProfile, type Profile } from "./profile.ts";
 import { finishRun, memo, postingText, profilePayload, readScore, saveMatch, type Score } from "./scoring.ts";
 
@@ -29,7 +29,7 @@ const MAX_BRIEF = 4000;
 export type StepKey = "ingest" | "mcp" | "pick" | "scout" | "places";
 export type StepStatus = "waiting" | "running" | "done" | "failed" | "skipped";
 /** `note` is the full text; `short` is the first sentence (at most 160 characters), made when the night is read, so older nights have it too. */
-export type NightStep = { key: StepKey; title: string; status: StepStatus; note: string; short: string };
+export type NightStep = { key: StepKey; title: string; status: StepStatus; note: string; short: string; /** Only the places step: what its offices reading did. */ offices?: OfficesTally };
 export type Trigger = "timer" | "manual" | "catch-up";
 export type NightState = "running" | "done" | "failed";
 
@@ -53,6 +53,8 @@ export type NightView = {
   top: number[];
   /** What each job site did in the night's search (the `mcp` step): searched, skipped or failed, and why. It costs no model call. */
   mcp: SiteRun[];
+  /** What the offices reading of the night adds to its one-line summary ("2 offices found", "offices not read: …"); "" when there is nothing to say. */
+  officesLine: string;
   /** The packs refreshed before the interview day, with their own cap (the person's `prep_cap`). It never fails the night. */
   prep: NightPrep | null;
   error: string | null;
@@ -147,13 +149,14 @@ const withShort = (steps: (Omit<NightStep, "short"> & { short?: string })[], sit
 
 function view(r: Row): NightView {
   const mcp = json<SiteRun[]>(r.mcp, []);
+  const steps = withShort(json<NightStep[]>(r.steps, []), mcp);
   return {
     id: r.id,
     trigger: r.trigger as Trigger,
     status: r.status as NightState,
     startedAt: r.started_at,
     finishedAt: r.finished_at,
-    steps: withShort(json<NightStep[]>(r.steps, []), mcp),
+    steps,
     feeds: r.feeds,
     added: r.added,
     picked: r.picked,
@@ -163,6 +166,7 @@ function view(r: Row): NightView {
     brief: stripSkippedSites(r.brief),
     top: json<number[]>(r.top, []),
     mcp,
+    officesLine: officesLine(steps.find((s) => s.key === "places")?.offices),
     prep: ((p) => (p && "packs" in p ? p : null))(json<NightPrep | null>(r.prep, null)),
     error: r.error,
   };
@@ -233,6 +237,8 @@ export class NightShift {
     this.stopped = false;
     // A night that was running when the process stopped will never finish.
     this.d.db.query("UPDATE nights SET status = 'failed', error = 'the server stopped during this night', finished_at = ? WHERE status = 'running'").run(this.d.now().toISOString());
+    // Today's searches that golem refused were counted against the cap (B.101): they count nothing.
+    correctRefusedRuns(this.d.db, this.d.now());
     if (this.catchUp()) void this.begin("catch-up").catch(() => undefined);
     this.arm();
   }
@@ -313,8 +319,9 @@ export class NightShift {
     for (const w of waiting) w();
   }
 
-  private step(l: Live, key: StepKey, status: StepStatus, note = ""): void {
-    this.save(l, { steps: l.night.steps.map((s) => (s.key === key ? { ...s, status, note } : s)) });
+  private step(l: Live, key: StepKey, status: StepStatus, note = "", offices?: OfficesTally): void {
+    this.save(l, { steps: l.night.steps.map((s) => (s.key === key ? { ...s, status, note, ...(offices ? { offices } : {}) } : s)) });
+    if (offices) l.night.officesLine = officesLine(offices);
   }
 
   /** The night as it changes: a snapshot now, one after each change, ending with the night. Nothing when there was none. */
@@ -446,7 +453,7 @@ export class NightShift {
     this.step(l, "places", "running");
     try {
       const res = await placesStep({ db: this.d.db, hub: this.d.hub, geocoder: activeGeocoder(this.d.db, this.d.geocoder), now: this.d.now, ...(this.d.placesCaps ? { caps: this.d.placesCaps } : {}) });
-      this.step(l, "places", res.status, res.note);
+      this.step(l, "places", res.status, res.note, res.offices);
     } catch (e) {
       this.step(l, "places", "skipped", `places not done: ${reason(e)}`);
     }

@@ -52,6 +52,10 @@ class Output(BaseModel):
     postings: list[Posting]
     found: dict[str, int]
     errors: list[str]
+    searches_made: dict[str, int] = {}
+    """Per site (`mcp:<site>`): the search calls that really reached the site. A call golem refused
+    or did not have (unknown tool, denied, not approved) is not one; a call the site answered with an
+    error, or that timed out there, is. The app counts these against the day's cap."""
 
 
 class Hit(BaseModel):
@@ -87,6 +91,25 @@ def hitprace_args(role: str, place: str, remote: bool) -> dict[str, Any]:
     if place and not remote:
         args["location"] = place
     return args
+
+
+# --- which calls reached a site -------------------------------------------------------------
+
+GOLEM_SIDE = (
+    "unknown tool",  # golem has no such tool (the MCP server is not set up)
+    "is denied by",  # a rule denied the call
+    "needs the user's approval",  # a rule asks, and nobody could answer
+    "was not approved",  # the person said no
+    "cannot ask for approval",  # a helper's call that needs approval
+    "run.tool is not available",  # this golem has no tools for workflows
+)
+
+
+def golem_side(message: str) -> bool:
+    """True when golem refused the call or did not have the tool: the request never reached the site.
+    Any other error (the site's own error answer, a timeout, a bad reply) did reach it."""
+    low = message.lower()
+    return any(marker in low for marker in GOLEM_SIDE)
 
 
 # --- reading an answer --------------------------------------------------------------------
@@ -212,11 +235,22 @@ async def mcp_scout(run: Run) -> dict[str, Any]:
     errors: list[str] = []
     found: dict[str, int] = {}
     postings: list[Posting] = []
+    made: dict[str, int] = {}
 
-    async def call(tool: str, key: str, **args: Any) -> dict[str, Any] | None:
+    async def call(tool: str, key: str, counts: str | None = None, **args: Any) -> dict[str, Any] | None:
+        """`counts` is the site's feed name for a search call: it is counted when it reached the site."""
         try:
-            return parse(await run.tool(tool, key=key, **args))
-        except (WorkflowError, ValueError) as exc:
+            text = await run.tool(tool, key=key, **args)
+        except WorkflowError as exc:
+            if counts and not golem_side(str(exc)):
+                made[counts] = made.get(counts, 0) + 1
+            errors.append(f"{key}: {str(exc)[:300]}")
+            return None
+        if counts:
+            made[counts] = made.get(counts, 0) + 1
+        try:
+            return parse(text)
+        except ValueError as exc:  # the site answered, with something unreadable
             errors.append(f"{key}: {str(exc)[:300]}")
             return None
 
@@ -226,10 +260,11 @@ async def mcp_scout(run: Run) -> dict[str, Any]:
     sj: list[Hit] = []
     for n, (role, remote) in enumerate(plan(given) if wanted(STARTUPJOBS) else [], start=1):
         args = startupjobs_args(role, given.place, remote)
-        got = await call(f"mcp__{STARTUPJOBS}__search_offers", f"sj search {n}", **args)
+        got = await call(f"mcp__{STARTUPJOBS}__search_offers", f"sj search {n}", f"mcp:{STARTUPJOBS}", **args)
         if got is not None:
             sj += startupjobs_hits(got)
     if wanted(STARTUPJOBS):
+        made.setdefault(f"mcp:{STARTUPJOBS}", 0)
         found[f"mcp:{STARTUPJOBS}"] = len({h.ref for h in sj})
     for hit in best(sj, given.reads):
         got = await call(f"mcp__{STARTUPJOBS}__get_offer", f"sj read {hit.ref}", id=int(hit.ref))
@@ -241,10 +276,11 @@ async def mcp_scout(run: Run) -> dict[str, Any]:
     hp: list[Hit] = []
     for n, (role, remote) in enumerate(plan(given) if wanted(HITPRACE) else [], start=1):
         args = hitprace_args(role, given.place, remote)
-        got = await call(f"mcp__{HITPRACE}__search_jobs", f"hp search {n}", **args)
+        got = await call(f"mcp__{HITPRACE}__search_jobs", f"hp search {n}", f"mcp:{HITPRACE}", **args)
         if got is not None:
             hp += hitprace_hits(got, remote)
     if wanted(HITPRACE):
+        made.setdefault(f"mcp:{HITPRACE}", 0)
         found[f"mcp:{HITPRACE}"] = len({h.ref for h in hp})
     for hit in best(hp, given.reads):
         got = await call(f"mcp__{HITPRACE}__get_job_public_content", f"hp read {hit.ref}", id=hit.ref)
@@ -253,4 +289,4 @@ async def mcp_scout(run: Run) -> dict[str, Any]:
             if text:
                 postings.append(hit.posting.model_copy(update={"text": text}))
 
-    return Output(postings=postings, found=found, errors=errors).model_dump(mode="json")
+    return Output(postings=postings, found=found, errors=errors, searches_made=made).model_dump(mode="json")

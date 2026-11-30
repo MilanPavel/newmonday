@@ -7,8 +7,8 @@ The part of newmonday that golem runs: workflows and agents. In serve mode this 
 | `workflows/intake.py` | CV text and wishes in, a profile out. One model call. |
 | `workflows/score_one.py` | A profile and one posting in, `{score, reasons, gaps, verdict}` out. One model call. |
 | `workflows/nightly_scout.py` | A profile and the filtered postings in, a score for each and a brief of the top few out. |
-| `workflows/mcp_scout.py` | Wanted roles, a home place and remote yes or no in; postings (id, title, company, link, place, text, source, posted) out, from the MCP servers of StartupJobs.cz and Hitprace.cz. Only `run.tool`: no agent, no model. A few searches per site, then the full text of the best few. A site that fails is named in `errors`. Not wired into the app yet; see `docs/sources.md` and `just try-mcp`. |
-| `workflows/find_offices.py` | A company's name (and website, when known) in; its offices out (label, street address, city, country, source page), checked against a schema. The `researcher` agent reads the public pages, then one model call fits the answer to the schema. No person's data goes in. The app geocodes and keeps the offices, once for each company; see the README at the root. |
+| `workflows/mcp_scout.py` | Wanted roles, a home place and remote yes or no in; postings (id, title, company, link, place, text, source, posted) out, from the MCP servers of StartupJobs.cz and Hitprace.cz. Only `run.tool`: no agent, no model. A few searches per site, then the full text of the best few. A site that fails is named in `errors`; `searches_made` says per site how many search calls really reached it (a call golem refused or did not have counts zero), which is what the app counts against the day's cap. Not wired into the app yet; see `docs/sources.md` and `just try-mcp`. |
+| `workflows/find_offices.py` | A company's name (and website, when known) in; its offices out (label, street address, city, country, source page), checked against a schema. The `researcher` agent reads the public pages, then one model call fits the answer to the schema. No person's data goes in. The app geocodes and keeps the offices, once for each company; see the README at the root. It answers `researcher: "refused"` and no offices when the researcher may not use the web ([below](#let-the-researcher-use-the-web)). |
 | `workflows/prepare_application.py` | Research (an agent with web tools), CV changes, letter and form answers, then a review. |
 | `workflows/rehearse_turn.py` | The interviewer's reply in an interview drill, over the socket: the briefing and the conversation in, the interviewer's next message out (the `interviewer` agent, no tools). Over `golem serve` the app uses chat completions instead. |
 | `workflows/drill_feedback.py` | Feedback on one answer of the drill: the pack's briefing, the question and the answer in; structure, specifics and fit (each `strong`, `ok` or `thin` with a few words) and one strong and one thin point out, checked against the schema and asked again once. The `answer-coach` agent, no tools. The length is not rated: the app computes it. Both transports run it. |
@@ -54,6 +54,46 @@ A served golem reads this folder as its definition (`GOLEM_APP`, mounted read-on
 `golem serve check` with `GOLEM_APP` set to this folder (and the model's key variable set) prints `ok`, or one line for each problem. The `researcher` agent uses `web_search` and `web_fetch`, which serve mode has. At step 0 golem does not read `config.toml` here, only `~/.golem/config.toml`. The state golem writes goes to `GOLEM_HOME` (`/data` in a container), not to this folder.
 
 The app's side of this is in the README at the root: `GOLEM_URL`, `GOLEM_KEY`, compose.
+
+## Let the researcher use the web
+
+Three workflows run the `researcher` agent, which reads the web with `web_search` and `web_fetch`: `find_offices` (a company's offices), `prepare_application` (the research of an application) and `prep_pack` (the research of a prep pack). Inside a workflow an agent cannot ask you for approval. When golem's rules would ask for `web_search` or `web_fetch`, the call is refused at once with `a helper cannot ask for approval: this call needs it`, and the researcher ends with nothing: either `agent researcher stopped (calls): stopped at 12 calls, no tools used`, or a short apology that its tools failed. Whether the rules ask depends on your permission mode (Careful asks for both; see golem's `docs/guide/permissions.md`).
+
+The workflows say so instead of returning an empty result: `find_offices` and `prepare_application` answer `researcher: "refused"`, and `prep_pack` lists the research as missing with `kind: "refused"`. The app then shows "golem's researcher may not use the web: allow web_search and web_fetch in golem" where the research would be (the prep pack, the application studio, the places step of the night and Sources). The night stops reading offices after the first refusal and records nothing for that company, so the company is read once the web is allowed. The answer of `GET /api/health` and the `golem` object the pages read carry `researcher: "ok" | "refused" | "unknown"`, remembered (in the `meta` table) from the last run that used the researcher.
+
+### A golem on a Mac (step 0)
+
+Add two rules to `~/.golem/config.toml` (not the `.golem/config.toml` of this folder: a project's file cannot allow tools). They apply at the next tool call, no restart:
+
+```toml
+[[rule]]
+tool = "web_search"
+action = "allow"
+
+[[rule]]
+tool = "web_fetch"
+action = "allow"
+```
+
+To allow only some sites, give `web_fetch` a `match` of hosts instead (`web_fetch` asks once for each host), and allow the search engine's host for `web_search`; golem's `docs/guide/permissions.md` shows both:
+
+```toml
+[[rule]]
+tool = "web_search"
+match = "html.duckduckgo.com"
+action = "allow"
+
+[[rule]]
+tool = "web_fetch"
+match = "acme.example|www.acme.example"
+action = "allow"
+```
+
+The researcher reads a company's own pages, which are on hosts you cannot list in advance, so the first form is the practical one.
+
+### A served golem (step 1)
+
+In serve mode golem reads `$GOLEM_APP/config.toml` as its settings file (`GolemPaths.config_file`), and `[[rule]]` is a key of that file, so the same two rules go into this folder's `config.toml`, and `golem serve check` still validates it. I did not find a sentence in golem's docs (`docs/ops/app-folder.md` lists the keys serve mode needs, and `[[rule]]` is not among them) saying that a served golem applies `[[rule]]` from there, and I have not run a served golem with them, so check it: after the change run `find_offices` once (`just try find_offices ...`) and read `researcher` in its output. This folder's `config.toml` does not carry the rules, because they let the researcher read the web for every run of the app.
 
 ## The two job sites (MCP)
 

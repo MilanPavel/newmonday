@@ -99,6 +99,15 @@
           "type": "null"
         }
       ]
+    },
+    "researcher": {
+      "default": "ok",
+      "enum": [
+        "ok",
+        "refused"
+      ],
+      "title": "Researcher",
+      "type": "string"
     }
   },
   "required": [

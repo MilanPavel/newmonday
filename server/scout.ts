@@ -4,7 +4,7 @@ import { resolveHome, SCOPE_CLASSES } from "./feeds/home.ts";
 import type { GolemHub } from "./golem/hub.ts";
 import { personUser } from "./golem/select.ts";
 import { ENDED, type GolemRuns } from "./golem/types.ts";
-import { capOf, emptyRun, MCP_SITES, READS, readFinds, recordRun, searchesToday, siteEnabled, storeFinds, purgeFinds, absorbFinds, type McpSite, type SiteRun } from "./mcp.ts";
+import { capOf, emptyRun, golemRefused, MAX_SEARCHES, MCP_SITES, READS, searchesMade, readFinds, recordRun, searchesToday, siteEnabled, storeFinds, purgeFinds, absorbFinds, type McpSite, type SiteRun } from "./mcp.ts";
 import { PERSON, readProfile } from "./profile.ts";
 import { finishRun, profilePayload } from "./scoring.ts";
 
@@ -149,7 +149,7 @@ export class McpScout {
     for (const site of live) {
       const left = cap - searchesToday(db, site.id, this.now());
       if (left <= 0) {
-        this.change(l, site, { status: "skipped", capped: true, reason: `today's cap of ${cap} searches on this site is reached; nights and "Search more sources" share it, and it starts again tomorrow` });
+        this.change(l, site, { status: "skipped", capped: true, reason: `today's cap of ${cap} searches on this site is reached; nights and "Search more sources" share it, and it starts again tomorrow${cap < MAX_SEARCHES ? "; you can raise today's limit in Profile → Night shift" : ""}` });
         continue;
       }
       this.change(l, site, { status: "running" });
@@ -170,7 +170,7 @@ export class McpScout {
       this.change(l, site, result);
       return recordRun(db, { site: site.id, trigger: l.view.trigger, at, end: this.now(), run: result });
     }
-    // The searches are made from here on, so they count against the cap even when the run fails.
+    // Until the run says how many calls reached the site, the asked ones count (a site that never answers was still asked).
     result.searches = ask.searches;
     db.query("INSERT OR REPLACE INTO runs (golem_run_id, kind, person, status, started_at) VALUES (?, 'mcp_scout', ?, 'submitted', ?)").run(id, PERSON, at.toISOString());
     const fail = (why: string): void => {
@@ -194,13 +194,18 @@ export class McpScout {
         fail(`${site.name} did not answer within ${Math.max(1, Math.round(this.timeoutMs / 1000))} seconds`);
       } else if (!end) fail("golem stopped sending events before the run ended");
       else if (end.state === "canceled") fail("the run was canceled");
-      else if (end.state === "failed") fail(end.error ?? "golem gave no reason");
+      else if (end.state === "failed") {
+        fail(end.error ?? "golem gave no reason");
+        // A refusal by golem (unknown tool, denied) never reached the site: it counts nothing.
+        if (golemRefused(result.reason)) result.searches = 0;
+      }
       else {
         const out = (await runs.output(id)) as { postings?: unknown; found?: unknown; errors?: unknown } | null;
         const finds = readFinds(out, site.feed);
         const kept = storeFinds(db, PERSON, person, finds, this.now());
         const errors = (Array.isArray(out?.errors) ? (out.errors as unknown[]) : []).filter((e): e is string => typeof e === "string");
         const listed = out && typeof out.found === "object" && out.found !== null ? Number((out.found as Record<string, unknown>)[site.feed]) : 0;
+        result.searches = searchesMade(out, site.feed, ask.searches);
         Object.assign(result, { status: "done", found: Number.isFinite(listed) ? listed : 0, read: finds.length, added: kept.added, duplicates: kept.duplicates, dropped: kept.dropped + (Array.isArray(out?.postings) ? (out.postings as unknown[]).length - finds.length : 0) });
         // Nothing listed and nothing read, with calls that failed: the site did not answer.
         if (errors.length) {

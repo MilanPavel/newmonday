@@ -14,6 +14,8 @@ import { Scorer } from "./scoring.ts";
 import { today } from "./today.ts";
 import { follow, unfollow } from "./feeds/ingest.ts";
 import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
+import { golemInfo } from "./golem/state.ts";
+import { researcherState } from "./researcher.ts";
 import { cancelRun, relayRun, runRow, startIntake, type RunOut } from "./intake.ts";
 import { DEFAULT_HOUR, profileView, saveProfile } from "./profile.ts";
 import { answerPreparation, cancelPreparation, preparation, relayPreparation, startPreparation, studioOf, waitingCount } from "./studio.ts";
@@ -244,10 +246,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (!m) return null;
     try {
       if (m[1] === "today" && req.method === "GET") {
-        const golem = await hub.get().then(
-          () => ({ available: true, reason: null }),
-          (e: unknown) => ({ available: false, reason: e instanceof Error ? e.message : String(e) }),
-        );
+        const golem = await golemInfo(hub, db);
         return json({ ...today(db, night, now()), golem });
       }
       if (m[1] === "night/run" && req.method === "POST") return json({ night: await night.runNow() }, 202);
@@ -270,10 +269,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
         const verdict = q.get("verdict");
         const view = listMatches(db, { scope: scopeOf(db, q.get("scope")), verdict: isVerdict(verdict) ? verdict : null, dismissed: q.get("show") === "dismissed", sort: isSort(q.get("sort")) ? (q.get("sort") as "score" | "new") : "score" }, now());
         const person = db.query("SELECT confirmed_at AS confirmedAt FROM people ORDER BY id LIMIT 1").get() as { confirmedAt: string | null } | null;
-        const golem = await hub.get().then(
-          () => ({ available: true, reason: null }),
-          (e: unknown) => ({ available: false, reason: e instanceof Error ? e.message : String(e) }),
-        );
+        const golem = await golemInfo(hub, db);
         return json({ ...view, confirmed: Boolean(person?.confirmedAt), golem, batch: scorer.running() ? scorer.view() : null });
       }
       if (sub === "score" && req.method === "POST") {
@@ -317,10 +313,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       if (m[1] === "studio") {
         if (!sub && req.method === "GET") {
           const view = studioOf(db, id);
-          const golem = await hub.get().then(
-            () => ({ available: true, reason: null }),
-            (e: unknown) => ({ available: false, reason: e instanceof Error ? e.message : String(e) }),
-          );
+          const golem = await golemInfo(hub, db);
           return json({ ...view, golem });
         }
         if (sub === "prepare" && req.method === "POST") {
@@ -474,7 +467,7 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       return done ? json(done) : json({ error: "no such company" }, 404);
     }
     if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
-    if (path === "/api/health") return json({ ok: true });
+    if (path === "/api/health") return json({ ok: true, researcher: researcherState(db) });
     if (path === "/api/me") {
       const me = db.query("SELECT id, name, home_place AS homePlace, scope FROM people ORDER BY id LIMIT 1").get();
       return json({ me: me ?? null });

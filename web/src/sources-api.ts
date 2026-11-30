@@ -78,7 +78,7 @@ export type SiteRow = {
   searchedToday: number;
   remainingToday: number;
 };
-export type McpView = { cap: number; maxCap: number; keepDays: number; sites: SiteRow[] };
+export type McpView = { cap: number; maxCap: number; keepDays: number; researcher?: "ok" | "refused" | "unknown"; sites: SiteRow[] };
 
 export type Overview = {
   home: { place: string; cc: string; lat: number; lon: number; radiusKm: number; scope: Scope; isDefault: boolean };

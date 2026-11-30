@@ -64,6 +64,15 @@
         "reason": {
           "title": "Reason",
           "type": "string"
+        },
+        "kind": {
+          "default": "failed",
+          "enum": [
+            "failed",
+            "refused"
+          ],
+          "title": "Kind",
+          "type": "string"
         }
       },
       "required": [
