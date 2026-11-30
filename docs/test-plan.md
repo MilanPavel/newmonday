@@ -28,7 +28,7 @@ Where the model is called, from the code:
 | **Draft a thank-you note** | 1 | |
 | A drill turn (**Send**) | 2: the interviewer and the answer coach (the coach again if its answer is malformed) | |
 
-Rough cost of a full run of this plan: a night at the default budget is about 21 scoring calls plus offices and packs; everything else is a handful of calls. golem reports no cost yet, so the app shows none (the night line shows "cost" only when golem gives one). Check the model provider's usage page before and after to see what you spent. `just measure` (README, "Measure") is a separate paid check of the prompts and is not part of this plan.
+Rough cost of a full run of this plan: a night at the default budget is about 21 scoring calls plus offices and packs; everything else is a handful of calls. golem reports no cost yet, so the app shows none (the first-start box names a model only when golem has said one). Check the model provider's usage page before and after to see what you spent. `just measure` (README, "Measure") is a separate paid check of the prompts and is not part of this plan.
 
 ---
 
@@ -98,14 +98,17 @@ Watch out: when the server starts with a confirmed profile and the last night is
 | 2.5 | Choose a `.docx`. | "Only .txt and .md files can be read. Paste the text instead." |
 | 2.6 | Choose your invented `.txt` CV (over 400,000 bytes is refused: "That file is too large for a CV."). | The file name shows next to the box; the text is in the box. |
 | 2.7 **$** | Click **Read my CV**. | Button reads "Reading…"; **Stop** appears. Step 2 "golem reads it" lists live steps with a tick as each ends. 1 model call. |
-| 2.8 | When it ends, read step 3 "Does this look like you?". | Roles, Skills, Years of work, Languages, Wishes, Never, all editable. If you left the place empty and golem read one, "golem read <place> from your CV. **Use it as home**". The line "nothing is saved as your profile until you press the button." |
+| 2.8 | When it ends, read step 3 "Does this look like you?". | Roles, Skills, Years of work, Languages, Wishes, Never, all editable. If you left the place empty and golem read one, "golem read <place> from your CV. **Use it as home**". The line "nothing is saved as your profile until the last step." |
 | 2.9 | Edit a chip (remove one with its x, add one with Enter). | Chips change. |
-| 2.10 | Click **Looks right, save it**. | A card "I'm on it." with **See what newmonday reads** and **Review the profile**. |
-| 2.11 | Click **Review the profile**. | `#profile` shows the saved fields, "Version 1", and "Saved". |
+| 2.10 | Click **Looks right, go on**. | The last step, "Ready to look for your first jobs": what the first search does, and a box "What this uses:" with "about N model calls" (N is the limit **Scores at most** plus 1, 21 by default), "up to N company pages read for office addresses" (the offices limit, 5 by default), and the model name only when golem has named one in an earlier run (on a fresh database it is left out). Two buttons: **Save my profile and start the first search** and **Save only, I will start it later**, and a **Back to the profile** link. Nothing is saved yet. |
+| 2.11 **$** | Click **Save my profile and start the first search**. | The profile is saved and you land on `#sources` with the first run going (the Run tab; "step N of 6"). It is one run, started by "first". Nothing else starts it: do it twice and the second time no run starts. |
+| 2.12 | On a fresh database repeat 2.1 to 2.10, then click **Save only, I will start it later**. | The profile is saved, nothing is started, you land on `#today`, which says "No search has run yet · the first is at 02:00". |
+| 2.13 | Open `#profile`. | It shows the saved fields, "Version 1", and "Saved". |
 
 Check afterwards:
 
 - Profile, "Your CV": your file name, size, "stored ...", "read by golem ...". Click **What golem sees**: the phone number, e-mail and street address show as ~~[removed]~~, the text says "N contact details blacked out." and "The rest, your name included, is what golem reads."
+- If the first search could not start (golem down, say), the last step stays, a red line says "Your profile is saved. The first search did not start: <why>." and both buttons still work. Start it later from Sources, Run (**Run now**).
 - `#today` is now the bare address (no more redirect to `#start`). Header: no count yet.
 - `GET /api/runs/<id>` for the intake run: status `completed`.
 
@@ -113,7 +116,7 @@ Variants:
 
 | Variant | Do | You should see |
 | --- | --- | --- |
-| Fill it in by hand | On a fresh database click **Fill it in by hand**. | Step 3 "Your profile, by hand" with empty fields; **Looks right, save it** saves without golem. |
+| Fill it in by hand | On a fresh database click **Fill it in by hand**. | Step 3 "Your profile, by hand" with empty fields; **Looks right, go on**, then **Save only, I will start it later**, saves without golem. |
 | Stop | Start **Read my CV**, then click **Stop**. | Back to idle; the run is canceled; the form keeps your text. |
 | Golem stopped | See scenario 9.1. | |
 
@@ -125,20 +128,21 @@ Variants:
 
 | Do | You should see |
 | --- | --- |
-| Open `#today` right after saving the profile. | The brief card at the top of the list column says "Nothing has run yet." and: "Tonight at 02:00 newMonday reads the feeds, picks what is new and your kind of role, and has golem score up to 20 postings against your profile." The night line: "no night has run yet · the first is at 02:00". |
+| Open `#today` right after saving the profile. | The brief card at the top of the list column says "Nothing has run yet." and: "Tonight at 02:00 newMonday reads the feeds, picks what is new and your kind of role, and has golem score up to 20 postings against your profile." The night line is one line: "No search has run yet · the first is at 02:00" with the link **Sources → Run**. |
 | Open `#sources`. | "not read yet", the overview says "No feed has been read yet. The first night shift reads all N of them." |
 | Optional, no model: run `just ingest --companies 40 --feeds greenhouse,remotive` in another terminal. | Feeds are read once. The Sources line then shows counts and "last read ...". It fills the database so the night has something to pick; the night reads the feeds itself anyway. |
 
 ### 3.2 Run now **$**
 
-Set up: a confirmed profile, golem running, the web rules set (scenario 1.2). For a cheaper first run, set **Profile > Night shift > Scores at most** to 3 and click **Save profile** first.
+Set up: a confirmed profile, golem running, the web rules set (scenario 1.2). For a cheaper first run, set **Scores at most** to 3 (Profile > Night shift, or the settings in Sources, Run) first. "Run now", "history", the stages and the stop buttons are in **Sources, Run**; Today only has one line about the run. A server restart never starts a run: after a missed hour Today says so in one line, and nothing runs until the next hour or until you click **Run now**.
 
 | Step | Do | You should see |
 | --- | --- | --- |
-| 3.2.1 | On `#today`, click **run now** in the night line. | The line becomes "the night is running · step 1 of 5: Read the feeds" with a pulse. A **details** link appears. |
-| 3.2.2 | Click **details**. | The steps, each with a mark: `·` waiting, `…` running, `✓` done, `✗` failed, `–` skipped. |
-| 3.2.3 | Click **run now** while it runs. | A red line: "A night is running already; the line above follows it and the page reads again when it ends." Nothing new starts. |
-| 3.2.4 | Wait until it ends. | The line becomes "✓ last night HH:MM · N feeds read · N new · X of Y scored", the brief and the list fill in, the header count may change. |
+| 3.2.1 | Open `#sources` (the Run tab) and click **Run now**. Then open `#today`. | Today's line reads "A search is running, step N of 6" with the link **Sources → Run**. There is no **run now**, **history** or **details** on Today. |
+| 3.2.2 | Click **Run now** while it runs (in Sources, Run). | The reason in words (a run goes already); nothing new starts. |
+| 3.2.3 | Wait until it ends. | Today's line becomes "✓ last night HH:MM · N postings scored · no problems" (or "N problems", and then the problems are listed in plain words in the brief card), the brief and the list fill in, the header count may change. Red when the run failed. |
+| 3.2.4 | Stop the server and start it again after the night's hour has passed. | No run starts. Today's line reads "The search of last night HH:MM did not run, because newMonday was not running then." with **Sources → Run**. |
+| 3.2.5 | Click "next sweep" in the header. | It opens `#sources` (the Run tab). |
 
 What each step line means (in this order, the titles as in the code):
 
@@ -156,8 +160,8 @@ After the five steps the night also refreshes prep packs for interviews on the d
 
 | Check | Where | Expected |
 | --- | --- | --- |
-| The night is in the history | The night line in the brief card > **history** | The nights before the last one, with their facts (the **history** link is there only once an earlier night exists); a failed one in red with its failed step (one plain sentence and what to do; the raw text is behind "technical details"). |
-| Numbers add up | Night line vs Sources overview funnel (scenario 7) | "N new" equals the day's "new" bar; "X of Y scored" equals the rise in "Scored by golem". |
+| The night is in the history | Sources, Run, earlier runs | The runs before the last one, with their facts; a failed one in red with its failed step. On Today only the last run is one line, and its problems are in the brief card (one plain sentence and what to do; the raw text is behind "technical details"). |
+| Numbers add up | Today's night line and Sources, Run vs Sources overview funnel (scenario 7) | "N new" (Sources, Run) equals the day's "new" bar; "N postings scored" on Today equals the rise in "Scored by golem". |
 | Brief | The first card of the list column | Shown whole, with the night line under it. The headline has no score numbers. A company the brief names that is one of the best matches is a link that opens its match. In map-only view the strip over the map has **read the brief**, which opens it in a panel. |
 | Cost | Provider usage page | About Y+1 scoring calls, plus the office and pack calls. The app shows a cost only if golem reports one. |
 | Budget respected | `GET /api/today` or the pick step line | Never more than "Scores at most". |
@@ -525,7 +529,7 @@ You cannot make a real model fail on demand, so these are by reading. They are c
 | --- | --- |
 | Reload the page during a night | The night line picks up the running night and follows it. |
 | Restart the server during a night | That night is marked failed: "the server stopped during this night". |
-| Start a batch during a night, or **run now** during a batch | "the night shift is running; wait until it ends" / "postings are being scored; the night shift waits until that ends". |
+| Start a batch during a night, or **Run now** (Sources, Run) during a batch | "the night shift is running; wait until it ends" / "postings are being scored; the night shift waits until that ends". |
 | Server not running | Today: "The server did not answer. Start it with `just run`." |
 | Map blocked | "The map could not be loaded ... The list still works", **Try again**. |
 
@@ -545,14 +549,15 @@ Tick as you go. Items marked **$** call a model.
 - [ ] empty CV is refused with a clear line
 - [ ] PDF and other file types are refused with the right line
 - [ ] **$** Read my CV shows live steps, then a profile for review
-- [ ] nothing is saved until **Looks right, save it**
+- [ ] nothing is saved until the last step; **Save my profile and start the first search** starts one run and lands on Sources, Run; **Save only** lands on Today and starts none
 - [ ] "What golem sees" blacks out the contact details
 - [ ] fill it in by hand works without golem
 
 **Night**
-- [ ] **$** run now: five steps, ends with a brief and a list
-- [ ] a second **run now** during a night says so and starts nothing
-- [ ] history shows past nights; a failed one is red with its step
+- [ ] **$** run now (Sources, Run): ends with a brief and a list; Today says "A search is running, step N of 6" meanwhile
+- [ ] a second **run now** during a run says so and starts nothing
+- [ ] Sources, Run shows past runs; a failed one is red with its step; Today keeps one line
+- [ ] a server restart starts no run; a missed night is one line on Today
 - [ ] the number of scored postings is at most the budget
 - [ ] job sites: cap counts, switch off, **Search more sources** lines
 - [ ] offices and map pins appear; the address lookup can be switched off
@@ -588,7 +593,7 @@ Tick as you go. Items marked **$** call a model.
 
 **Profile**
 - [ ] edit, impact line, **Save profile**, version, "old score"
-- [ ] night settings change the "next sweep" line
+- [ ] night settings change the "next sweep" line, which links to Sources, Run
 - [ ] export file has every section
 - [ ] delete everything needs the exact words; the app returns to `#start`; public postings stay
 

@@ -187,6 +187,16 @@ a {
 }
 .sweep {
   white-space: nowrap;
+  color: inherit;
+  text-decoration: none;
+}
+a.sweep:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+a.sweep:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 .sweep b {
   color: var(--ink);
@@ -2430,4 +2440,43 @@ a.btn {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* the last step of the start: what the first search does and what it uses */
+.first .big {
+  font-weight: 780;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  margin: 0 0 8px;
+}
+.first .cost {
+  margin: 12px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line2);
+  background: var(--bg);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.first .row {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.first .sm {
+  font-size: 12px;
+  margin: 12px 0 0;
+}
+/* the night line is one line, and its link goes to Sources, Run */
+.t-night {
+  display: block;
+}
+.t-night a {
+  margin-left: 12px;
+  white-space: nowrap;
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+.t-night a:hover {
+  color: var(--accent);
 }

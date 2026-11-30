@@ -15,6 +15,8 @@ let events: string[];
 let intakeStatus: number;
 let impacts: { roles: string[]; scope: string; radiusKm: number }[];
 let deleteStatus: number;
+let firstRun: { started: boolean; why: string } = { started: true, why: "" };
+let runModel: string | null = null;
 let mapTiles: "online" | "offline" = "online";
 
 const sse = (outs: unknown[]) => new Response(new ReadableStream({ start: (c) => (outs.forEach((o) => c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(o)}\n\n`))), c.close()) }), { headers: { "content-type": "text/event-stream" } });
@@ -23,6 +25,8 @@ beforeEach(() => {
   calls = [];
   view = BLANK;
   intakeStatus = 201;
+  firstRun = { started: true, why: "" };
+  runModel = null;
   deleteStatus = 200;
   impacts = [];
   events = [];
@@ -36,8 +40,11 @@ beforeEach(() => {
       if (url === "/api/profile" && method === "PUT") {
         const b = body as Record<string, never>;
         view = { ...view, ...(b["experience"] ? { experience: b["experience"] } : {}), onboarded: b["profile"] ? true : view["onboarded"], profile: b["profile"] ?? view["profile"], home: { ...(view["home"] as object), ...(b["home"] !== undefined ? { place: b["home"], readable: true } : {}), ...(b["scope"] ? { scope: b["scope"] } : {}), ...(b["radiusKm"] ? { radiusKm: b["radiusKm"] } : {}) } };
-        return Response.json({ ...view, reclassified: b["home"] !== undefined || b["radiusKm"] !== undefined || b["profile"] !== undefined });
+        return Response.json({ ...view, reclassified: b["home"] !== undefined || b["radiusKm"] !== undefined || b["profile"] !== undefined, ...(b["startFirstRun"] ? { firstRun } : {}) });
       }
+      if (url.startsWith("/api/sources")) return Response.json({ error: "the test serves no Sources" }, { status: 500 });
+      if (url === "/api/run/settings") return Response.json({ settings: { hour: 2, budget: 20, searches: 6, offices: 5 } });
+      if (url === "/api/run") return Response.json({ running: false, run: null, stages: [{ key: "score", model: runModel }], next: { at: "2026-12-02T01:00:00.000Z", hour: 2 }, missed: null, settings: { hour: 2, budget: 20, searches: 6, offices: 5 } });
       if (url === "/api/profile/impact") {
         const b = body as { roles: string[]; scope: string; radiusKm: number };
         impacts.push(b);
@@ -105,11 +112,58 @@ describe("the first run", () => {
     fireEvent.change(screen.getByLabelText("Roles you want"), { target: { value: "Analytics Engineer" } });
     fireEvent.keyDown(screen.getByLabelText("Roles you want"), { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "remove on-call" }));
-    fireEvent.click(screen.getByRole("button", { name: "Looks right, save it" }));
-    await screen.findByText("I'm on it.");
-    const put = calls.filter((c) => c.method === "PUT").at(-1)?.body as { profile: typeof READ };
+    fireEvent.click(screen.getByRole("button", { name: "Looks right, go on" }));
+    // The last step: nothing is saved yet; it says what the first search uses, from the limits.
+    await screen.findByRole("heading", { name: "Ready to look for your first jobs" });
+    expect(calls.filter((c) => c.method === "PUT" && (c.body as Record<string, unknown>)["profile"])).toHaveLength(0);
+    const uses = await screen.findByText(/What this uses:/);
+    await waitFor(() => expect(uses.parentElement!.textContent).toContain("up to 5 company pages read for office addresses"));
+    expect(uses.parentElement!.textContent).toContain("about 21 model calls");
+    expect(uses.parentElement!.textContent).not.toContain(" on ");
+    expect(screen.getByText(/has golem score the best 20 postings/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save my profile and start the first search" }));
+    await waitFor(() => expect(window.location.hash).toBe("#sources"));
+    const put = calls.filter((c) => c.method === "PUT").at(-1)?.body as { profile: typeof READ; startFirstRun?: boolean };
+    expect(put.startFirstRun).toBe(true);
     expect(put.profile.roles).toEqual(["Data Engineer", "Analytics Engineer"]);
     expect(put.profile.avoid).toEqual([]);
+  });
+
+  const readIt = async () => {
+    window.location.hash = "#start";
+    events = [JSON.stringify({ kind: "state", state: "working", error: null }), JSON.stringify({ kind: "result", profile: READ, homePlace: "Brno, Czechia" })];
+    render(<App />);
+    await fillStart();
+    fireEvent.click(screen.getByRole("button", { name: "Read my CV" }));
+    await screen.findByText("3 · Does this look like you?");
+    fireEvent.click(screen.getByRole("button", { name: "Looks right, go on" }));
+    await screen.findByRole("heading", { name: "Ready to look for your first jobs" });
+  };
+
+  test("the last step names the model when the server knows it", async () => {
+    runModel = "provider/model-x";
+    await readIt();
+    await waitFor(() => expect(screen.getByText(/What this uses:/).parentElement!.textContent).toContain("about 21 model calls on provider/model-x"));
+  });
+
+  test("Save only saves the profile, starts nothing and goes to Today", async () => {
+    await readIt();
+    fireEvent.click(screen.getByRole("button", { name: "Save only, I will start it later" }));
+    await waitFor(() => expect(window.location.hash).toBe("#today"));
+    const put = calls.filter((c) => c.method === "PUT").at(-1)?.body as { profile: typeof READ; startFirstRun?: boolean };
+    expect(put.profile.roles).toEqual(["Data Engineer"]);
+    expect(put.startFirstRun).toBeUndefined();
+  });
+
+  test("when the first search does not start, the profile is saved and the reason is said in words", async () => {
+    firstRun = { started: false, why: "golem is not reachable, so no search was started" };
+    await readIt();
+    fireEvent.click(screen.getByRole("button", { name: "Save my profile and start the first search" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Your profile is saved. The first search did not start: golem is not reachable, so no search was started");
+    expect(window.location.hash).toBe("#start");
+    expect(calls.filter((c) => c.method === "PUT" && (c.body as Record<string, unknown>)["profile"])).toHaveLength(1);
+    // the buttons stay: nothing is disabled or refused
+    expect((screen.getByRole("button", { name: "Save only, I will start it later" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   test("a failed run says why and keeps the form", async () => {
@@ -137,8 +191,9 @@ describe("the first run", () => {
     await screen.findByText("3 · Your profile, by hand");
     fireEvent.change(screen.getByLabelText("Roles you want"), { target: { value: "Backend Engineer" } });
     fireEvent.keyDown(screen.getByLabelText("Roles you want"), { key: "Enter" });
-    fireEvent.click(screen.getByRole("button", { name: "Looks right, save it" }));
-    await screen.findByText("I'm on it.");
+    fireEvent.click(screen.getByRole("button", { name: "Looks right, go on" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save only, I will start it later" }));
+    await waitFor(() => expect(window.location.hash).toBe("#today"));
     expect((calls.filter((c) => c.method === "PUT").at(-1)?.body as { profile: { roles: string[] } }).profile.roles).toEqual(["Backend Engineer"]);
   });
 

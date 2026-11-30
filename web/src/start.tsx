@@ -1,7 +1,56 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { EMPTY_PROFILE, saveProfile, type Profile, type ProfileView, type Scope } from "./api.ts";
 import { CvInput, PlaceSearch, ProfileFields, ScopePick } from "./fields.tsx";
+import { fetchLimits, fetchRunBrief, saveAndStart, type Limits } from "./first-api.ts";
 import { RunSteps, useIntake } from "./intake.tsx";
+
+const plural = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
+
+/** The last step: what the first search does and what it uses, from the real limits; two buttons, one of which starts it. */
+function ReadyStep({ budget, hour, saving, problem, onStart, onOnly, onBack }: { budget: number | null; hour: number | null; saving: boolean; problem: string | null; onStart: () => void; onOnly: () => void; onBack: () => void }) {
+  const [limits, setLimits] = useState<Limits | null>(null);
+  const [model, setModel] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetchLimits().then((l) => alive && setLimits(l), () => undefined);
+    fetchRunBrief().then((r) => alive && setModel(r.model), () => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const n = limits?.budget ?? budget;
+  const offices = limits?.offices ?? null;
+  return (
+    <div className="card first">
+      <h2 className="big">Ready to look for your first jobs</h2>
+      <p className="muted">
+        newMonday now reads the job feeds and the job sites, keeps what is near you and your kind of role, and has golem {n === null ? "score the best of them" : n > 0 ? `score the best ${plural(n, "posting")}` : "score nothing (the limit is 0)"} against your profile. It takes a few minutes. You can watch it and stop it at any step.
+      </p>
+      <p className="cost">
+        <b>What this uses:</b> {n === null ? "model calls: one for each posting scored, plus one for the brief" : `about ${plural(n > 0 ? n + 1 : 0, "model call")}`}
+        {model ? ` on ${model}` : ""}
+        {offices === null ? "" : offices > 0 ? ` · up to ${plural(offices, "company page")} read for office addresses` : " · no company pages read for office addresses"} · no data leaves this machine except to golem and the job sites.
+      </p>
+      <div className="row">
+        <button className="btn" type="button" disabled={saving} onClick={onStart}>
+          Save my profile and start the first search
+        </button>
+        <button className="btn quiet" type="button" disabled={saving} onClick={onOnly}>
+          Save only, I will start it later
+        </button>
+        <button className="lnk" type="button" disabled={saving} onClick={onBack}>
+          Back to the profile
+        </button>
+      </div>
+      <p className="muted sm">After this, a search runs each night at {String(hour ?? 2).padStart(2, "0")}:00. Change the hour and the limits in Sources, Run.</p>
+      {problem ? (
+        <p className="steps bad" role="alert">
+          {problem}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * The first run: where you live, what kind of role, your CV. golem reads the CV and the profile it
@@ -16,7 +65,7 @@ export function StartScreen({ view, onSaved }: { view: ProfileView | null; onSav
   const [cv, setCv] = useState("");
   const [cvName, setCvName] = useState("");
   const [review, setReview] = useState<Profile | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [ready, setReady] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { state } = intake;
@@ -41,35 +90,28 @@ export function StartScreen({ view, onSaved }: { view: ProfileView | null; onSav
 
   const shown = review ?? (state.phase === "done" ? state.profile : null);
   const proposed = state.phase === "done" ? state.homePlace : "";
-  const confirm = async () => {
+  /** Save the profile; `start` also starts the first search. A search that did not start says why and the profile is still saved. */
+  const confirm = async (start: boolean) => {
     if (!shown) return;
     setSaving(true);
     setProblem(null);
     try {
-      await saveProfile({ home: place || proposed, scope, profile: shown, ...(state.phase === "done" ? { experience: state.experience } : {}) });
-      setSaved(true);
+      const first = await saveAndStart({ home: place || proposed, scope, profile: shown, ...(state.phase === "done" ? { experience: state.experience } : {}) }, start);
       onSaved();
+      if (start && first && !first.started) {
+        setProblem(`Your profile is saved. The first search did not start: ${first.why || "the server did not say why"}. You can start it from Sources, Run.`);
+        setSaving(false);
+        return;
+      }
+      window.location.hash = start ? "#sources" : "#today";
     } catch (err) {
       setProblem(err instanceof Error ? err.message : String(err));
     }
     setSaving(false);
   };
 
-  if (saved) {
-    return (
-      <div className="card done">
-        <h2 className="big">I'm on it.</h2>
-        <p className="lede">Your profile is saved. The Sources screen now measures from your home, and the title filter looks for your roles.</p>
-        <div className="row">
-          <a className="btn" href="#sources">
-            See what newMonday reads
-          </a>
-          <a className="lnk" href="#profile">
-            Review the profile
-          </a>
-        </div>
-      </div>
-    );
+  if (ready && shown) {
+    return <ReadyStep budget={view?.night.budget ?? null} hour={view?.night.hour ?? null} saving={saving} problem={problem} onStart={() => void confirm(true)} onOnly={() => void confirm(false)} onBack={() => (setReady(false), setProblem(null))} />;
   }
 
   return (
@@ -141,9 +183,9 @@ export function StartScreen({ view, onSaved }: { view: ProfileView | null; onSav
             </p>
           ) : null}
           <ProfileFields profile={shown} onChange={setReview} />
-          <p className="cmt">// nothing is saved as your profile until you press the button.</p>
-          <button className="btn" type="button" disabled={saving} onClick={() => void confirm()}>
-            {saving ? "Saving…" : "Looks right, save it"}
+          <p className="cmt">// nothing is saved as your profile until the last step.</p>
+          <button className="btn" type="button" onClick={() => setReady(true)}>
+            Looks right, go on
           </button>
         </div>
       ) : null}

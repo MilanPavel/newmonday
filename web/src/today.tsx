@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { fetchMatch, fetchToday, followNight, runNight, type Night, type Stats, type Today, type TodayMatch } from "./api.ts";
+import { fetchMatch, fetchToday, followNight, type Night, type Stats, type Today, type TodayMatch } from "./api.ts";
 import { BriefCard, NeedsYou, Problems } from "./brief-card.tsx";
+import { fetchRunBrief } from "./first-api.ts";
 import { MatchesPane, type Opened } from "./matches-pane.tsx";
 import { NightLine } from "./night-line.tsx";
 import { matchOf } from "./routes.ts";
@@ -55,6 +56,7 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
   const [failed, setFailed] = useState<string | null>(null);
   const [live, setLive] = useState<Night | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [missed, setMissed] = useState<{ at: string } | null>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
   const [reload, setReload] = useState(0);
   // A `#today/match/12` hash opens that match; an id that cannot be read is said in one line, not an error page.
@@ -87,12 +89,17 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
     if (ctl.signal.aborted || !alive.current) return;
     setLive(null);
     await load();
+    fetchRunBrief().then((r) => alive.current && setMissed(r.missed), () => undefined);
     setReload((n) => n + 1);
     onChange();
   }, [load, onChange]);
 
   useEffect(() => {
     alive.current = true;
+    fetchRunBrief().then(
+      (r) => alive.current && setMissed(r.missed),
+      () => undefined,
+    );
     fetchToday().then(
       (t) => {
         if (!alive.current) return;
@@ -133,20 +140,6 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
   const closeMatch = () => {
     setOpened(null);
     if (matchOf(window.location.hash) !== null) window.location.hash = "#today";
-  };
-
-  const run = async () => {
-    setError(null);
-    if (live?.status === "running") {
-      setError("A night is running already; the line above follows it and the page reads again when it ends.");
-      return;
-    }
-    try {
-      setLive(await runNight());
-      void follow();
-    } catch (e) {
-      setError(message(e));
-    }
   };
 
   if (!today) {
@@ -204,7 +197,7 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
         body={body}
         night={
           <>
-            <NightLine live={live} last={last} log={today.log} hour={today.hour} first={first} now={now} onRun={() => void run()} />
+            <NightLine live={live} last={last} hour={today.hour} first={first} now={now} problems={troubles.length} missed={running ? null : missed} />
             {!running && last ? <Problems list={troubles} /> : null}
           </>
         }
