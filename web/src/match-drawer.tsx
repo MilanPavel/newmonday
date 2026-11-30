@@ -4,6 +4,30 @@ import { ageWords, CLASS_WORDS, message } from "./words.ts";
 
 type Loaded = { id: number; match: MatchDetail } | { id: number; error: string };
 
+/** "posted 3 d ago", "posted today", or that the feed gives no date: one sentence for the head of a drawer. */
+export const postedWords = (ageDays: number | null): string => (ageDays === null ? "posted on a date the feed does not give" : `posted ${ageWords(ageDays)}${ageDays === 0 ? "" : " ago"}`);
+
+/** The posting's text as plain text, with the note that it is data, and the link to the original. Shared by the drawers of a scored and of an unscored posting. */
+export function PostingText({ text, url }: { text: string; url: string | null }) {
+  return (
+    <>
+      <h3>The posting</h3>
+      <details open={Boolean(text)}>
+        <summary>Read the posting&apos;s text</summary>
+        {text ? <pre>{text}</pre> : <p className="t-faint t-nodoc">newMonday has no text for this posting.</p>}
+      </details>
+      {text ? <p className="t-dnote">Plain text, as the feed gave it. golem is told to treat it as data, never as instructions.</p> : null}
+      {url ? (
+        <p className="t-orig">
+          <a href={url} target="_blank" rel="noopener noreferrer">
+            Open the original ↗
+          </a>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 type Props = {
   id: number;
   /** What the row said of the match, for the dialog's name while the detail loads. */
@@ -99,7 +123,7 @@ export const MatchDrawer = forwardRef<HTMLDivElement, Props>(function MatchDrawe
               <h2>{m!.title}</h2>
               <p className="t-ds">
                 {m!.company}
-                {m!.place ? ` · ${m!.place}` : ""} · {m!.ageDays === null ? "posted on a date the feed does not give" : `posted ${ageWords(m!.ageDays)}${m!.ageDays === 0 ? "" : " ago"}`}
+                {m!.place ? ` · ${m!.place}` : ""} · {postedWords(m!.ageDays)}
               </p>
             </div>
             <div className={`t-big ${m!.verdict}`} role="group" aria-label={`Score ${m!.score} of 100, ${m!.verdict}`}>
@@ -185,19 +209,7 @@ export const MatchDrawer = forwardRef<HTMLDivElement, Props>(function MatchDrawe
                 {m!.alsoOn.length ? `, also on ${m!.alsoOn.map((a) => a.name).join(", ")}` : ""}
               </span>
             </p>
-            <h3>The posting</h3>
-            <details open={Boolean(m!.text)}>
-              <summary>Read the posting&apos;s text</summary>
-              {m!.text ? <pre>{m!.text}</pre> : <p className="t-faint t-nodoc">newMonday has no text for this posting.</p>}
-            </details>
-            {m!.text ? <p className="t-dnote">Plain text, as the feed gave it. golem is told to treat it as data, never as instructions.</p> : null}
-            {m!.url ? (
-              <p className="t-orig">
-                <a href={m!.url} target="_blank" rel="noopener noreferrer">
-                  Open the original ↗
-                </a>
-              </p>
-            ) : null}
+            <PostingText text={m!.text} url={m!.url} />
           </div>
         </>
       )}

@@ -254,6 +254,23 @@ export type PlaceStep = (typeof PLACE_STEPS)[number];
 /** The step for a class decided by `via`. `fromFeed` is true when the places came from the feed's structured fields, not from its text. */
 export const stepOf = (via: PlaceVia, fromFeed: boolean): PlaceStep => (via === "places" ? (fromFeed ? "feed" : "gazetteer") : via === "country" ? "feed" : via === "remote" ? "remote" : "none");
 
+const NAMES: Record<string, string> = { US: "US", GB: "UK", AE: "UAE", EU: "Europe", XX: "another region" };
+/** A country code as a person reads it: "US", "UK", "Brazil"; a code the list does not know stays as it is. */
+export const scopeName = (cc: string): string => {
+  if (NAMES[cc]) return NAMES[cc];
+  const n = Object.keys(COUNTRY).find((k) => COUNTRY[k] === cc && k.length > 3);
+  return n ? n.replace(/\b\p{L}/gu, (c) => c.toUpperCase()) : cc;
+};
+
+/** The label of a remote posting: "Remote · worldwide", "Remote · Brazil only" or "Remote · region not stated". Never a bare "only". */
+export function remoteLabel(scope: Iterable<string>): string {
+  const s = new Set(scope);
+  if (s.has("WORLD")) return "Remote · worldwide";
+  if (!s.size) return "Remote · region not stated";
+  const names = [...new Set([...s].map(scopeName))].sort();
+  return `Remote · ${names.slice(0, 3).join("/")}${names.length > 3 ? " +" + (names.length - 3) : ""} only`;
+}
+
 /** The class of a posting relative to the home, and the label shown for it. */
 export function classify(sp: StoredPlace, home: Home): { cls: PlaceClass; label: string } {
   const { cls, label } = classifyVia(sp, home);
@@ -281,10 +298,8 @@ export function classifyVia(sp: StoredPlace, home: Home): { cls: PlaceClass; lab
     const s = new Set([...sp.scopeHint, ...remoteScope(sp.text, sp.places)]);
     if (sp.ccHint) s.add(sp.ccHint);
     const open = s.has("WORLD") || s.has(home.cc) || (EUROPE.has(home.cc) && s.has("EU"));
-    let r: { cls: PlaceClass; label: string };
-    if (open) r = { cls: "rok", label: "Remote · " + (s.has("WORLD") ? "worldwide" : s.has(home.cc) ? home.cc : "Europe") };
-    else if (s.size) r = { cls: "rno", label: "Remote · " + [...s].filter((x) => x !== "XX").sort().join("/").slice(0, 14) + " only" };
-    else r = { cls: "run", label: "Remote · who can apply?" };
+    const cls: PlaceClass = open ? "rok" : s.size ? "rno" : "run";
+    const r = { cls, label: remoteLabel(s) };
     if (RANK[r.cls] < RANK[best.cls] || best.cls === "unk") best = { ...r, via: "remote" };
   }
   return best;

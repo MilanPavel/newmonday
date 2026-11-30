@@ -135,6 +135,20 @@ export function matchDetail(db: Database, posting: number, now: Date): MatchDeta
   return { ...shape(row, now, alsoFound(db, [posting])), reasons: list(r.reasons), gaps: list(gaps), text, adClosed: adClosed === 1, judged: judgedOf(judged) };
 }
 
+/** A posting as the feed gave it: what the drawer of a posting that has no score yet shows. The text is data, never read as anything else. */
+export type PostingDetail = { id: number; title: string; company: string; place: string; url: string | null; postedAt: string | null; ageDays: number | null; sourceName: string; text: string; remote: boolean; scored: boolean };
+
+/** One open or closed posting a person may see (the shared ones and their own), with or without a score. */
+export function postingDetail(db: Database, id: number, now: Date): PostingDetail {
+  const r = db
+    .query(`SELECT p.id, p.title, p.company, p.place_label AS place, p.url, p.posted_at AS postedAt, p.feed, p.text, p.remote,
+      EXISTS (SELECT 1 FROM matches m WHERE m.posting = p.id AND m.person = ${PERSON}) AS scored
+      FROM postings p WHERE p.id = ? AND (p.owner IS NULL OR p.owner = ${PERSON})`)
+    .get(id) as { id: number; title: string; company: string; place: string; url: string; postedAt: string | null; feed: string; text: string; remote: number | null; scored: number } | null;
+  if (!r) throw new Refused("no such posting", 404);
+  return { id: r.id, title: r.title, company: r.company, place: r.place, url: safeUrl(r.url ?? ""), postedAt: r.postedAt, ageDays: ageOf(r.postedAt, now), sourceName: feedName(r.feed), text: r.text ?? "", remote: r.remote === 1, scored: r.scored === 1 };
+}
+
 /** The stored judgments of a "new" score; null when there are none or they do not read. */
 function judgedOf(stored: string): Judged | null {
   try {

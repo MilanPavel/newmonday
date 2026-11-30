@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createApp } from "./app.ts";
-import { estimate, estimateKit, postingsInArea, refreshEstimates } from "./area.ts";
+import { AWAY_CAP, estimate, estimateKit, postingsInArea, refreshEstimates, remoteAway } from "./area.ts";
 import { openDb } from "./db.ts";
 import type { GolemHub } from "./golem/hub.ts";
 import type { GolemRuns, RunEvent, WorkflowName } from "./golem/types.ts";
@@ -37,14 +37,14 @@ class Runs implements GolemRuns {
 }
 
 let n = 0;
-type Seed = { title: string; text?: string; remote?: boolean; lat?: number; lon?: number; how?: string; city?: string; cityLat?: number; cityLon?: number; closed?: boolean };
+type Seed = { title: string; text?: string; remote?: boolean; cls?: string; lat?: number; lon?: number; how?: string; city?: string; cityLat?: number; cityLon?: number; closed?: boolean };
 function seed(db: Database, o: Seed): number {
   n++;
   const places = o.city ? [{ city: o.city, cc: "CZ", lat: o.cityLat ?? null, lon: o.cityLon ?? null }] : [];
   const r = db
     .query(`INSERT INTO postings (feed, feed_id, source, company, title, url, place_label, scope_class, prescore, text, first_seen, last_seen, closed_at, remote, lat, lon, place_how, places)
-      VALUES ('remotive', ?, '', ?, ?, ?, ?, 'near', 88, ?, '2026-11-20T00:00:00Z', '2026-11-30T00:00:00Z', ?, ?, ?, ?, ?, ?)`)
-    .run(`f${n}`, `Co ${n}`, o.title, `https://jobs.example.test/${n}`, o.city ?? "", o.text ?? "", o.closed ? "2026-11-30T00:00:00Z" : null, o.remote ? 1 : 0, o.lat ?? null, o.lon ?? null, o.how ?? "", JSON.stringify(places));
+      VALUES ('remotive', ?, '', ?, ?, ?, ?, ?, 88, ?, '2026-11-20T00:00:00Z', '2026-11-30T00:00:00Z', ?, ?, ?, ?, ?, ?)`)
+    .run(`f${n}`, `Co ${n}`, o.title, `https://jobs.example.test/${n}`, o.city ?? "", o.cls ?? "near", o.text ?? "", o.closed ? "2026-11-30T00:00:00Z" : null, o.remote ? 1 : 0, o.lat ?? null, o.lon ?? null, o.how ?? "", JSON.stringify(places));
   return Number(r.lastInsertRowid);
 }
 
@@ -101,6 +101,66 @@ describe("the quick estimate", () => {
   });
   test("what I want next adds a little", () => {
     expect(estimate("Data Platform Engineer", "", kit({ next: "more platform work" }))).toBe(estimate("Data Platform Engineer", "", kit()) + 4);
+  });
+});
+
+describe("a remote job closed to the person's country", () => {
+  const kit = estimateKit({ ...EMPTY_PROFILE, ...PROFILE }, PROFILE.roles);
+  test("remoteAway: a scope that leaves the home out, or a title that names another place", () => {
+    expect(remoteAway("Data Engineer", "rno", "CZ")).toBe(true);
+    expect(remoteAway("Data Engineer", "rok", "CZ")).toBe(false);
+    expect(remoteAway("Data Engineer", "run", "CZ")).toBe(false);
+    expect(remoteAway("Data Engineer - Brazil/Remote", "run", "CZ")).toBe(true);
+    expect(remoteAway("Data Engineer (US only)", "rok", "CZ")).toBe(true);
+    expect(remoteAway("Data Engineer, Remote Europe", "rok", "CZ")).toBe(false);
+    expect(remoteAway("Data Engineer, Remote Europe", "rok", "US")).toBe(true);
+    expect(remoteAway("Data Engineer - Czechia or Brazil", "run", "CZ")).toBe(false);
+    expect(remoteAway("Data Engineer, worldwide", "run", "CZ")).toBe(false);
+  });
+  test("the estimate is held at unlikely", () => {
+    expect(estimate("Data Engineer - Brazil/Remote", "", kit)).toBeGreaterThan(AWAY_CAP);
+    expect(estimate("Data Engineer - Brazil/Remote", "", kit, true)).toBe(AWAY_CAP);
+    expect(estimate("Barista", "", kit, true)).toBeLessThanOrEqual(AWAY_CAP);
+  });
+  test("the area ranks them after the open unscored ones, and says so", async () => {
+    const w = setup();
+    await w.confirm();
+    const brazil = seed(w.db, { title: "Data Engineer - Brazil/Remote", remote: true, cls: "rno", how: "" });
+    const open = seed(w.db, { title: "Data Engineer", remote: true, cls: "rok" });
+    const scored = seed(w.db, { title: "Barista", remote: true, cls: "rno" });
+    w.score(scored, 60);
+    const r = (await w.call("GET", "/api/postings/area?remote=1")).body;
+    expect(r.remote.map((p: any) => p.id)).toEqual([scored, open, brazil]);
+    const away = r.remote.find((p: any) => p.id === brazil);
+    expect(away).toMatchObject({ away: true, estimate: AWAY_CAP });
+    expect(r.remote.find((p: any) => p.id === open)).toMatchObject({ away: false, estimate: 88 });
+  });
+  test("a new rule version works every estimate out again", async () => {
+    const w = setup();
+    await w.confirm();
+    const id = seed(w.db, { title: "Data Engineer", remote: true, cls: "rno" });
+    refreshEstimates(w.db);
+    // an estimate made before the rule: 88, and a profile signature without a rule version
+    w.db.query("UPDATE postings SET estimate = 88 WHERE id = ?").run(id);
+    const old = JSON.parse((w.db.query("SELECT value FROM meta WHERE key = 'estimate'").get() as { value: string }).value) as Record<string, unknown>;
+    delete old["rules"];
+    w.db.query("UPDATE meta SET value = ? WHERE key = 'estimate'").run(JSON.stringify(old));
+    refreshEstimates(w.db);
+    expect((w.db.query("SELECT estimate FROM postings WHERE id = ?").get(id) as { estimate: number }).estimate).toBe(AWAY_CAP);
+  });
+});
+
+describe("GET /api/postings/:id", () => {
+  test("the posting as the feed gave it, with or without a score; none for a missing one", async () => {
+    const w = setup();
+    await w.confirm();
+    const id = seed(w.db, { title: "Data Engineer", text: "Plain text <b>kept as text</b>" });
+    const r = await w.call("GET", `/api/postings/${id}`);
+    expect(r.status).toBe(200);
+    expect(r.body.posting).toMatchObject({ id, title: "Data Engineer", text: "Plain text <b>kept as text</b>", url: `https://jobs.example.test/${n}`, scored: false, sourceName: expect.any(String) });
+    w.score(id, 70);
+    expect((await w.call("GET", `/api/postings/${id}`)).body.posting.scored).toBe(true);
+    expect((await w.call("GET", "/api/postings/99999")).status).toBe(404);
   });
 });
 

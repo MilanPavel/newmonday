@@ -436,6 +436,18 @@ describe("classes", () => {
     expect(p(49.7, 14.4)).toBe("cz"); // about 40 km south
   });
 
+  test("the label of a remote posting names the limit, or says there is none or that it is not stated; never a bare only", () => {
+    expect(classOf("Remote, Brazil", true).label).toBe("Remote · Brazil only");
+    expect(classOf("Remote", true, { scopeHint: ["US"] }).label).toBe("Remote · US only");
+    expect(classOf("Remote", true, { scopeHint: ["US", "BR"] }).label).toBe("Remote · Brazil/US only");
+    expect(classOf("Remote", true, { scopeHint: ["XX"] }).label).toBe("Remote · another region only");
+    expect(classOf("Remote", true, { scopeHint: ["GB", "US", "BR", "CA", "MX"] }).label).toBe("Remote · Brazil/Canada/Mexico +2 only");
+    expect(classOf("Remote, worldwide", true)).toEqual({ cls: "rok", label: "Remote · worldwide" });
+    expect(classOf("Remote", true)).toEqual({ cls: "run", label: "Remote · region not stated" });
+    expect(classOf("Remote, Czechia", true)).toEqual({ cls: "rok", label: "Remote · Czech Republic only" });
+    for (const t of ["Remote", "Remote, Brazil", "Remote, US", "Remote, LATAM"]) expect(classOf(t, true).label).not.toMatch(/·\s+only|who can apply|\?/);
+  });
+
   test("remote: open to the home country (rok), who may apply unclear (run), not open (rno)", () => {
     expect(classOf("Remote", true, { scopeHint: ["WORLD"] }).cls).toBe("rok");
     expect(classOf("Remote, Czech Republic", true).cls).toBe("rok");
@@ -538,6 +550,17 @@ describe("the table of postings", () => {
     upsertPosting(db, posting({ feedId: "1", place: { text: "Maslak", remote: null } }), "acme", 1, "t", person());
     const r = db.query("SELECT scope_class AS c, place_raw AS raw, unread FROM postings").get() as { c: string; raw: string; unread: string };
     expect(r).toEqual({ c: "unk", raw: "Maslak", unread: '["Maslak"]' });
+  });
+
+  test("a label made by the old wording is made again when the app starts (the label version is in the home signature)", () => {
+    const db = openDb(":memory:");
+    upsertPosting(db, posting({ feedId: "1", place: { text: "Remote", remote: true, scopeHint: ["US"] } }), "acme", 1, "t", person());
+    syncHome(db, resolveHome(db));
+    db.query("UPDATE postings SET place_label = 'Remote · only'").run();
+    const sig = (db.query("SELECT value FROM meta WHERE key = 'home'").get() as { value: string }).value;
+    db.query("UPDATE meta SET value = ? WHERE key = 'home'").run(sig.replace(/^L\d+\|/, ""));
+    expect(syncHome(db, resolveHome(db))).toBe(true);
+    expect((db.query("SELECT place_label AS l FROM postings").get() as { l: string }).l).toBe("Remote · US only");
   });
 
   test("home: the default is Prague, near; one row in people replaces it, and classes follow", () => {
