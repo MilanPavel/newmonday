@@ -433,7 +433,7 @@ function Reasons({ p, cc }: { p: Reasoning; cc: string }) {
       <p className="p">
         {p.golem ? (
           <>
-            Scored <b>{p.golem.score}</b> ({p.golem.verdict}){p.golem.stale ? ", on an older profile" : ""}. <a href="#today/matches">Open it in Today</a>
+            Scored <b>{p.golem.score}</b> ({p.golem.verdict}){p.golem.stale ? ", on an older profile" : ""}. <a href="#today">Open Today</a>
           </>
         ) : pre.candidate ? (
           "Not scored yet: a candidate for tonight."
