@@ -172,6 +172,7 @@ function Counts({ s, set }: { s: RunStage; set: RunSettings }) {
   }
   if (s.key === "pick") {
     const np = notPicked(s);
+    const country = typeof s.detail["country"] === "string" && s.detail["country"] ? s.detail["country"] : "your country";
     return (
       <>
         <div className="rn-kv">
@@ -193,6 +194,17 @@ function Counts({ s, set }: { s: RunStage; set: RunSettings }) {
             </span>
           ) : null}
         </div>
+        {n("near") + n("country") + n("remote") + n("elsewhere") > 0 ? (
+          <div className="rn-live" aria-label="Postings by place and how many were picked from each">
+            <span>
+              <b>{fmt(n("near"))}</b> near home, <b>{fmt(n("country"))}</b> in {country}, <b>{fmt(n("remote"))}</b> remote, <b>{fmt(n("elsewhere"))}</b> elsewhere
+            </span>
+            <br />
+            <span>
+              picked <b>{fmt(n("pickedNear"))}</b> near home, <b>{fmt(n("pickedCountry"))}</b> in {country}, <b>{fmt(n("pickedRemote"))}</b> remote, <b>{fmt(n("pickedElsewhere"))}</b> elsewhere
+            </span>
+          </div>
+        ) : null}
         {np.length ? (
           <div className="rn-live">
             not picked, top reasons: {np.map((r) => `${r.text} ${fmt(r.count)}`).join(" · ")} · <a href="#sources/postings">see the postings</a>

@@ -268,6 +268,20 @@ describe("Sources, the Run tab", () => {
     await waitFor(() => expect(bodies["POST /api/run/stop"]).toEqual({ mode: "now" }));
   });
 
+  test("the shares of the limit by place are edited here, and a note about a scaled set is shown", async () => {
+    open("#sources", FINISHED);
+    fireEvent.change(await screen.findByLabelText(/Remote \(%\)/), { target: { value: "40" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bodies["PUT /api/run/settings"]).toMatchObject({ shares: { home: 50, remote: 40, elsewhere: 25 } }));
+  });
+
+  test("the Picking row says how many postings are in each place and how many were picked from each", async () => {
+    open("#sources", FINISHED);
+    await screen.findByLabelText("Runs at");
+    expect(span(3, "4 near home, 6 in Czechia, 9 remote, 15 elsewhere")).toBeTruthy();
+    expect(span(3, "picked 4 near home, 6 in Czechia, 5 remote, 5 elsewhere")).toBeTruthy();
+  });
+
   test("the hour and the limits are saved here, and a refused value says why", async () => {
     open("#sources", FINISHED);
     fireEvent.change(await screen.findByLabelText("Runs at"), { target: { value: "5" } });

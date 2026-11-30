@@ -674,6 +674,15 @@ CREATE TABLE jobs (
 );
 `,
   },
+  {
+    // 22.26.3. How the night's limit is shared between places: near home plus the country, remote, everywhere else (three numbers that sum to 100).
+    id: 24,
+    sql: `
+ALTER TABLE people ADD COLUMN pick_home INTEGER NOT NULL DEFAULT 50;
+ALTER TABLE people ADD COLUMN pick_remote INTEGER NOT NULL DEFAULT 25;
+ALTER TABLE people ADD COLUMN pick_elsewhere INTEGER NOT NULL DEFAULT 25;
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */
