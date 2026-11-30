@@ -11,7 +11,8 @@ const FEEDS = [
   { feed: "remoteok", name: "Remote OK", group: "remote", kind: "whole board", status: "bad", message: "Did not answer: 429.", followed: 0, last: { ...run, answered: 0, asked: 1, failed: true }, lastGoodAt: null, open: 8, classes: classes({ rok: 8 }), added: 0, closed: 0, duplicates: 0, nights },
   { feed: "personio", name: "Personio", group: "boards", kind: "per company", status: "unread", message: null, followed: 0, last: null, lastGoodAt: null, open: 0, classes: classes(), added: 0, closed: 0, duplicates: 0, nights },
 ];
-const MCP = { cap: 6, maxCap: 6, keepDays: 30, sites: [{ id: "startupjobs", feed: "mcp:startupjobs", name: "Test Jobs", url: "https://jobs.example.test", enabled: true, lastSearchAt: "2026-11-30T01:00:00Z", lastStatus: "failed", lastReason: "the site did not answer", finds: 2, matches: 1, searchedToday: 1, remainingToday: 5 }] };
+const MCP_BASE = { cap: 6, maxCap: 6, keepDays: 30, sites: [{ id: "startupjobs", feed: "mcp:startupjobs", name: "Test Jobs", url: "https://jobs.example.test", enabled: true, lastSearchAt: "2026-11-30T01:00:00Z", lastStatus: "failed", lastReason: "the site did not answer", finds: 2, matches: 1, searchedToday: 1, remainingToday: 5 }] };
+const MCP: typeof MCP_BASE & { researcher?: string } = MCP_BASE;
 const OVERVIEW = (scope = "near") => ({
   home: { place: "Prague, Czechia", cc: "CZ", lat: 50.0755, lon: 14.4378, radiusKm: 30, scope: "near", isDefault: true },
   scope,
@@ -71,6 +72,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  delete MCP.researcher;
   vi.unstubAllGlobals();
   window.location.hash = "";
 });
@@ -157,6 +159,32 @@ describe("Sources, job sites", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("was not switched on: boom");
     expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
     await audit(container);
+  });
+});
+
+describe("Sources, the researcher", () => {
+  const WORDS = /golem.s researcher may not use the web: allow web_search and web_fetch in golem/;
+
+  test("a researcher that may not use the web is a problem on the job sites and in last night's list, with the link to what to allow", async () => {
+    MCP.researcher = "refused";
+    const { container, unmount } = open("#sources/sites");
+    const note = await screen.findByText(WORDS);
+    const link = within(note.closest("p")!).getByRole("link", { name: /golem\/README\.md/ });
+    expect(link.getAttribute("href")).toContain("golem/README.md#let-the-researcher-use-the-web");
+    await audit(container);
+    unmount();
+    open("#sources");
+    expect(await screen.findByText(WORDS)).toBeTruthy();
+  });
+
+  test("it says nothing when the researcher works or is not known yet", async () => {
+    for (const state of ["ok", "unknown", undefined]) {
+      if (state) MCP.researcher = state;
+      const { unmount } = open("#sources/sites");
+      await screen.findByRole("switch", { name: "Search Test Jobs" });
+      expect(screen.queryByText(WORDS)).toBeNull();
+      unmount();
+    }
   });
 });
 

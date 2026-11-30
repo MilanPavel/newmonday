@@ -85,8 +85,8 @@ class PrepRuns implements GolemRuns {
     }
   }
   /** Wait at the review: the run says so and holds the draft. */
-  wait() {
-    this.reviews = [REVIEW];
+  wait(review: Review = REVIEW) {
+    this.reviews = [review];
     this.emit({ kind: "state", state: "input-required", error: null });
   }
   async *events(): AsyncGenerator<RunEvent> {
@@ -344,7 +344,7 @@ describe("start", () => {
 });
 
 describe("the wait and the three answers", () => {
-  async function waiting(s: ReturnType<typeof setup>, questions?: unknown) {
+  async function waiting(s: ReturnType<typeof setup>, questions?: unknown, review?: Review) {
     await s.ready();
     const r = await s.prepare(questions);
     const id = r.body.preparation.id as number;
@@ -353,7 +353,7 @@ describe("the wait and the three answers", () => {
     s.runs.emit({ kind: "step", key: "research", title: "Research the company", status: "running" });
     s.runs.emit({ kind: "step", key: "research", title: "Research the company", status: "done" });
     s.runs.emit({ kind: "step", key: "draft", title: "Write the draft", status: "done" });
-    s.runs.wait();
+    s.runs.wait(review);
     await until(() => f.last()?.status === "waiting", "the review");
     return { id, f };
   }
@@ -374,6 +374,18 @@ describe("the wait and the three answers", () => {
     s.runs.emit({ kind: "state", state: "canceled", error: null });
     await f.done;
     expect(id).toBe(1);
+  });
+
+  test("a draft written without research because the researcher may not use the web says so, in place of the research", async () => {
+    const s = setup();
+    const { f } = await waiting(s, undefined, { ...REVIEW, draft: { ...DRAFT, research: "", researcher: "refused" } });
+    expect(f.last()).toMatchObject({ status: "waiting", research: "", researcher: "refused" });
+    expect((await s.call("GET", "/api/health")).body.researcher).toBe("refused");
+    expect((await s.call("GET", `/api/studio/${s.posting}`)).body.preparation.researcher).toBe("refused");
+    // A draft with research is "ok" whatever the last run said.
+    const ok = setup();
+    const w = await waiting(ok);
+    expect(w.f.last()).toMatchObject({ research: RESEARCH, researcher: "ok" });
   });
 
   test("Keep it: golem is told approve, and the kept draft is stored with the research", async () => {
@@ -498,7 +510,7 @@ describe("cancel, failure, no golem and reload", () => {
     const s = setup({ hub: NO_GOLEM });
     await s.ready();
     const screen = await s.call("GET", `/api/studio/${s.posting}`);
-    expect(screen.body.golem).toEqual({ available: false, reason: "this server was started without golem" });
+    expect(screen.body.golem).toEqual({ available: false, reason: "this server was started without golem", researcher: "unknown" });
     expect(screen.body).toMatchObject({ hasCv: true, confirmed: true });
     const r = await s.prepare();
     expect(r.status).toBe(503);

@@ -1015,7 +1015,7 @@ describe("the searches cap", () => {
     expect(more.sites.map((s) => s.status)).toEqual(["done", "done"]);
     const third = await after(shift);
     expect(third.sites.map((s) => [s.status, s.capped])).toEqual([["skipped", true], ["skipped", true]]);
-    expect(third.sites[0]!.reason).toBe(`today's cap of 3 searches on this site is reached; nights and "Search more sources" share it, and it starts again tomorrow`);
+    expect(third.sites[0]!.reason).toBe(`today's cap of 3 searches on this site is reached; nights and "Search more sources" share it, and it starts again tomorrow; you can raise today's limit in Profile → Night shift`);
     expect(runs.searched).toHaveLength(4);
     expect(mcpView(db, clock.now()).sites.map((s) => [s.searchedToday, s.remainingToday])).toEqual([[3, 0], [3, 0]]);
     // The next day it starts again.

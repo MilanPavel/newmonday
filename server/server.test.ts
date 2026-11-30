@@ -37,7 +37,7 @@ describe("api", () => {
   };
 
   test("health", async () => {
-    expect(await get("/api/health")).toEqual({ status: 200, body: { ok: true } });
+    expect(await get("/api/health")).toEqual({ status: 200, body: { ok: true, researcher: "unknown" } });
   });
 
   test("stats are zeros at first", async () => {

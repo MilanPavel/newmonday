@@ -7,12 +7,15 @@ import type { GolemRuns } from "./golem/types.ts";
 import { dueCompanies, findOffices, OFFICES_TIMEOUT_MS, type OfficesRead } from "./offices.ts";
 import { officeQuery, placePostings, postingQuery, streetAddressIn } from "./placing.ts";
 import { PERSON } from "./profile.ts";
+import { REFUSED_LINE } from "./researcher.ts";
 
 /** What one night may spend on places. The geocoder is a shared public service: a few requests a night, never a bulk run. */
 export type PlacesCaps = { companies: number; geocodes: number };
 export const DEFAULT_CAPS: PlacesCaps = { companies: 5, geocodes: 30 };
 
-export type PlacesResult = { status: "done" | "skipped"; note: string };
+/** What the night's offices reading did: offices kept, companies read, one refused (golem's researcher may not use the web) or failed (the first reason). */
+export type OfficesTally = { found: number; read: number; refused: boolean; failed: string };
+export type PlacesResult = { status: "done" | "skipped"; note: string; offices: OfficesTally };
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -61,6 +64,7 @@ export async function placesStep(d: { db: Database; hub: GolemHub; geocoder: Geo
   const lines: string[] = [];
   let read = 0;
   let asked = 0;
+  const tally: OfficesTally = { found: 0, read: 0, refused: false, failed: "" };
   try {
     // 1. Offices: golem reads the public pages of a few companies, once each.
     const due = caps.companies > 0 ? dueCompanies(db, d.now(), caps.companies) : [];
@@ -74,9 +78,19 @@ export async function placesStep(d: { db: Database; hub: GolemHub; geocoder: Geo
       const failed: OfficesRead[] = [];
       for (const company of runs ? due : []) {
         const res = await findOffices(db, runs as GolemRuns, company, d.now, d.officesTimeoutMs ?? OFFICES_TIMEOUT_MS);
+        // The first refusal ends the reading for the night: every other company would be refused the same, and none is recorded.
+        if (res.refused) {
+          tally.refused = true;
+          break;
+        }
         if (res.error) failed.push(res);
-        else read++;
+        else {
+          read++;
+          tally.found += res.offices;
+        }
       }
+      tally.read = read;
+      if (failed.length) tally.failed = failed[0]!.error ?? "";
       if (failed.length) lines.push(`offices not read for ${failed.map((f) => `${f.company} (${f.error})`).join("; ")}`.slice(0, 400));
     }
 
@@ -127,10 +141,12 @@ export async function placesStep(d: { db: Database; hub: GolemHub; geocoder: Geo
 
     // 3. Every posting placed again, from what is known.
     const pointed = placePostings(db, d.now());
+    // The refusal comes first: it is what the person has to act on. The rest of the step still ran (it needs no web).
     const head = `${read} ${read === 1 ? "company" : "companies"} read for offices, ${asked} places looked up${asked ? ` (cap ${caps.geocodes})` : ""}, ${pointed} postings with a point`;
-    return { status: "done", note: [head, ...lines].join("; ") };
+    const note = (tally.refused ? [`offices not read: ${REFUSED_LINE}`, head, ...lines] : [head, ...lines]).join("; ");
+    return { status: tally.refused && read === 0 ? "skipped" : "done", note, offices: tally };
   } catch (e) {
     // Not even the placing worked: the night goes on and says so in one line.
-    return { status: "skipped", note: `places not done: ${reason(e)}${lines.length ? `; ${lines.join("; ")}` : ""}` };
+    return { status: "skipped", note: `places not done: ${reason(e)}${lines.length ? `; ${lines.join("; ")}` : ""}`, offices: tally };
   }
 }

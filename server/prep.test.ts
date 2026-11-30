@@ -247,7 +247,7 @@ describe("a date starts the pack", () => {
     const asked = await away.call("POST", "/api/prep/packs", { application: id });
     expect(asked.status).toBe(200);
     expect(asked.body.pack.status).toBe("waiting");
-    expect(asked.body.golem).toEqual({ available: false, reason: "golem is not running here" });
+    expect(asked.body.golem).toEqual({ available: false, reason: "golem is not running here", researcher: "unknown" });
     // golem comes back
     const back = setup();
     const c = await back.card();
@@ -428,8 +428,26 @@ describe("the pack's parts and the Ready bar", () => {
     await settle();
     const view = (await call("GET", `/api/prep/packs/${pack}`)).body.pack;
     expect(view.status).toBe("ready");
-    expect(view.missing).toEqual([{ part: "research", reason: "the search tool is down" }]);
+    expect(view.missing).toEqual([{ part: "research", reason: "the search tool is down", kind: "failed" }]);
     expect(view.ready.items.find((i: any) => i.key === "company")).toMatchObject({ state: "no", label: "company not read" });
+  });
+
+  test("a pack whose research golem's researcher was refused says why in plain words, and the golem state remembers it", async () => {
+    const { call, card, interview, runs, settle } = setup();
+    runs.outputs["prep_pack"] = { ...WRITTEN, status: "partial", missing: [{ part: "research", reason: "a helper cannot ask for approval: this call needs it", kind: "refused" }], research: "", facts: [], sources: [], process: [WRITTEN.process[1]], money: [WRITTEN.money[0]], questions: [WRITTEN.questions[0]] };
+    const { id } = await card();
+    expect((await call("GET", "/api/health")).body).toEqual({ ok: true, researcher: "unknown" });
+    const pack = (await interview(id)).body.applications[0].pack.id;
+    await settle();
+    const got = await call("GET", `/api/prep/packs/${pack}`);
+    expect(got.body.pack.missing).toEqual([{ part: "research", reason: "golem's researcher may not use the web: allow web_search and web_fetch in golem", kind: "refused" }]);
+    expect((await call("GET", "/api/prep")).body.golem.researcher).toBe("refused");
+    expect((await call("GET", "/api/health")).body).toEqual({ ok: true, researcher: "refused" });
+    // A pack the researcher did read says "ok" again.
+    runs.outputs["prep_pack"] = WRITTEN;
+    await call("POST", `/api/prep/packs/${pack}/refresh`, {});
+    await settle();
+    expect((await call("GET", "/api/health")).body.researcher).toBe("ok");
   });
 
   test("readContent keeps text and numbers only and drops what a source list cannot back", () => {
@@ -618,7 +636,7 @@ describe("without a posting, the list and the one-pager", () => {
     const list = (await call("GET", "/api/prep")).body;
     expect(list.upcoming.map((u: any) => [u.company, u.daysTo])).toEqual([["Cedar", 2], ["Birchfield", 6]]);
     expect(list.undated.map((u: any) => u.company).sort()).toEqual(["Birch"]);
-    expect(list.golem).toEqual({ available: true, reason: null });
+    expect(list.golem).toEqual({ available: true, reason: null, researcher: "ok" });
     expect(list.upcoming[0].pack).toMatchObject({ status: "ready" });
     expect((await call("POST", "/api/prep/packs", {})).status).toBe(400);
     expect((await call("POST", "/api/prep/packs", { application: 999 })).status).toBe(404);

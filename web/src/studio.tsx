@@ -13,6 +13,7 @@ import {
   type StudioInfo,
 } from "./api.ts";
 import { RunSteps } from "./intake.tsx";
+import { ResearcherRefused } from "./researcher.tsx";
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -139,7 +140,7 @@ function Research({ view, final }: { view: PrepView; final: boolean }) {
         <h3 className="ptitle grow">What golem found about {view.company || "the company"}</h3>
         {final && view.research ? <Copy text={view.research} what="the research" /> : null}
       </div>
-      {view.research ? <p className="research">{view.research}</p> : <p className="faint">golem gave no research.</p>}
+      {view.research ? <p className="research">{view.research}</p> : view.researcher === "refused" ? <p className="faint" role="status"><ResearcherRefused /></p> : <p className="faint">golem gave no research.</p>}
       {links.length ? (
         <>
           <h3 className="ptitle">Sources</h3>

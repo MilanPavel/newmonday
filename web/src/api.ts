@@ -352,6 +352,8 @@ export type PrepView = {
   questions: string[];
   steps: { key: string; title: string; status: string }[];
   research: string;
+  /** "refused": golem's researcher may not use the web, so there is no research. */
+  researcher?: "ok" | "refused";
   links: string[];
   draft: Draft | null;
   changedCv: { text: string; unplaced: number[] } | null;
@@ -428,6 +430,8 @@ export type Night = {
   startedAt: string;
   finishedAt: string | null;
   steps: NightStep[];
+  /** What the offices reading adds to the night's line ("2 offices found", "offices not read: …"); "" or absent when there is nothing to say. */
+  officesLine?: string;
   feeds: number;
   added: number;
   picked: number;

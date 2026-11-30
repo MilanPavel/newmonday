@@ -3,6 +3,7 @@ import { dayOf, interviewOf, Refused, type Interview } from "./applications.ts";
 import { awaitRun } from "./golem/await.ts";
 import { GolemUnavailable, type GolemHub } from "./golem/hub.ts";
 import { personUser } from "./golem/select.ts";
+import { noteResearcher, REFUSED_WORDS } from "./researcher.ts";
 import { profileFor, scrub, scrubAll, secretsOf, type Secrets } from "./privacy.ts";
 import { ensurePerson, PERSON } from "./profile.ts";
 import { finishRun } from "./scoring.ts";
@@ -40,7 +41,8 @@ export type Content = {
   askThem: string[];
   money: { kind: "posting" | "public" | "say"; text: string; source: number | null }[];
 };
-export type Missing = { part: "research" | "stories"; reason: string };
+/** `kind: "refused"`: golem's researcher may not use the web (the pack is not at fault). */
+export type Missing = { part: "research" | "stories"; reason: string; kind?: "failed" | "refused" };
 export type Step = { key: string; title: string; status: string };
 
 export type QuestionView = { id: number; text: string; rank: number; why: Why[]; addedBy: "golem" | "you"; practised: number; state: QState; lastPractised: string | null };
@@ -575,7 +577,12 @@ export class PrepBuilder {
       this.set(id, { status: "failed", error: "golem finished, but what it returned is not a prep pack" });
       return;
     }
-    const missing: Missing[] = (Array.isArray(raw["missing"]) ? raw["missing"] : []).filter(isObj).map((m) => ({ part: "research" as const, reason: text(m["reason"], 300) || "the research failed" }));
+    const missing: Missing[] = (Array.isArray(raw["missing"]) ? raw["missing"] : []).filter(isObj).map((m): Missing => (m["kind"] === "refused" ? { part: "research", reason: REFUSED_WORDS, kind: "refused" } : { part: "research", reason: text(m["reason"], 300) || "the research failed", kind: "failed" }));
+    // What the run says of the researcher is remembered (a usual pack researches nothing and says nothing).
+    if (r.kind === "posting") {
+      if (missing.some((m) => m.kind === "refused")) noteResearcher(this.db, "refused");
+      else if (!missing.some((m) => m.part === "research")) noteResearcher(this.db, "ok");
+    }
     const research = text(raw["research"], 8000);
     this.save(id, content, research, missing);
     finishRun(this.db, run, "completed", null, { questions: content.questions.length }, this.now());

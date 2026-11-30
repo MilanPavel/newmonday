@@ -1,3 +1,4 @@
+import { ResearcherRefused } from "./researcher.tsx";
 import { CityMap, NightChart, citiesIn } from "./sources-charts.tsx";
 import type { FeedRow, FunnelStep, Overview, Scope } from "./sources-api.ts";
 import { fmt, scopeLabel, Status, tookShort } from "./sources-ui.tsx";
@@ -87,6 +88,13 @@ export function OverviewTab({ data, scope, openFeed }: { data: Overview; scope: 
                 </a>
               </li>
             ))}
+            {data.mcp.researcher === "refused" ? (
+              <li>
+                <span className="hmsg">
+                  <b>Researcher</b> <ResearcherRefused />
+                </span>
+              </li>
+            ) : null}
           </ul>
         )}
       </section>

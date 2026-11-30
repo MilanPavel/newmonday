@@ -59,6 +59,16 @@
       "maxLength": 300,
       "title": "Note",
       "type": "string"
+    },
+    "researcher": {
+      "default": "ok",
+      "description": "refused: golem did not let the researcher use the web, so the empty list says nothing about the company.",
+      "enum": [
+        "ok",
+        "refused"
+      ],
+      "title": "Researcher",
+      "type": "string"
     }
   },
   "required": [

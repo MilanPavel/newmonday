@@ -5,6 +5,7 @@ import { ENDED, type GolemRuns } from "./golem/types.ts";
 import { PERSON } from "./profile.ts";
 import { finishRun } from "./scoring.ts";
 import { cityKey, companyKey } from "./placing.ts";
+import { noteResearcher, researcherOf, researcherRefusal } from "./researcher.ts";
 
 /** An office of a company is read again after this long (or when the person asks). */
 export const REREAD_MS = 90 * 86_400_000;
@@ -103,7 +104,8 @@ export function dueCompanies(db: Database, now: Date, cap: number): string[] {
   return out;
 }
 
-export type OfficesRead = { company: string; offices: number; error: string | null };
+/** `refused`: golem's researcher may not use the web. Nothing is recorded for the company, so it is read once the web is allowed. */
+export type OfficesRead = { company: string; offices: number; error: string | null; refused?: boolean };
 
 /**
  * Ask golem's find_offices about one company and keep its answer. Only the company's name goes to golem (no website is known
@@ -118,7 +120,13 @@ export async function findOffices(db: Database, runs: GolemRuns, company: string
     return { company, offices: 0, error: `golem did not start the run: ${reason(e)}` };
   }
   db.query("INSERT OR REPLACE INTO runs (golem_run_id, kind, person, status, started_at) VALUES (?, 'find_offices', ?, 'submitted', ?)").run(id, PERSON, now().toISOString());
+  const refused = (): OfficesRead => {
+    noteResearcher(db, "refused");
+    finishRun(db, id, "completed", null, { refused: true }, now());
+    return { company, offices: 0, error: null, refused: true };
+  };
   const fail = (why: string): OfficesRead => {
+    if (researcherRefusal(why)) return refused();
     finishRun(db, id, "failed", why, null, now());
     record(db, company, now(), 0, why);
     return { company, offices: 0, error: why };
@@ -141,7 +149,10 @@ export async function findOffices(db: Database, runs: GolemRuns, company: string
     if (!end) return fail("golem stopped sending events before the run ended");
     if (end.state === "canceled") return fail("the run was canceled");
     if (end.state === "failed") return fail(end.error ?? "golem gave no reason");
-    const offices = readOffices(await runs.output(id));
+    const out = await runs.output(id);
+    if (researcherOf(out) === "refused") return refused();
+    if (researcherOf(out) === "ok") noteResearcher(db, "ok");
+    const offices = readOffices(out);
     storeOffices(db, company, offices, now());
     record(db, company, now(), offices.length, null);
     finishRun(db, id, "completed", null, { offices: offices.length }, now());

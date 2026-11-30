@@ -23,7 +23,7 @@ export function prepRoutes(d: PrepDeps): (req: Request, path: string, q: URLSear
   const asked = async (id: number, job: { started: Promise<void> }): Promise<Response> => {
     await job.started;
     const pack = packView(db, id, now());
-    return json({ pack, ...(await golemState(hub)) }, pack.status === "building" ? 202 : 200);
+    return json({ pack, ...(await golemState(hub, db)) }, pack.status === "building" ? 202 : 200);
   };
   return async (req, path, q) => {
     const m = /^\/api\/(prep|stories)(?:\/(.*))?$/.exec(path);
@@ -33,7 +33,7 @@ export function prepRoutes(d: PrepDeps): (req: Request, path: string, q: URLSear
     try {
       if (m[1] === "stories") return await stories(req, rest, method);
       // /api/prep
-      if (rest.length === 0 && method === "GET") return json({ ...prepList(db, now()), ...(await golemState(hub)) });
+      if (rest.length === 0 && method === "GET") return json({ ...prepList(db, now()), ...(await golemState(hub, db)) });
       if (rest[0] === "settings") {
         if (method === "GET") return json({ settings: settingsOf(db) });
         if (method === "PUT" || method === "PATCH") return json({ settings: saveSettings(db, await read(req)) });
@@ -74,7 +74,7 @@ export function prepRoutes(d: PrepDeps): (req: Request, path: string, q: URLSear
       if (body["usual"] === true) id = ensureUsual(db, now());
       else if (typeof body["application"] === "number" && Number.isInteger(body["application"])) id = ensurePack(db, body["application"], now());
       else throw new Refused("say which card (application) or ask for the usual questions (usual: true)");
-      if (prep.building(id)) return json({ pack: packView(db, id, now()), ...(await golemState(hub)) }, 202);
+      if (prep.building(id)) return json({ pack: packView(db, id, now()), ...(await golemState(hub, db)) }, 202);
       return asked(id, prep.build(id, { reuseResearch: body["reuseResearch"] === true }));
     }
     if (!/^\d+$/.test(rest[0] ?? "")) return json({ error: "not found" }, 404);
@@ -85,7 +85,7 @@ export function prepRoutes(d: PrepDeps): (req: Request, path: string, q: URLSear
     if (rest.length === 1 && method === "PATCH") return json({ pack: patchPack(db, id, await read(req), now()) });
     if (sub === "refresh" && method === "POST") {
       const b = await read(req);
-      if (prep.building(id)) return json({ pack: packView(db, id, now()), ...(await golemState(hub)) }, 202);
+      if (prep.building(id)) return json({ pack: packView(db, id, now()), ...(await golemState(hub, db)) }, 202);
       return asked(id, prep.build(id, { reuseResearch: isObj(b) && b["reuseResearch"] === true }));
     }
     if (sub === "cancel" && method === "POST") return json({ canceled: await prep.cancel(id) });
@@ -95,15 +95,15 @@ export function prepRoutes(d: PrepDeps): (req: Request, path: string, q: URLSear
         })(),
       );
     if (sub === "print" && method === "GET") return json({ print: printable(db, id, now()) });
-    if (sub === "drill" && method === "GET") return json({ drill: latestDrill(db, id, now()), ...(await golemState(hub)) });
-    if (sub === "drill" && method === "POST") return json({ drill: startDrill(db, id, await read(req), now()), ...(await golemState(hub)) }, 201);
+    if (sub === "drill" && method === "GET") return json({ drill: latestDrill(db, id, now()), ...(await golemState(hub, db)) });
+    if (sub === "drill" && method === "POST") return json({ drill: startDrill(db, id, await read(req), now()), ...(await golemState(hub, db)) }, 201);
     if (sub === "questions" && method === "POST") return json({ pack: addQuestion(db, id, await read(req), now()) }, 201);
     return json({ error: "method not allowed" }, 405);
   }
 
   /** One drill: its state, a turn (a stream of the interviewer's reply, then the answer with its feedback), the next question, and the end. */
   async function drills(req: Request, id: number, sub: string, method: string): Promise<Response> {
-    if (sub === "" && method === "GET") return json({ drill: drillView(db, id, now()), ...(await golemState(hub)) });
+    if (sub === "" && method === "GET") return json({ drill: drillView(db, id, now()), ...(await golemState(hub, db)) });
     if (method !== "POST") return json({ error: "method not allowed" }, 405);
     if (sub === "turn") {
       const turn = beginDrillTurn(db, hub, id, await read(req), now);
@@ -120,11 +120,11 @@ export function prepRoutes(d: PrepDeps): (req: Request, path: string, q: URLSear
   }
 
   async function stories(req: Request, rest: string[], method: string): Promise<Response> {
-    if (rest.length === 0 && method === "GET") return json({ stories: listStories(db), draft: drafter.view(), ...(await golemState(hub)) });
+    if (rest.length === 0 && method === "GET") return json({ stories: listStories(db), draft: drafter.view(), ...(await golemState(hub, db)) });
     if (rest.length === 0 && method === "POST") return json({ story: createStory(db, await read(req), now()) }, 201);
     if (rest[0] === "draft" && rest.length === 1) {
       if (method === "GET") return json({ draft: drafter.view() });
-      if (method === "POST") return json({ draft: drafter.start(), ...(await golemState(hub)) }, 202);
+      if (method === "POST") return json({ draft: drafter.start(), ...(await golemState(hub, db)) }, 202);
     }
     if (/^\d+$/.test(rest[0] ?? "") && rest.length === 1) {
       const id = Number(rest[0]);
@@ -142,7 +142,7 @@ export function prepRoutes(d: PrepDeps): (req: Request, path: string, q: URLSear
     if (rest.length === 0 && method === "POST") {
       const made = debriefs.create(await read(req));
       await made.thankYou.started;
-      return json({ debrief: debrief(db, made.debrief.id), ...(await golemState(hub)) }, 201);
+      return json({ debrief: debrief(db, made.debrief.id), ...(await golemState(hub, db)) }, 201);
     }
     if (rest.length === 0 && method === "GET") {
       const app = Number(q.get("application"));
@@ -160,7 +160,7 @@ export function prepRoutes(d: PrepDeps): (req: Request, path: string, q: URLSear
       if (rest[1] === "thank-you" && method === "POST") {
         const job = debriefs.draftThankYou(id);
         await job.started;
-        return json({ debrief: debrief(db, id), ...(await golemState(hub)) }, 202);
+        return json({ debrief: debrief(db, id), ...(await golemState(hub, db)) }, 202);
       }
     }
     return json({ error: "method not allowed" }, 405);

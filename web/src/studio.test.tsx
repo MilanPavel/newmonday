@@ -203,6 +203,15 @@ describe("a draft that waits for the person", () => {
     expect(screen.getByText(/Acme makes anvils/)).toBeTruthy();
   });
 
+  test("a draft written without research says the researcher may not use the web, with the link", async () => {
+    server.info = info({ preparation: view("waiting", { research: "", links: [], researcher: "refused" }) });
+    await shown();
+    fireEvent.click(screen.getByRole("tab", { name: "Research" }));
+    expect(screen.getByText(/golem.s researcher may not use the web: allow web_search and web_fetch in golem/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /golem\/README\.md/ }).getAttribute("href")).toContain("#let-the-researcher-use-the-web");
+    expect(screen.queryByText("golem gave no research.")).toBeNull();
+  });
+
   test("research is text, and only http and https addresses are links, opened in a new tab", async () => {
     await shown();
     fireEvent.click(screen.getByRole("tab", { name: "Research" }));

@@ -97,9 +97,9 @@ async def store(tmp_path: Path) -> AsyncIterator[WorkflowRuns]:
 
 
 class Rig:
-    def __init__(self, store: WorkflowRuns, tmp_path: Path, denied: tuple[str, ...]) -> None:
+    def __init__(self, store: WorkflowRuns, tmp_path: Path, denied: tuple[str, ...], sites: Sites | None = None) -> None:
         self.store = store
-        self.sites = Sites()
+        self.sites = sites or Sites()
         config = tmp_path / "config.toml"
         config.write_text(rules(denied))
         tools = [
@@ -312,3 +312,63 @@ async def test_up_to_six_searches_a_site_are_planned(rig: Rig) -> None:
     out = await rig.run({"roles": ["a", "b", "c"], "place": "Brno", "remote": True, "searches": 6, "reads": 0})
     assert [n for n, _ in rig.sites.got].count("search_offers") == 6
     assert out["errors"] == []
+
+
+# --- which searches reached a site (B.101) -------------------------------------------------
+
+
+async def test_every_answered_search_counts(rig: Rig) -> None:
+    out = await rig.run({**ASK, "searches": 2, "reads": 1})
+    assert out["searches_made"] == {"mcp:startupjobs": 2, "mcp:hitprace": 2}  # reads are not searches
+
+
+async def test_a_denied_site_counts_zero_and_the_other_counts(store: WorkflowRuns, tmp_path: Path) -> None:
+    rigged = Rig(store, tmp_path, ("hitprace",))
+    try:
+        out = await rigged.run({**ASK, "searches": 2, "reads": 0})
+    finally:
+        await rigged.service.aclose()
+    assert out["searches_made"] == {"mcp:startupjobs": 2, "mcp:hitprace": 0}
+    assert "denied" in out["errors"][0]
+
+
+async def test_a_tool_golem_does_not_have_counts_zero(store: WorkflowRuns, tmp_path: Path) -> None:
+    rigged = Rig(store, tmp_path, ())
+    rigged.service.engine.tools._registry = ToolRegistry([])  # type: ignore[union-attr]
+    try:
+        out = await rigged.run({**ASK, "searches": 2, "reads": 1})
+    finally:
+        await rigged.service.aclose()
+    assert out["searches_made"] == {"mcp:startupjobs": 0, "mcp:hitprace": 0}
+    assert out["postings"] == [] and "unknown tool" in out["errors"][0]
+
+
+class Down(Sites):
+    """A site that answers every call with an error, as a site that is down does."""
+
+    async def call(self, name: str, args: Mapping[str, object]) -> CallResult:
+        self.got.append((name, args))
+        return CallResult(content=[{"type": "text", "text": "503 service unavailable"}], is_error=True)
+
+
+async def test_a_site_that_answers_with_an_error_still_counts(store: WorkflowRuns, tmp_path: Path) -> None:
+    rigged = Rig(store, tmp_path, (), Down())
+    try:
+        out = await rigged.run({**ASK, "searches": 2, "reads": 0, "sites": ["startupjobs"]})
+    finally:
+        await rigged.service.aclose()
+    assert out["searches_made"] == {"mcp:startupjobs": 2}
+    assert "503" in out["errors"][0]
+
+
+def test_golem_side_tells_a_refusal_from_a_site_error() -> None:
+    loaded = module("mcp_scout")
+    for text in (
+        "unknown tool 'mcp__startupjobs__search_offers'; the tools are web_search",
+        "mcp__hitprace__search_jobs is denied by config",
+        "mcp__hitprace__search_jobs needs the user's approval (default)",
+        "mcp__hitprace__search_jobs was not approved: you said no",
+    ):
+        assert loaded.golem_side(text), text
+    for text in ("mcp__startupjobs__search_offers: 503 service unavailable", "search_jobs: timed out", "the answer is not an object"):
+        assert not loaded.golem_side(text), text

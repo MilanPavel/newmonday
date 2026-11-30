@@ -7,6 +7,7 @@ import { classified, dedupKey, dedupPrefix, flag, stored } from "./feeds/store.t
 import { MAX_TEXT, toPlainText } from "./feeds/text.ts";
 import { stripContacts } from "./golem/strip.ts";
 import { ensurePerson, PERSON } from "./profile.ts";
+import { researcherState, type ResearcherState } from "./researcher.ts";
 
 /** The job sites golem searches over MCP. `feed` is what a find's `postings.feed` holds. */
 export type McpSite = { id: string; feed: string; name: string; url: string };
@@ -214,6 +215,30 @@ export function capOf(db: Database, person = PERSON): number {
   return (db.query("SELECT mcp_searches AS n FROM people WHERE id = ?").get(person) as { n: number } | null)?.n ?? DEFAULT_SEARCHES;
 }
 
+/**
+ * True when an error text says golem itself refused the call or did not have the tool, so no request reached the job site
+ * (the words of golem's own errors; a site's error answer or a timeout is not one). Such a run counts no searches.
+ */
+export const golemRefused = (why: string): boolean => /unknown tool|no such tool|is denied by|needs the user's approval|was not approved|cannot ask for approval|run\.tool is not available/i.test(why);
+
+/** The number of searches a run really made, from `mcp_scout`'s `searches_made` for the site. An output without it (an older workflow) counts the asked ones. */
+export function searchesMade(out: unknown, feed: string, asked: number): number {
+  const made = typeof out === "object" && out !== null ? (out as { searches_made?: unknown }).searches_made : undefined;
+  const n = typeof made === "object" && made !== null ? (made as Record<string, unknown>)[feed] : undefined;
+  return typeof n === "number" && Number.isInteger(n) && n >= 0 ? Math.min(n, asked) : asked;
+}
+
+/**
+ * Runs of today that were counted as searches though golem refused them (an unknown tool, a denial, nothing started): their
+ * count goes to zero, so the day's cap is not used up by calls that never reached a site. Returns how many rows changed.
+ */
+export function correctRefusedRuns(db: Database, now: Date, person = PERSON): number {
+  const rows = db.query("SELECT id, reason FROM mcp_runs WHERE person = ? AND day = ? AND searches > 0 AND status = 'failed'").all(person, dayOf(now)) as { id: number; reason: string }[];
+  const wrong = rows.filter((r) => golemRefused(r.reason) || /^golem did not start the run/.test(r.reason));
+  for (const r of wrong) db.query("UPDATE mcp_runs SET searches = 0 WHERE id = ?").run(r.id);
+  return wrong.length;
+}
+
 /** Searches made on a site on the local day of `now`, by nights and by "Search more sources". */
 export function searchesToday(db: Database, site: string, now: Date, person = PERSON): number {
   return (db.query("SELECT COALESCE(SUM(searches), 0) AS n FROM mcp_runs WHERE person = ? AND site = ? AND day = ?").get(person, site, dayOf(now)) as { n: number }).n;
@@ -244,7 +269,7 @@ export type McpSiteView = {
   name: string;
   url: string;
   enabled: boolean;
-  /** When the site was last searched (a search that was made, whatever it gave); null before the first. */
+  /** When the site was last searched or tried (a search that was made or a try that failed, whatever it gave); null before the first. */
   lastSearchAt: string | null;
   /** What the last search that was tried said: "done" or "failed", and why when it failed. */
   lastStatus: "done" | "failed" | null;
@@ -256,7 +281,8 @@ export type McpSiteView = {
   /** Searches the cap still allows today. */
   remainingToday: number;
 };
-export type McpView = { cap: number; maxCap: number; keepDays: number; sites: McpSiteView[] };
+/** `researcher`: can golem's researcher use the web (the last run that used it said); Sources shows "refused" with the other problems. */
+export type McpView = { cap: number; maxCap: number; keepDays: number; researcher: ResearcherState; sites: McpSiteView[] };
 
 /** What the Sources screen shows of the job sites. Counts are the person's own finds only. */
 export function mcpView(db: Database, now: Date): McpView {
@@ -265,8 +291,9 @@ export function mcpView(db: Database, now: Date): McpView {
     cap,
     maxCap: MAX_SEARCHES,
     keepDays: FIND_DAYS,
+    researcher: researcherState(db),
     sites: MCP_SITES.map((s) => {
-      const last = db.query("SELECT finished_at AS at, status, reason FROM mcp_runs WHERE person = ? AND site = ? AND searches > 0 ORDER BY id DESC LIMIT 1").get(PERSON, s.id) as { at: string; status: string; reason: string } | null;
+      const last = db.query("SELECT finished_at AS at, status, reason FROM mcp_runs WHERE person = ? AND site = ? AND (searches > 0 OR status = 'failed') ORDER BY id DESC LIMIT 1").get(PERSON, s.id) as { at: string; status: string; reason: string } | null;
       const finds = (db.query("SELECT COUNT(*) AS n FROM postings WHERE owner = ? AND feed = ? AND closed_at IS NULL").get(PERSON, s.feed) as { n: number }).n;
       const matches = (db.query("SELECT COUNT(*) AS n FROM postings p JOIN matches m ON m.posting = p.id AND m.person = p.owner WHERE p.owner = ? AND p.feed = ? AND m.verdict <> 'skip'").get(PERSON, s.feed) as { n: number }).n;
       const used = searchesToday(db, s.id, now);

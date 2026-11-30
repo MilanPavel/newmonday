@@ -70,6 +70,14 @@
       },
       "title": "Errors",
       "type": "array"
+    },
+    "searches_made": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "default": {},
+      "title": "Searches Made",
+      "type": "object"
     }
   },
   "required": [

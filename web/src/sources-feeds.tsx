@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ResearcherRefused } from "./researcher.tsx";
 import { ClassLegend, Spark, StackBar } from "./sources-charts.tsx";
 import { getFeed, setSite, type FeedDetail, type FeedRow, type McpView, type SiteRow } from "./sources-api.ts";
 import { CLASS_ORDER, classLabel, dayLabel, Empty, Failed, fmt, hhmm, Skeleton, Status, tookShort, useLoad, whenWords, readWords } from "./sources-ui.tsx";
@@ -246,6 +247,11 @@ export function SitesTab({ mcp, onChange }: { mcp: McpView; onChange: (m: McpVie
   };
   return (
     <>
+      {mcp.researcher === "refused" ? (
+        <p className="srcmsg bad" role="status">
+          <ResearcherRefused />
+        </p>
+      ) : null}
       <table className="t stack sites">
         <caption className="sr">The job sites golem searches for you</caption>
         <thead>

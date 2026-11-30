@@ -1,4 +1,5 @@
 import type { SiteRun } from "./mcp.ts";
+import type { OfficesTally } from "./placesStep.ts";
 
 /** How long a step's short note and the headline may be. */
 export const SHORT_NOTE = 160;
@@ -62,4 +63,16 @@ export function madeHeadline(strong: number): string {
  */
 export function stripSkippedSites(brief: string): string {
   return brief.replace(/(?:^|\n)[ \t]*Job sites not searched tonight:[\s\S]*$/i, "").trim();
+}
+
+/**
+ * What the night's offices reading adds to the one-line summary: "2 offices found", "offices not read: the researcher may not use the
+ * web", "offices not read: <why>". "" when it found nothing and nothing went wrong (or was not tried).
+ */
+export function officesLine(t: OfficesTally | undefined): string {
+  if (!t) return "";
+  if (t.refused) return "offices not read: the researcher may not use the web";
+  if (t.found > 0) return `${t.found} ${t.found === 1 ? "office" : "offices"} found`;
+  if (t.failed) return `offices not read: ${plainReason(t.failed)}`;
+  return "";
 }

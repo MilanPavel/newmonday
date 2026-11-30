@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { addQuestion, patchPack, removeQuestion, saveFloor, type Asked, type Pack, type Question, type Settings, type Source, type Why } from "./prep-api.ts";
+import { ResearcherRefused } from "./researcher.tsx";
 import { drillHash } from "./routes.ts";
 import { dayMonth, isoDay, plural, WHY_WORDS } from "./prep-words.ts";
 import { message } from "./words.ts";
@@ -87,11 +88,17 @@ export function Card({ id, title, small, children, className = "", busy = false 
 }
 
 /** A part golem could not make, in the card it belongs to. The rest of the pack stays. */
-export function Missing({ part, reason, onTry }: { part: string; reason: string; onTry: () => void }) {
+export function Missing({ part, reason, onTry, refused }: { part: string; reason: string; onTry: () => void; refused?: boolean }) {
   return (
     <div className="pr-miss" role="status">
       <p>
-        <b>golem could not {part}.</b> {reason}
+        {refused ? (
+          <ResearcherRefused />
+        ) : (
+          <>
+            <b>golem could not {part}.</b> {reason}
+          </>
+        )}
       </p>
       <button type="button" className="pr-lnk" onClick={onTry}>
         try again
@@ -129,7 +136,7 @@ export function Found({ pack, build, building, srcOpen, setSrcOpen, mark }: Sect
         ) : null
       }
     >
-      {research ? <Missing part="read about the company" reason={research.reason} onTry={() => void build(false)} /> : null}
+      {research ? <Missing part="read about the company" reason={research.reason} refused={research.kind === "refused"} onTry={() => void build(false)} /> : null}
       {pack.facts.length ? (
         <ul className="pr-facts">
           {pack.facts.map((f) => (

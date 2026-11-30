@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import inspect
 import json
 import os
 import re
@@ -23,6 +24,7 @@ from golem.agents.parse import parse_agent
 from golem.store.database import Database
 from golem.store.workflow_runs import WorkflowRuns
 from golem.workflows.llm import LlmAnswer
+from golem.workflow import WorkflowError
 from golem.workflows.service import WorkflowService
 
 NEWMONDAY = Path(__file__).resolve().parents[2] / "golem"
@@ -407,7 +409,7 @@ async def test_prepare_application_researches_drafts_and_waits_at_the_review(
     [review] = await world.store.list_open_reviews(run_id)
     assert review.step_key == "review"
     pending = json.loads(review.pending_json)
-    assert pending["draft"] == {**DRAFT, "research": "Acme makes anvils."}
+    assert pending["draft"] == {**DRAFT, "research": "Acme makes anvils.", "researcher": "ok"}
     assert "Acme" in pending["ask"]
     assert pending["ask"].startswith("Keep this draft")
     assert "Send" not in pending["ask"]
@@ -423,7 +425,7 @@ async def test_prepare_application_finishes_on_approve(
     await first.answer_review(run_id, "review", "approve", None)
     await world.until(run_id, "done")
     out = await world.result(run_id)
-    assert out == {"status": "approved", "research": "Acme makes anvils.", "draft": DRAFT}
+    assert out == {"status": "approved", "research": "Acme makes anvils.", "draft": DRAFT, "researcher": "ok"}
     assert len(world.model.prompts) == 1
     assert len(world.agents.asked) == 1
 
@@ -615,7 +617,7 @@ async def test_find_offices_reads_the_pages_then_fits_the_answer_to_the_schema(
         world.service(), "find_offices", {"company": "Acme", "website": "https://acme.example.test"}
     )
     await world.until(run_id, "done")
-    assert await world.result(run_id) == OFFICES
+    assert await world.result(run_id) == {**OFFICES, "researcher": "ok"}
     [(agent, brief)] = world.agents.asked
     assert agent == "researcher"
     assert "Acme" in brief and "https://acme.example.test" in brief
@@ -773,7 +775,7 @@ async def test_prep_pack_still_writes_when_the_research_fails_and_says_what_is_m
     await world.until(run_id, "done")
     out = await world.result(run_id)
     assert out["status"] == "partial"
-    assert out["missing"] == [{"part": "research", "reason": "the search tool is down"}]
+    assert out["missing"] == [{"part": "research", "reason": "the search tool is down", "kind": "failed"}]
     assert out["facts"] == [] and out["sources"] == [] and out["research"] == ""
     assert "No findings are available (the search tool is down)" in world.agents.asked[1][1]
 
@@ -945,3 +947,101 @@ async def test_thank_you_writes_a_note_from_the_debrief_and_sends_nothing(
     assert world.model.prompts[0].count("</debrief>") == 1 and "A running total?" in world.model.prompts[0]
     source = (NEWMONDAY / "workflows" / "thank_you.py").read_text()
     assert "smtp" not in source.lower() and "send_mail" not in source
+
+
+# --- the researcher that may not use the web (B.101) ----------------------------------------
+
+NO_TOOLS = "agent researcher stopped (calls): stopped at 12 calls, no tools used"
+REFUSAL = "my attempts to use the search and fetch tools are failing (a helper cannot ask for approval: this call needs it)"
+APOLOGY = "I am sorry, but the search and fetch tools failed, so I could not look anything up."
+REFUSED_WORDS = "golem's researcher may not use the web"
+
+
+def test_the_three_workflows_share_one_detector_word_for_word() -> None:
+    sources = [inspect.getsource(module(n).web_refused) for n in ("find_offices", "prepare_application", "prep_pack")]
+    assert sources[0] == sources[1] == sources[2]
+
+
+@pytest.mark.parametrize(
+    ("text", "refused"),
+    [
+        (NO_TOOLS, True),
+        (REFUSAL, True),
+        (APOLOGY, True),  # the fallback: a short apology, no page named
+        ("Acme has offices at Example Street 12, Prague. Source: https://acme.example.test/contact", False),
+        ("Acme makes anvils. I could not find a street address; its search page lists none.", False),
+        ("agent researcher stopped (calls): stopped at 12 calls, read 5 of 7 pages", False),
+        ("", False),
+    ],
+)
+def test_web_refused_reads_golems_words_and_an_apology(text: str, refused: bool) -> None:
+    for name in ("find_offices", "prepare_application", "prep_pack"):
+        assert module(name).web_refused(text) is refused, (name, text)
+
+
+@pytest.mark.parametrize("said", [WorkflowError(NO_TOOLS), REFUSAL, APOLOGY])
+async def test_find_offices_says_refused_and_asks_no_model_when_the_web_is_refused(
+    build: Callable[[dict[str, Any]], World], said: Any
+) -> None:
+    world = build({})
+    world.agents.answer = said
+    world.agents.by_agent = {"researcher": said}
+    run_id = await world.start(world.service(), "find_offices", {"company": "Acme"})
+    await world.until(run_id, "done")
+    out = await world.result(run_id)
+    assert out["researcher"] == "refused" and out["offices"] == []
+    assert REFUSED_WORDS in out["note"]
+    assert world.model.prompts == []
+
+
+async def test_find_offices_says_ok_when_the_researcher_read_pages(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    world = build({"List the offices of Acme": OFFICES})
+    world.agents.answer = "Example Street 12, Prague (https://acme.example.test/contact)."
+    run_id = await world.start(world.service(), "find_offices", {"company": "Acme"})
+    await world.until(run_id, "done")
+    assert (await world.result(run_id))["researcher"] == "ok"
+
+
+async def test_find_offices_still_fails_on_another_researcher_error(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    world = build({})
+    world.agents.by_agent = {"researcher": WorkflowError("agent researcher stopped (cost): stopped at $1.00 of cost")}
+    run_id = await world.start(world.service(), "find_offices", {"company": "Acme"})
+    assert "stopped at $1.00" in await world.failure(run_id)
+
+
+@pytest.mark.parametrize("said", [WorkflowError(NO_TOOLS), APOLOGY])
+async def test_prepare_application_drafts_without_research_and_says_so_when_the_web_is_refused(
+    build: Callable[[dict[str, Any]], World], said: Any
+) -> None:
+    world = build({"Prepare a job application": DRAFT})
+    world.agents.by_agent = {"researcher": said}
+    service = world.service()
+    run_id = await waiting(world, service)
+    [review] = await world.store.list_open_reviews(run_id)
+    draft = json.loads(review.pending_json)["draft"]
+    assert draft["research"] == "" and draft["researcher"] == "refused"
+    assert "none: the researcher could not use the web" in world.model.prompts[0]
+    await service.answer_review(run_id, "review", "approve", None)
+    await world.until(run_id, "done")
+    out = await world.result(run_id)
+    assert out["researcher"] == "refused" and out["research"] == "" and out["draft"] == DRAFT
+
+
+async def test_prep_pack_names_a_refused_researcher_apart_from_a_failed_one(
+    build: Callable[[dict[str, Any]], World],
+) -> None:
+    for said in (WorkflowError(NO_TOOLS), APOLOGY):
+        world = build({})
+        no_research = {**WRITTEN, "facts": [], "sources": [], "process": [WRITTEN["process"][1]], "money": [WRITTEN["money"][0]]}
+        no_research["questions"] = [{**WRITTEN["questions"][0]}, {**WRITTEN["questions"][1], "why": [{"kind": "gap", "text": "streaming", "sources": []}]}]
+        world.agents.by_agent = {"researcher": said, "prep-writer": json.dumps(no_research)}
+        run_id = await world.start(world.service(), "prep_pack", PACK_IN)
+        await world.until(run_id, "done")
+        out = await world.result(run_id)
+        assert out["status"] == "partial" and out["research"] == ""
+        [missing] = out["missing"]
+        assert missing["kind"] == "refused" and REFUSED_WORDS in missing["reason"]

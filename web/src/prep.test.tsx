@@ -284,6 +284,16 @@ describe("states", () => {
     expect(screen.getByRole("region", { name: /Likely questions/ })).toBeTruthy();
   });
 
+  test("research golem's researcher was refused says why where the research would be, with the link", async () => {
+    packs[1] = pack({ missing: [{ part: "research", reason: "golem's researcher may not use the web: allow web_search and web_fetch in golem", kind: "refused" }], facts: [], sources: [] });
+    open();
+    const co = await screen.findByRole("region", { name: /What golem found/ });
+    expect(within(co).getByText(/golem.s researcher may not use the web: allow web_search and web_fetch in golem/)).toBeTruthy();
+    expect(within(co).queryByText(/golem could not read about the company/)).toBeNull();
+    expect(within(co).getByRole("link", { name: /golem\/README\.md/ }).getAttribute("href")).toContain("#let-the-researcher-use-the-web");
+    expect(within(co).getByRole("button", { name: "try again" })).toBeTruthy();
+  });
+
   test("failed and canceled say so and offer a new try", async () => {
     packs[1] = pack({ status: "failed", error: "it broke" });
     const { unmount } = open();
