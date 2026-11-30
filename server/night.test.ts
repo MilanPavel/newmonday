@@ -1755,3 +1755,139 @@ describe("what a run shows while it goes", () => {
     expect(b.shift.current()!.calls).toBeNull();
   });
 });
+
+describe("what is happening (22.26.5)", () => {
+  test("a run keeps a plain line for each thing that happens, and the lines stay after it ends", async () => {
+    const { shift } = setup({ adapters: [board(5)] });
+    await shift.runNow();
+    await shift.idle();
+    const id = shift.current()!.id;
+    const log = shift.find(id)!.log;
+    const texts = log.map((l) => l.text);
+    expect(texts.some((t) => /Test board|remotive/i.test(t) && /5 open, 5 new/.test(t))).toBe(true);
+    expect(texts.some((t) => /picked 5 of at most 20/.test(t))).toBe(true);
+    expect(texts.some((t) => /1 of 5 · Data Engineer \d, Acme \d → \d+ strong/.test(t))).toBe(true);
+    expect(log.map((l) => l.stage)).toContain("score");
+    expect(texts.filter((t) => /^reading \d+ feeds?$/.test(t))).toHaveLength(1);
+    // read again later, from the database
+    expect(shift.recent(1)[0]!.log).toEqual([]);
+    expect(shift.find(id)!.log.length).toBe(log.length);
+    // a finished run has no "now"
+    expect(shift.find(id)!.now).toBeNull();
+    expect(shift.nowRunning()).toBeNull();
+  });
+
+  test("a failure is said in plain words, as a bad line", async () => {
+    const { shift } = setup({ adapters: [board(1, { fail: true })] });
+    await shift.runNow();
+    await shift.idle();
+    const bad = shift.find(shift.current()!.id)!.log.filter((l) => l.level === "bad");
+    expect(bad.length).toBeGreaterThan(0);
+    expect(bad.some((l) => /did not answer/.test(l.text))).toBe(true);
+  });
+
+  test("the now line says the step, the latest line and the progress while the run goes", async () => {
+    const { shift, runs } = setup({ adapters: [board(3)] });
+    runs.hangScout = true;
+    await shift.runNow();
+    const seen: string[] = [];
+    for (let i = 0; i < 200 && !runs.started.length; i++) await new Promise((r) => setTimeout(r, 5));
+    const now = shift.nowRunning()!;
+    seen.push(now.title);
+    expect(now.kind).toBe("run");
+    expect(now.step).toBe(4);
+    expect(now.of).toBe(6);
+    expect(now.short).toBe("scoring");
+    expect(now.total).toBe(3);
+    expect(now.line).toMatch(/golem|sending/);
+    expect(shift.current(true)!.log.length).toBeGreaterThan(3);
+    shift.stopRun("now");
+    await shift.idle();
+  });
+
+  test("lines are capped per run, the oldest go first", async () => {
+    const { db, shift } = setup();
+    for (let i = 0; i < 320; i++) shift.activity.log({ run: 9 }, "feeds", `line ${i}`);
+    const lines = shift.activity.lines({ run: 9 });
+    expect(lines).toHaveLength(300);
+    expect(lines[0]!.text).toBe("line 20");
+    expect(lines.at(-1)!.text).toBe("line 319");
+    expect(count(db, "SELECT COUNT(*) AS n FROM activity_log")).toBe(300);
+  });
+});
+
+describe("smaller jobs (22.26.5)", () => {
+  test("a batch from Today is recorded as a job with a line for each posting and a result", async () => {
+    const { db, shift, clock } = setup({ adapters: [board(3)] });
+    await shift.runNow();
+    await shift.idle();
+    db.run("DELETE FROM matches");
+    const scorer = new Scorer(db, hubOf(new BatchRuns()), undefined, clock.now);
+    scorer.activity = shift.activity;
+    await scorer.start({ limit: 3 });
+    expect(shift.nowRunning()!.kind).toBe("job");
+    expect(shift.nowRunning()!.short).toBe("scoring");
+    while (scorer.running()) await new Promise((r) => setTimeout(r, 2));
+    const job = shift.activity.jobs()[0]!;
+    expect(job).toMatchObject({ kind: "score", title: "Score the best 3", status: "done", result: "3 scored · 3 strong, 0 maybe" });
+    const lines = shift.activity.lines({ job: job.id }).map((l) => l.text);
+    expect(lines.some((t) => /^1 of 3 · .* → 90 strong$/.test(t))).toBe(true);
+    expect(shift.nowRunning()).toBeNull();
+  });
+
+  test("a batch with nothing to score is listed too, with its result", async () => {
+    const { db, shift, clock } = setup();
+    const scorer = new Scorer(db, hubOf(new BatchRuns()), undefined, clock.now);
+    scorer.activity = shift.activity;
+    await scorer.start({ limit: 3 });
+    expect(shift.activity.jobs()[0]).toMatchObject({ kind: "score", status: "done", result: "nothing to score" });
+    expect(shift.nowRunning()).toBeNull();
+  });
+
+  test("a job that was running when the server stopped is ended as failed", async () => {
+    const { db, shift, clock } = setup();
+    const id = shift.activity.startJob("search", "Search more sources");
+    const { Activity } = await import("./activity.ts");
+    new Activity(db, clock.now);
+    expect(shift.activity.job(id)).toMatchObject({ status: "failed", result: "the server stopped during this job" });
+  });
+
+  test("the app lists the jobs in /api/run and answers /api/run/now and a job's lines", async () => {
+    const db = openDb(":memory:");
+    const app = createApp(db, "/nonexistent-web-dir", { now: () => at(1, 9) });
+    const id = app.night.activity.startJob("offices", "Offices of Acme");
+    app.night.activity.jobSay(id)("looking", { done: 1, total: 4 });
+    let state = (await (await app(new Request("http://x/api/run"))).json()) as any;
+    expect(state.now).toMatchObject({ kind: "job", short: "offices", line: "looking", done: 1, total: 4 });
+    expect((await (await app(new Request("http://x/api/run/now"))).json()) as any).toMatchObject({ now: { kind: "job" } });
+    app.night.activity.finishJob(id, "done", "2 found");
+    state = (await (await app(new Request("http://x/api/run"))).json()) as any;
+    expect(state.now).toBeNull();
+    expect(state.jobs[0]).toMatchObject({ title: "Offices of Acme", status: "done", result: "2 found" });
+    const one = (await (await app(new Request(`http://x/api/run/job/${id}`))).json()) as any;
+    expect(one.lines.map((l: any) => l.text)).toContain("looking");
+    expect((await app(new Request("http://x/api/run/job/999"))).status).toBe(404);
+  });
+
+  test("an offices request is listed as a job", async () => {
+    const db = openDb(":memory:");
+    const app = createApp(db, "/nonexistent-web-dir", { now: () => at(1, 9) });
+    const res = await app(new Request("http://x/api/offices/request", { method: "POST", body: JSON.stringify({ company: "Harbor Labs" }), headers: { "content-type": "application/json" } }));
+    expect(res.status).toBe(202);
+    expect(app.night.activity.jobs()[0]).toMatchObject({ kind: "offices", title: "Offices of Harbor Labs", status: "done" });
+  });
+
+  test("the events stream ends with the run and carries its log", async () => {
+    const db = openDb(":memory:");
+    saveProfile(db, { home: "Prague, Czechia", profile: PROFILE }, at(1, 9));
+    const runs = new ScoutRuns();
+    const app = createApp(db, "/nonexistent-web-dir", { now: () => at(1, 9), golem: hubOf(runs), adapters: [board(2)], http: NO_HTTP });
+    await app.night.runNow();
+    const res = await app(new Request("http://x/api/run/events"));
+    const text = await res.text();
+    const last = text.trim().split("\n\n").filter((b) => b.startsWith("data:")).map((b) => JSON.parse(b.slice(5)))
+      .filter((o) => o.kind === "night").at(-1);
+    expect(last.night.status).toBe("done");
+    expect(last.night.log.length).toBeGreaterThan(5);
+  });
+});

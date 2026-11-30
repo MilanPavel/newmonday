@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { message } from "./words.ts";
 import { followRun, getRunById, getRunState, saveRunSettings, startRun, startStage, stopRun, type RunInfo, type RunSettings, type RunStage, type RunState, type StageKey } from "./run-api.ts";
+import { LogPane, NowLine, RunningJobLog, SmallJobs } from "./sources-run-live.tsx";
 import { money, StageRow, type RowActions } from "./sources-run-stages.tsx";
 import { dayLabel, Failed, fmt, hhmm, readWords, Skeleton, took } from "./sources-ui.tsx";
 
 const BY = { person: "you", night: "the night", first: "the first start" } as const;
-const IDLE_POLL_MS = 15_000;
+const IDLE_POLL_MS = 5_000;
 
 /** The clock of the page: ticks each second while something runs, so "so far" moves. */
 function useNow(on: boolean): number {
@@ -44,8 +45,8 @@ export function RunTab({ runId, hrefOfRun }: { runId: number | null; hrefOfRun: 
   }, []);
   useEffect(reload, [reload]);
 
-  const running = state?.running ?? false;
-  // Live: while a run goes, follow its stream; when the stream ends, ask again. Idle: ask now and then, since the timer may start a run.
+  // Live: while a run or a smaller job goes, follow the stream; when it ends, ask again. Idle: ask now and then, since the timer may start a run and Today may start a job.
+  const running = (state?.running ?? false) || (state?.now ?? null) !== null;
   useEffect(() => {
     if (!running) {
       const t = setInterval(reload, IDLE_POLL_MS);
@@ -54,14 +55,16 @@ export function RunTab({ runId, hrefOfRun }: { runId: number | null; hrefOfRun: 
     const ctl = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
     followRun(
-      (run) =>
+      (ev) =>
         setState((old) => {
           if (!old) return old;
+          if (ev.kind === "jobs") return { ...old, jobs: ev.jobs, now: old.running ? old.now : ev.now };
+          const run = ev.night;
           const stages = old.stages.map((s) => {
             const mine = run.stages.find((x) => x.key === s.key);
             return mine && mine.status !== "idle" ? { ...mine, run: run.id } : s;
           });
-          return { ...old, run, stages, running: run.status === "running" };
+          return { ...old, run, stages, running: run.status === "running", now: run.status === "running" ? (run.now ?? null) : old.now && old.now.kind === "job" ? old.now : null };
         }),
       ctl.signal,
     ).then(
@@ -97,11 +100,18 @@ function Current({ state, reload, hrefOfRun }: { state: RunState; reload: () => 
   return (
     <>
       <Head state={state} now={now} run={run} />
-      <ol className="rn-stages" aria-label="The six steps of a run">
-        {state.stages.map((s, i) => (
-          <StageRow key={s.key} s={s} index={i} set={state.settings} current={state.run?.id ?? null} from={(id) => when.get(id) ?? null} actions={actions} />
-        ))}
-      </ol>
+      {state.now ? <NowLine now={state.now} /> : null}
+      <div className="rn-two">
+        <div className="main">
+          <ol className="rn-stages" aria-label="The six steps of a run">
+            {state.stages.map((s, i) => (
+              <StageRow key={s.key} s={s} index={i} set={state.settings} current={state.run?.id ?? null} from={(id) => when.get(id) ?? null} actions={actions} />
+            ))}
+          </ol>
+          <SmallJobs jobs={state.jobs ?? []} />
+        </div>
+        {state.now?.kind === "job" && !state.running ? <RunningJobLog now={state.now} /> : <LogPane lines={state.run?.log ?? []} title={state.running ? "What is happening" : state.run ? `What happened · run of ${readWords(state.run.startedAt)}` : "What is happening"} empty={state.run ? "This run wrote no lines." : 'Nothing runs now. Press "Run now" to watch.'} />}
+      </div>
       <Settings s={state.settings} left={state.searchesLeft} onSaved={reload} limitRef={limitRef} />
       <History runs={state.history} hrefOfRun={hrefOfRun} />
     </>
@@ -381,11 +391,14 @@ function OpenRun({ id, state, back }: { id: number; state: RunState; back: strin
           </a>
         </div>
       </section>
-      <ol className="rn-stages" aria-label="The six steps as they ended">
-        {run.stages.map((s, i) => (
-          <StageRow key={s.key} s={s} index={i} set={state.settings} current={null} past />
-        ))}
-      </ol>
+      <div className="rn-two">
+        <ol className="rn-stages" aria-label="The six steps as they ended">
+          {run.stages.map((s, i) => (
+            <StageRow key={s.key} s={s} index={i} set={state.settings} current={null} past />
+          ))}
+        </ol>
+        <LogPane lines={run.log ?? []} title="What happened" empty="This run wrote no lines." />
+      </div>
     </>
   );
 }

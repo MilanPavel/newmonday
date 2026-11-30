@@ -645,6 +645,35 @@ CREATE TABLE places_queue (
 ALTER TABLE people ADD COLUMN places_cap INTEGER NOT NULL DEFAULT 40;
 `,
   },
+  {
+    // 22.26.5 (ids 21 and 22 are other changes'). The activity log of a run or a smaller job (one plain line each), and the smaller jobs themselves (score N from Today, "Search more sources", an offices request).
+    id: 23,
+    sql: `
+CREATE TABLE activity_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run INTEGER,
+  job INTEGER,
+  at TEXT NOT NULL,
+  stage TEXT NOT NULL DEFAULT '',
+  level TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL
+);
+CREATE INDEX activity_log_run ON activity_log (run, id);
+CREATE INDEX activity_log_job ON activity_log (job, id);
+CREATE TABLE jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running',
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  result TEXT NOT NULL DEFAULT '',
+  line TEXT NOT NULL DEFAULT '',
+  done INTEGER,
+  total INTEGER
+);
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

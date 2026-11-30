@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { Activity, saySites, type Level, type LogLine, type Now, type Say } from "./activity.ts";
 import { Refused } from "./applications.ts";
 import { ADAPTERS } from "./feeds/adapters.ts";
 import { ingest } from "./feeds/ingest.ts";
@@ -80,6 +81,10 @@ export type NightView = {
   stop: StopMode;
   /** Model calls golem reported over the run's stages; null when it reports none. `cost` is the same for dollars. */
   calls: number | null;
+  /** The plain lines of the run as they happened (at most 300, kept after it ends). Only on a run read by itself (`find`, the current one), else empty. */
+  log: LogLine[];
+  /** Where the run is now (step N of M, the current line, progress); null when it is not running. */
+  now: Now | null;
 };
 
 /** What the night shift needs of time: the clock and a timer. Tests pass their own, so no test waits for real time. */
@@ -128,6 +133,8 @@ export type NightDeps = {
   places?: PlacesQueue;
   /** Prep packs: refreshed before the interview day. Without it the night leaves them alone. */
   prep?: PrepBuilder;
+  /** The log of what happens and the smaller jobs; the app shares one with the Matches batch. One is made when absent. */
+  activity?: Activity;
 };
 
 type Row = {
@@ -176,6 +183,8 @@ const STEPS: { key: StepKey; title: string }[] = [
 /** The steps with their short notes made from the full ones. */
 const withShort = (steps: (Omit<NightStep, "short"> & { short?: string })[], sites: SiteRun[]): NightStep[] => steps.map((s) => ({ ...s, short: shortNote(s.key, s.note, sites) }));
 
+const SHORTS: Record<StageKey, string> = { feeds: "reading feeds", sites: "searching sites", pick: "picking", score: "scoring", places: "places", brief: "brief" };
+
 const KEY_OF: Record<StepKey, StageKey> = { ingest: "feeds", mcp: "sites", pick: "pick", scout: "score", places: "places" };
 
 /** The stages of a row. An old row (a night before stages) has them made from its steps, so history shows something for it too. */
@@ -219,11 +228,13 @@ function view(r: Row): NightView {
     stopped: r.stopped === 1,
     stop: "",
     calls: r.calls ?? null,
+    log: [],
+    now: null,
   };
 }
 
 /** One live night: its view, the ones waiting for it to change, and what a "Stop now" cancels. */
-type Live = { night: NightView; rev: number; waiters: Set<() => void>; closed: boolean; cancels: Set<() => void>; nowSignal: Promise<void>; fireNow: () => void };
+type Live = { night: NightView; cursor: { line: string; done: number | null; total: number | null }; rev: number; waiters: Set<() => void>; closed: boolean; cancels: Set<() => void>; nowSignal: Promise<void>; fireNow: () => void };
 
 const sum = (xs: (number | null)[]): number | null => {
   const known = xs.filter((x): x is number => x !== null);
@@ -249,9 +260,12 @@ export class NightShift {
   private readonly timer: Timer;
   /** The search of the job sites: the night's step and the "Search more sources" button share it. */
   readonly mcp: McpScout;
+  /** The log and the smaller jobs. */
+  readonly activity: Activity;
 
   constructor(private readonly d: NightDeps) {
     this.timer = d.timer ?? REAL_TIMER;
+    this.activity = d.activity ?? new Activity(d.db, d.now);
     this.mcp = d.mcp ?? new McpScout(d.db, d.hub, d.now);
   }
 
@@ -269,9 +283,25 @@ export class NightShift {
   }
 
   /** The night under way, else the last one. */
-  current(): NightView | null {
-    if (this.live) return { ...this.live.night, steps: withShort(this.live.night.steps, this.live.night.mcp), stages: this.live.night.stages.map((s) => ({ ...s })) };
-    return this.recent(1)[0] ?? null;
+  current(withLog = false): NightView | null {
+    const l = this.live;
+    const one = l ? { ...l.night, steps: withShort(l.night.steps, l.night.mcp), stages: l.night.stages.map((s) => ({ ...s })), now: this.nowOf(l) } : (this.recent(1)[0] ?? null);
+    return one && withLog ? { ...one, log: this.activity.lines({ run: one.id }) } : one;
+  }
+
+  /** Where the live run is: the step it is at (among the steps this run runs), its latest line, its progress. */
+  private nowOf(l: Live): Now | null {
+    if (l.closed || l.night.status !== "running") return null;
+    const mine = l.night.stages.filter((s) => s.status !== "idle");
+    const at = Math.max(0, mine.findIndex((s) => s.status === "running"));
+    const cur = mine[at];
+    if (!cur) return null;
+    return { kind: "run", id: l.night.id, short: SHORTS[cur.key], step: at + 1, of: mine.length, title: cur.title, line: l.cursor.line || cur.title, done: l.cursor.done, total: l.cursor.total };
+  }
+
+  /** What runs now, a run or a smaller job; null when nothing does. */
+  nowRunning(): Now | null {
+    return (this.live ? this.nowOf(this.live) : null) ?? this.activity.nowJob();
   }
 
   /** The last nights, newest first. */
@@ -281,9 +311,9 @@ export class NightShift {
 
   /** One run by its id, with its stages as they ended (the live one as it is now). */
   find(id: number): NightView | null {
-    if (this.live?.night.id === id) return this.current();
+    if (this.live?.night.id === id) return this.current(true);
     const row = this.d.db.query("SELECT * FROM nights WHERE id = ? AND person = ?").get(id, PERSON) as Row | null;
-    return row ? view(row) : null;
+    return row ? { ...view(row), log: this.activity.lines({ run: row.id }) } : null;
   }
 
   /** Resolves when the night under way (if any) is over. For tests and for a clean stop. */
@@ -410,7 +440,7 @@ export class NightShift {
     const night = this.read(id);
     let fireNow = (): void => undefined;
     const nowSignal = new Promise<void>((resolve) => (fireNow = resolve));
-    this.live = { night, rev: 0, waiters: new Set(), closed: false, cancels: new Set(), nowSignal, fireNow };
+    this.live = { night, cursor: { line: "", done: null, total: null }, rev: 0, waiters: new Set(), closed: false, cancels: new Set(), nowSignal, fireNow };
     this.job = this.drive(this.live).catch(() => undefined);
     return this.current() as NightView;
   }
@@ -451,11 +481,37 @@ export class NightShift {
     return l.night.stages.find((s) => s.key === key);
   }
 
+  /** The `say` of one stage of the run: a plain line in the log, the live line, and the progress when the stage knows its total. */
+  private said(l: Live, key: StageKey): Say {
+    return (text, how = {}) => {
+      if (l.closed) return;
+      this.activity.log({ run: l.night.id }, key, text, how.level ?? "");
+      l.cursor = { line: text, done: how.done ?? l.cursor.done, total: how.total ?? l.cursor.total };
+      this.poke(l);
+    };
+  }
+
+  /** Tell the watchers something changed that is not saved in the run's row (a line, a progress). */
+  private poke(l: Live): void {
+    l.rev++;
+    const waiting = [...l.waiters];
+    l.waiters.clear();
+    for (const w of waiting) w();
+  }
+
   private open(l: Live, key: StageKey): void {
     this.stage(l, key, { status: "running", startedAt: this.d.now().toISOString() });
+    l.cursor = { line: "", done: null, total: null };
+    this.said(l, key)(`${STAGES.find((s) => s.key === key)!.title}: started`);
   }
 
   private close(l: Live, key: StageKey, status: StageStatus, patch: Partial<Stage> = {}): void {
+    const say = this.said(l, key);
+    for (const p of patch.problems ?? []) say(p.text, { level: "bad" });
+    const note = patch.note ?? this.stageOf(l, key)?.note ?? "";
+    const level: Level = status === "failed" ? "bad" : status === "done" ? "good" : "";
+    say(`${status === "done" ? "done" : status}${note ? `: ${note}` : ""}`, { level });
+    l.cursor = { line: l.cursor.line, done: null, total: null };
     this.stage(l, key, { status, finishedAt: this.d.now().toISOString(), ...patch });
   }
 
@@ -479,7 +535,7 @@ export class NightShift {
     if (!l) return;
     for (;;) {
       const rev = l.rev;
-      const snapshot = this.current() as NightView;
+      const snapshot = this.current(true) as NightView;
       yield snapshot;
       if (snapshot.status !== "running") return;
       if (l.rev === rev) await new Promise<void>((resolve) => l.waiters.add(resolve));
@@ -552,7 +608,28 @@ export class NightShift {
       return;
     }
     try {
-      const res = await ingest(this.d.db, { http: this.d.http, adapters: this.d.adapters ?? ADAPTERS, now: this.d.now, onProgress: (rows) => this.stage(l, "feeds", feedsView(rows)) });
+      const say = this.said(l, "feeds");
+      const told = new Set<string>();
+      let began = false;
+      const res = await ingest(this.d.db, {
+        http: this.d.http,
+        adapters: this.d.adapters ?? ADAPTERS,
+        now: this.d.now,
+        onProgress: (rows) => {
+          this.stage(l, "feeds", feedsView(rows));
+          if (!began && rows.length > 0) {
+            began = true;
+            say(`reading ${rows.length} ${rows.length === 1 ? "feed" : "feeds"}`, { done: 0, total: rows.length });
+          }
+          for (const r of rows) {
+            if (told.has(r.feed) || r.ended < r.planned) continue;
+            told.add(r.feed);
+            const name = feedName(r.feed);
+            if (r.answered === 0) say(`${name}: ${r.error ? plainFailure(r.error).replace("something went wrong", "it did not answer") : "it did not answer"}`, { level: "bad", done: told.size, total: rows.length });
+            else say(`${name}: ${r.postings} open, ${r.added} new`, { done: told.size, total: rows.length });
+          }
+        },
+      });
       const asked = res.feeds.filter((f) => f.asked > 0);
       const answered = asked.filter((f) => f.answered > 0).length;
       const added = res.feeds.reduce((n, f) => n + f.added, 0);
@@ -628,7 +705,12 @@ export class NightShift {
     });
     try {
       this.mcp.start("night");
-      for await (const v of this.mcp.watch()) this.stage(l, "sites", { counts: tally(v.sites), detail: { sites: this.siteRows(v.sites) }, golemRuns: [...this.mcp.runIds] });
+      const say = this.said(l, "sites");
+      const told = new Map<string, string>();
+      for await (const v of this.mcp.watch()) {
+        this.stage(l, "sites", { counts: tally(v.sites), detail: { sites: this.siteRows(v.sites) }, golemRuns: [...this.mcp.runIds] });
+        saySites(told, v.sites, say);
+      }
       const view = await this.mcp.done();
       this.save(l, { mcp: view.sites });
       const tried = view.sites.filter((s) => s.status === "done" || s.status === "failed");
@@ -673,9 +755,11 @@ export class NightShift {
       this.stage(l, "score", { status: "skipped", note: plain.text, problems });
       return null;
     };
+    const say = this.said(l, "pick");
     if (!row.confirmedAt) return skip("there is no confirmed profile yet, and nothing is scored without one", { text: "Nothing is scored without a confirmed profile", action: "save your profile first" });
     const budget = Math.min(Math.max(row.budget ?? DEFAULT_BUDGET, 0), MAX_BUDGET);
     const f = funnel(db, budget);
+    say(`${f.counts["new"]} postings have no score yet; ${f.counts["inScope"]} are in your scope, ${f.counts["yourKind"]} fit your kind of role`);
     if (budget === 0) return skip("the night's budget is 0", { text: "The limit of postings to score is 0", action: "raise the limit on this page" });
     let runs: GolemRuns;
     try {
@@ -695,6 +779,7 @@ export class NightShift {
     const texts = await Promise.all(rows.map((r) => postingText(db, http, r)));
     rows.forEach((r, i) => (r.text = texts[i] ?? ""));
     this.save(l, { picked: rows.length });
+    say(`picked ${rows.length} of at most ${budget}; reading their text`);
     this.step(l, "pick", "done", `${rows.length} picked of at most ${budget}, ${texts.filter(Boolean).length} with their text`);
     this.close(l, "pick", "done", {
       counts: { ...f.counts, picked: rows.length, withText: texts.filter(Boolean).length },
@@ -718,8 +803,14 @@ export class NightShift {
     this.step(l, "places", "running");
     try {
       const caps = this.caps();
+      const say = this.said(l, "places");
+      const told = new Set<string>();
       const queue = this.d.places ?? new PlacesQueue({ db: this.d.db, hub: this.d.hub, geocoder: () => activeGeocoder(this.d.db, this.d.geocoder), now: this.d.now });
       const queueStage = (p: QueueProgress): void => {
+        if (p.current && !told.has(`osm|${p.done}`)) {
+          told.add(`osm|${p.done}`);
+          say(`OpenStreetMap: ${p.current.company}${p.current.city ? ` in ${p.current.city}` : ""}`, { done: p.done, total: p.total });
+        }
         const cur = this.stageOf(l, "places");
         this.stage(l, "places", { counts: { ...cur?.counts, osmTotal: p.total, osmDone: p.done, osmFound: p.found, osmNotFound: p.notFound }, detail: { ...cur?.detail, queue: { phase: p.phase, total: p.total, done: p.done, found: p.found, notFound: p.notFound, waiting: p.waiting, pending: p.pending, current: p.current, error: p.error } } });
       };
@@ -732,6 +823,15 @@ export class NightShift {
         queue,
         onQueue: queueStage,
         onCompanies: (rows) => {
+          const read = rows.filter((r) => r.status === "read").length;
+          for (const r of rows) {
+            const key = `${r.company}|${r.status}`;
+            if (told.has(key) || r.status === "waiting" || r.status === "reading" || r.status === "skipped") continue;
+            told.add(key);
+            const total = rows.length;
+            if (r.status === "read") say(`${r.company}: ${r.offices} ${r.offices === 1 ? "office" : "offices"} found`, { done: read, total });
+            else say(`${r.company}: offices not read${r.reason ? `, ${plainFailure(r.reason).replace("something went wrong", "it could not be read")}` : ""}`, { level: "bad", done: read, total });
+          }
           const cur = this.stageOf(l, "places");
           this.stage(l, "places", { counts: { ...cur?.counts, companies: caps.companies, read: rows.filter((r) => r.status === "read").length, offices: rows.reduce((n, r) => n + r.offices, 0) }, detail: { ...cur?.detail, companies: companyRows(rows) } });
         },
@@ -768,6 +868,8 @@ export class NightShift {
     const sent = new Map(p.rows.map((r) => [String(r.id), r]));
     const named = (r: Pick): { id: number; title: string; company: string } => ({ id: r.id, title: r.title, company: r.company });
     this.stage(l, "score", { counts: { total: p.rows.length, scored: 0 }, detail: { inWork: p.rows.map(named) } });
+    const say = this.said(l, "score");
+    say(`sending ${p.rows.length} ${p.rows.length === 1 ? "posting" : "postings"} to golem`, { done: 0, total: p.rows.length });
     let id: string;
     try {
       id = await p.runs.start(
@@ -794,7 +896,10 @@ export class NightShift {
     try {
       let end: { state: string; error: string | null } | null = null;
       for await (const ev of p.runs.events(id)) {
-        if (ev.kind === "step") this.stage(l, "score", { detail: { inWork: p.rows.map(named), golemStep: ev.title } });
+        if (ev.kind === "step") {
+          this.stage(l, "score", { detail: { inWork: p.rows.map(named), golemStep: ev.title } });
+          say(`golem: ${ev.title}`);
+        }
         if (ev.kind === "state" && ENDED.includes(ev.state)) {
           end = ev;
           break;
@@ -817,6 +922,10 @@ export class NightShift {
         for (const s of saved) saveMatch(db, s.posting, s.score, p.version, hadText.get(s.posting) ?? false, id, this.d.now());
       })();
       const ids = new Set(saved.map((s) => s.posting));
+      saved.forEach((s, i) => {
+        const r = sent.get(String(s.posting));
+        say(`${i + 1} of ${p.rows.length} · ${r?.title ?? "posting"}, ${r?.company ?? ""} → ${s.score.score} ${s.score.verdict}`, { done: i + 1, total: p.rows.length });
+      });
       const named3 = (Array.isArray(out?.top) ? (out.top as unknown[]) : []).map((t) => Number(t)).filter((n, i, all) => ids.has(n) && all.indexOf(n) === i);
       const top = (named3.length ? named3 : [...saved].sort((a, b) => b.score.score - a.score.score).map((s) => s.posting)).slice(0, TOP);
       const brief = typeof out?.brief === "string" ? out.brief.trim().slice(0, MAX_BRIEF) : "";

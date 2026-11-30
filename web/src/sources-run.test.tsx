@@ -2,20 +2,22 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
-import { FAILED, FEEDING, FINISHED, HISTORY, NOTHING, REFUSED, RUNNING, STOPPED } from "./run-fixtures.ts";
-import type { RunInfo, RunState } from "./run-api.ts";
+import { FAILED, FEEDING, FINISHED, HISTORY, IDLE_WITH_JOBS, JOB_RUNNING, JOB_RUNNING_NOW, LIVE, LOG, NOTHING, NOW_SCORING, REFUSED, RUNNING, STOPPED } from "./run-fixtures.ts";
+import type { JobView, RunInfo, RunState } from "./run-api.ts";
 
 let state: RunState = NOTHING;
 let calls: string[] = [];
 let bodies: Record<string, unknown> = {};
 let refuse: Record<string, { status: number; error: string }> = {};
 let push: ((run: RunInfo) => void) | null = null;
+let pushJobs: ((jobs: JobView[], now: typeof NOW_SCORING | null) => void) | null = null;
 
 beforeEach(() => {
   calls = [];
   bodies = {};
   refuse = {};
   push = null;
+  pushJobs = null;
   state = NOTHING;
   vi.stubGlobal(
     "fetch",
@@ -32,9 +34,12 @@ beforeEach(() => {
         let ctl!: ReadableStreamDefaultController<Uint8Array>;
         const body = new ReadableStream<Uint8Array>({ start: (c) => void (ctl = c) });
         push = (run) => ctl.enqueue(enc.encode(`data: ${JSON.stringify({ kind: "night", night: run })}\n\n`));
+        pushJobs = (jobs, now) => ctl.enqueue(enc.encode(`data: ${JSON.stringify({ kind: "jobs", jobs, now })}\n\n`));
         return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
       }
-      if (key === "GET /api/run/7") return Response.json({ run: HISTORY[0] });
+      if (key === "GET /api/run/now") return Response.json({ now: state.now ?? null });
+      if (/^GET \/api\/run\/job\/\d+$/.test(key)) return Response.json({ job: state.jobs?.[0], lines: [{ id: 50, at: new Date().toISOString(), stage: "score", level: "", text: "1 of 10 · Data Engineer, Larch Works → 80 strong" }] });
+      if (key === "GET /api/run/7") return Response.json({ run: state.history.find((h) => h.id === 7) ?? HISTORY[0] });
       if (key === "GET /api/run/99") return Response.json({ error: "no such run" }, { status: 404 });
       if (key === "PUT /api/run/settings") return Response.json({ settings: { ...state.settings, ...(bodies[key] as object) } });
       if (key === "POST /api/run/stop") return Response.json({ ok: true, note: "the run stops after this step" });
@@ -309,3 +314,96 @@ describe("Sources, the Run tab", () => {
     expect(await screen.findByRole("heading", { name: /Next run/ })).toBeTruthy();
   });
 });
+
+describe("what is happening", () => {
+  test("a run shows the now line, a bar, and the log with its bad lines marked", async () => {
+    const { container } = open("#sources", LIVE);
+    const now = await screen.findByRole("region", { name: "Now" });
+    expect(within(now).getByText("Step 4 of 6 · golem scores the postings")).toBeTruthy();
+    expect(within(now).getByText("2 of 20")).toBeTruthy();
+    expect(within(now).getByRole("status").textContent).toBe(NOW_SCORING.line);
+    expect(within(now).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("2");
+    const log = screen.getByRole("log", { name: "What is happening" });
+    expect(within(log).getAllByText(/./).length).toBeGreaterThan(5);
+    expect(within(log).getByText("Lever: it did not answer (timeout)").className).toBe("bad");
+    nothingBroken();
+    await audit(container);
+  });
+
+  test("the stream moves the now line and adds log lines without asking again", async () => {
+    open("#sources", LIVE);
+    await screen.findByRole("region", { name: "Now" });
+    await waitFor(() => expect(push).toBeTruthy());
+    const before = calls.filter((c) => c === "GET /api/run").length;
+    const next = structuredClone(LIVE.run!);
+    next.now = { ...NOW_SCORING, done: 3, line: "3 of 20 · Analytics Engineer, Fennel Foods → 58 maybe" };
+    next.log = [...LOG, { id: 9, at: LOG[0]!.at, stage: "score", level: "", text: "3 of 20 · Analytics Engineer, Fennel Foods → 58 maybe" }];
+    act(() => push!(next));
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Now" })).getByText("3 of 20")).toBeTruthy());
+    expect(within(screen.getByRole("log", { name: "What is happening" })).getByText("3 of 20 · Analytics Engineer, Fennel Foods → 58 maybe")).toBeTruthy();
+    expect(calls.filter((c) => c === "GET /api/run").length).toBe(before);
+  });
+
+  test("a step without a total has a line and no bar", async () => {
+    open("#sources", { ...LIVE, now: { ...NOW_SCORING, done: null, total: null, line: "reading the feeds" } });
+    const now = await screen.findByRole("region", { name: "Now" });
+    expect(within(now).getByText("reading the feeds")).toBeTruthy();
+    expect(within(now).queryByRole("progressbar")).toBeNull();
+  });
+
+  test("idle: the last run's log stays, and the smaller jobs are listed with when, what and result", async () => {
+    const { container } = open("#sources", IDLE_WITH_JOBS);
+    expect(await screen.findByRole("heading", { name: /^What happened/ })).toBeTruthy();
+    expect(within(screen.getByRole("log", { name: "What is happening" })).getByText("Greenhouse boards: 9120 open, 61 new")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Now" })).toBeNull();
+    const table = screen.getByRole("table", { name: /Smaller jobs/ });
+    expect(within(table).getByText("Score the best 10")).toBeTruthy();
+    expect(within(table).getByText("27 found · 8 new")).toBeTruthy();
+    expect(within(table).getByText("7 scored · 2 strong, 5 maybe · 3 could not be scored").className).toBe("bad");
+    nothingBroken();
+    await audit(container);
+  });
+
+  test("a smaller job's lines open from its row", async () => {
+    open("#sources", IDLE_WITH_JOBS);
+    const table = await screen.findByRole("table", { name: /Smaller jobs/ });
+    fireEvent.click(within(table).getAllByRole("button", { name: "lines" })[0]!);
+    expect(await within(table).findByText("1 of 10 · Data Engineer, Larch Works → 80 strong")).toBeTruthy();
+    expect(calls.some((c) => c.startsWith("GET /api/run/job/"))).toBe(true);
+  });
+
+  test("a job from Today shows the same live line while it runs, and the page follows it to its end", async () => {
+    open("#sources", JOB_RUNNING);
+    const now = await screen.findByRole("region", { name: "Now" });
+    expect(within(now).getByText("Score the best 10")).toBeTruthy();
+    expect(within(now).getByText("4 of 10")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Next run/ })).toBeTruthy();
+    expect(await screen.findByRole("log", { name: "What is happening" })).toBeTruthy();
+    await waitFor(() => expect(pushJobs).toBeTruthy());
+    act(() => pushJobs!([{ ...JOB_RUNNING.jobs![0]!, done: 5, line: "5 of 10 · x" }, ...JOB_RUNNING.jobs!.slice(1)], { ...JOB_RUNNING_NOW, done: 5, line: "5 of 10 · x" }));
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Now" })).getByText("5 of 10")).toBeTruthy());
+  });
+
+  test("an opened earlier run shows its kept log", async () => {
+    state = { ...FINISHED, history: [{ ...HISTORY[0]!, log: LOG }, ...HISTORY.slice(1)] };
+    window.location.hash = "#sources/run/7";
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: /^Run of / })).toBeTruthy();
+    expect(within(screen.getByRole("log", { name: "What is happening" })).getByText("Greenhouse boards: 9120 open, 61 new")).toBeTruthy();
+  });
+
+  test("the header pill says what runs, on any page, and a click opens Sources, Run; idle it keeps the next sweep", async () => {
+    state = LIVE;
+    window.location.hash = "#profile";
+    const { unmount } = render(<App />);
+    const pill = await screen.findByText("running · scoring · 2/20");
+    expect(pill.closest("a")?.getAttribute("href")).toBe("#sources");
+    expect(screen.queryByText(/next sweep/)).toBeNull();
+    unmount();
+    state = NOTHING;
+    render(<App />);
+    expect(await screen.findByText(/next sweep/)).toBeTruthy();
+    expect(screen.queryByText(/^running/)).toBeNull();
+  });
+});
+

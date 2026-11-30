@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { getNow, type Now } from "./run-api.ts";
+import { pillText } from "./sources-run-live.tsx";
 import { fetchProfile, fetchSources, fetchStats, NO_STATS, type ProfileView, type Stats } from "./api.ts";
 import { GolemBadge } from "./golem-badge.tsx";
 import { Mark, Wordmark } from "./logo.tsx";
@@ -95,10 +97,40 @@ function useSweep(hour: number, nextNight: string | null): { at: string; left: s
   return { at: `${p2(next.getHours())}:${p2(next.getMinutes())}`, left: `${Math.floor(m / 60)}:${p2(m % 60)}` };
 }
 
+const NOW_POLL_MS = 2_000;
+const IDLE_NOW_POLL_MS = 8_000;
+
+/** What runs now (a run or a smaller job), read every few seconds, quicker while something runs. Null when idle or when the server does not say. */
+function useNow(): Now | null {
+  const [now, setNow] = useState<Now | null>(null);
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = () =>
+      getNow().then(
+        (n) => {
+          if (!alive) return;
+          setNow(n);
+          timer = setTimeout(tick, n ? NOW_POLL_MS : IDLE_NOW_POLL_MS);
+        },
+        () => {
+          if (alive) timer = setTimeout(tick, IDLE_NOW_POLL_MS);
+        },
+      );
+    tick();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, []);
+  return now;
+}
+
 function Header({ route, stats, trouble }: { route: RouteKey; stats: Stats; trouble: number }) {
   const lit = NAV_OF[route];
   const hour = typeof stats.nightHour === "number" ? stats.nightHour : 2;
   const sweep = useSweep(hour, stats.nextNight ?? null);
+  const live = useNow();
   const link = (r: { key: string; label: string }, className: string, extra?: ReactNode, before?: ReactNode) => (
     <a key={r.key} href={`#${r.key}`} className={r.key === lit ? `${className} on` : className} aria-current={r.key === route ? "page" : undefined}>
       {before}
@@ -116,10 +148,19 @@ function Header({ route, stats, trouble }: { route: RouteKey; stats: Stats; trou
         {NAV.map((r) => link(r, "tab", r.key === "today" && stats.needsYou > 0 ? <span className="need" title={`${stats.needsYou} need${stats.needsYou === 1 ? "s" : ""} you`}>{fmt(stats.needsYou)}</span> : null))}
       </nav>
       <div className="hright">
-        <a className="sweep" href="#sources" title="Sources, Run">
-          <i aria-hidden="true" />
-          next sweep <b>{sweep.at}</b> · in <b>{sweep.left}</b>
-        </a>
+        {live ? (
+          <a className="sweep live" href="#sources" title={`${live.line}. Open Sources, Run`}>
+            <i aria-hidden="true" />
+            <span role="status" aria-label={`Running: ${live.line}`}>
+              {pillText(live)}
+            </span>
+          </a>
+        ) : (
+          <a className="sweep" href="#sources" title="Sources, Run">
+            <i aria-hidden="true" />
+            next sweep <b>{sweep.at}</b> · in <b>{sweep.left}</b>
+          </a>
+        )}
         <span className="hsep" aria-hidden="true" />
         <nav className="hlinks" aria-label="Sources and profile">
           {link(SIDE[0], "hl", trouble > 0 ? <span className="warnDot" title={`${trouble} feed${trouble === 1 ? "" : "s"} need${trouble === 1 ? "s" : ""} a look`} role="img" aria-label={`${trouble} feed${trouble === 1 ? "" : "s"} need${trouble === 1 ? "s" : ""} a look`}>!</span> : null)}
