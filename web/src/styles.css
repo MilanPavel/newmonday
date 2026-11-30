@@ -264,35 +264,22 @@ a.sweep:focus-visible {
   animation: blink 2.4s steps(2) infinite;
 }
 
-/* the wordmark: new in ink, Monday in blue, the o is the sun */
+/* the wordmark: Inter Tight, new light in ink, Monday heavy in logo blue */
 .wm {
   display: inline-block;
-  font-family: var(--mono);
-  font-weight: 800;
-  letter-spacing: -0.055em;
+  font-family: "Inter Tight Variable", "Inter Tight", system-ui, sans-serif;
+  letter-spacing: -0.035em;
   line-height: 1;
-  color: var(--ink);
+  color: #141429;
   white-space: nowrap;
 }
+.wm .n {
+  font-weight: 300;
+}
 .wm b {
-  font-weight: inherit;
-  color: var(--accent);
-}
-.wm .o {
-  --d: 0.5em;
-  display: inline-block;
-  position: relative;
-  width: var(--d);
-  height: var(--d);
-  margin: 0 0.04em 0 0.075em;
-}
-.wm .o svg {
-  position: absolute;
-  left: calc(var(--d) * -8.5 / 23);
-  top: calc(var(--d) * -10.5 / 23);
-  width: calc(var(--d) * 40 / 23);
-  height: calc(var(--d) * 40 / 23);
-  overflow: visible;
+  font-weight: 800;
+  margin-left: 0.01em;
+  color: #313ce9;
 }
 
 /* main */
