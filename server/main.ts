@@ -5,8 +5,10 @@ import { createHttp } from "./feeds/http.ts";
 import { nominatim } from "./geocode.ts";
 import { validatorStore } from "./feeds/store.ts";
 import { attachStoredOffices } from "./offices.ts";
-import { lazyHub } from "./golem/hub.ts";
-import { openRuns, personUser } from "./golem/select.ts";
+import { type GolemHub, lazyHub, offHub, socketHub } from "./golem/hub.ts";
+import { chooseGolem, openRuns, personUser } from "./golem/select.ts";
+import { connectRuns } from "./golem/socket.ts";
+import { resolveSocketPath } from "@golem/client/node";
 import { tilesPathFor } from "./map.ts";
 import { PERSON } from "./profile.ts";
 
@@ -17,8 +19,23 @@ const db = openDb(file);
 attachStoredOffices(db, new Date());
 const webDir = resolve(import.meta.dir, "..", "web", "dist");
 
-// golem is opened on first use: the app runs without it, and an intake then says plainly that golem is not there.
-const golem = lazyHub(() => openRuns(process.env, personUser(PERSON)));
+// The app runs without golem, and a page then says plainly that golem is not reachable.
+// NEWMONDAY_GOLEM=off: no connection at all (a development or screenshot server). Over HTTP golem is opened on first use.
+// Over the socket the server tries in the background (no daemon yet is fine) and connects when the daemon is there.
+function openGolem(): GolemHub & { start?: () => void } {
+  if (process.env["NEWMONDAY_GOLEM"]?.trim().toLowerCase() === "off") return offHub();
+  try {
+    if (chooseGolem(process.env).mode === "socket") {
+      const socketPath = resolveSocketPath();
+      return socketHub({ socketPath, connect: () => connectRuns({ socketPath }) });
+    }
+  } catch {
+    // A bad GOLEM_URL or a missing key: the lazy hub says so on each use.
+  }
+  return lazyHub(() => openRuns(process.env, personUser(PERSON)));
+}
+const golem = openGolem();
+golem.start?.();
 // idleTimeout: a run's events stay open while a model thinks.
 const app = createApp(db, webDir, { http: createHttp({ validators: validatorStore(db) }), golem, geocoder: nominatim(), tilesFile: tilesPathFor(file) });
 const server = Bun.serve({ hostname: "127.0.0.1", port, idleTimeout: 120, fetch: app });

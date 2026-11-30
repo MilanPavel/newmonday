@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { ENDED, type GolemRuns, type RunEvent } from "./types.ts";
 
 /** How the app reaches golem. `get` connects on first use and says plainly why it could not. */
@@ -69,6 +70,111 @@ export function lazyHub(open: () => { runs: GolemRuns; close: () => void }, ms =
         }
       }
       return held;
+    },
+  };
+}
+
+/** The hub of a server started with `NEWMONDAY_GOLEM=off`: golem is never opened. */
+export function offHub(): GolemHub {
+  return { get: () => Promise.reject(new GolemUnavailable("golem is not reachable: switched off for this server")) };
+}
+
+/** What `socketHub` needs of the connection; `connectRuns` is the real one. */
+export type SocketConnection = { runs: GolemRuns; close: () => void; state: () => { status: string } };
+
+export type SocketHubOptions = {
+  socketPath: string;
+  /** Opens the connection; it may throw. */
+  connect: () => SocketConnection;
+  /** Is there a socket file to connect to? A missing one is the common case and needs no attempt. */
+  exists?: (path: string) => boolean;
+  /** First wait between two tries, doubled up to `maxMs`. */
+  startMs?: number;
+  maxMs?: number;
+  /** Per call limit, as `lazyHub`. */
+  limitMs?: number;
+};
+
+export type SocketHub = GolemHub & { start(): void; stop(): void };
+
+/** True for the error a connect to `path` leaves when nothing listens there (no file, a stale file, no right to it). */
+export function isSocketConnectError(e: unknown, path: string): boolean {
+  const err = e as { syscall?: unknown; address?: unknown } | null;
+  return typeof err === "object" && err !== null && err.syscall === "connect" && err.address === path;
+}
+
+const guarded = new Set<string>();
+
+/**
+ * The golem client opens its socket and only then listens for its error; Bun can raise a failed
+ * connect (no file, a stale file) before that, as an uncaught exception that ends the process.
+ * The client reconnects by itself, so that one error, for that one path, is dropped; anything
+ * else ends the process as it would have.
+ */
+export function guardSocketErrors(path: string): void {
+  if (guarded.has(path)) return;
+  if (guarded.size === 0) {
+    process.on("uncaughtException", (e) => {
+      if ([...guarded].some((p) => isSocketConnectError(e, p))) return;
+      console.error(e);
+      process.exit(1);
+    });
+  }
+  guarded.add(path);
+}
+
+/**
+ * golem over its socket, kept in the background. Until the connection stands, `get` says golem is
+ * not reachable and why; `start` tries (at once, then after 0.5 s, doubling to 30 s) so that a daemon
+ * started later is found without a restart. Once connected, the client's own reconnect handles a
+ * drop, and `get` reports it while the link is down. Nothing here can end the process.
+ */
+export function socketHub(options: SocketHubOptions): SocketHub {
+  const { socketPath, connect, exists = (p) => existsSync(p), startMs = 500, maxMs = 30000, limitMs = 8000 } = options;
+  let conn: SocketConnection | null = null;
+  let limited: GolemRuns | null = null;
+  let lastError: string | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let wait = startMs;
+  let stopped = false;
+
+  function attempt(): void {
+    timer = undefined;
+    if (stopped || conn) return;
+    if (exists(socketPath)) {
+      try {
+        conn = connect();
+        limited = withLimits(conn.runs, limitMs);
+        lastError = null;
+        return;
+      } catch (e) {
+        lastError = reason(e);
+      }
+    }
+    timer = setTimeout(attempt, wait);
+    wait = Math.min(wait * 2, maxMs);
+  }
+
+  return {
+    start() {
+      if (stopped || conn || timer) return;
+      guardSocketErrors(socketPath);
+      attempt();
+    },
+    stop() {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      conn?.close();
+    },
+    async get() {
+      if (!conn || !limited) {
+        throw new GolemUnavailable(`golem is not reachable: ${lastError ?? `no daemon is listening on ${socketPath}`}`);
+      }
+      const status = conn.state().status;
+      if (status !== "connected" && status !== "connecting") {
+        throw new GolemUnavailable(`golem is not reachable: the daemon on ${socketPath} is not answering`);
+      }
+      return limited;
     },
   };
 }
