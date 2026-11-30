@@ -1,5 +1,5 @@
 import { useState, type MouseEvent } from "react";
-import type { CvEntry, CvEvidence, CvSkill, Depth, Kind } from "./api.ts";
+import type { CvEntry, CvEvidence, CvSkill, Depth, Kind, Profile } from "./api.ts";
 
 export const KIND_LABEL: Record<Kind, string> = { "hands-on": "hands-on", lead: "lead", management: "management", research: "research" };
 export const DEPTH_LABEL: Record<Depth, string> = { daily: "daily work", worked: "worked with", basics: "basics" };
@@ -182,4 +182,15 @@ export function SkillRows({ value, onChange }: { value: CvEvidence; onChange: (v
       ) : null}
     </div>
   );
+}
+
+/** Skills are one list: the rows are the truth and the profile's plain list is their names. A listed name without a row gets a "basics" row. */
+export function unified(profile: Profile, experience: CvEvidence): { profile: Profile; experience: CvEvidence } {
+  const rows = [...experience.skills];
+  const hidden = experience.hidden?.skills ?? [];
+  for (const name of profile.skills) {
+    const k = name.toLowerCase();
+    if (!rows.some((r) => r.name.toLowerCase() === k) && !hidden.some((r) => r.name.toLowerCase() === k)) rows.push({ name, depth: "basics", last: null, edited: true });
+  }
+  return { profile: { ...profile, skills: rows.map((r) => r.name) }, experience: { ...experience, skills: rows } };
 }

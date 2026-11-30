@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { EMPTY_PROFILE, saveProfile, type Profile, type ProfileView, type Scope } from "./api.ts";
+import { EMPTY_CV, EMPTY_PROFILE, saveProfile, type CvEvidence, type Profile, type ProfileView, type Scope } from "./api.ts";
 import { CvInput, PlaceSearch, ProfileFields, ScopePick } from "./fields.tsx";
 import { fetchLimits, fetchRunBrief, saveAndStart, type Limits } from "./first-api.ts";
 import { RunSteps, useIntake } from "./intake.tsx";
@@ -65,6 +65,7 @@ export function StartScreen({ view, onSaved, onLast }: { view: ProfileView | nul
   const [cv, setCv] = useState("");
   const [cvName, setCvName] = useState("");
   const [review, setReview] = useState<Profile | null>(null);
+  const [rows, setRows] = useState<CvEvidence | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
     onLast?.(ready);
@@ -79,6 +80,7 @@ export function StartScreen({ view, onSaved, onLast }: { view: ProfileView | nul
     e.preventDefault();
     setProblem(null);
     setReview(null);
+    setRows(null);
     if (!cv.trim() && !view?.cv) {
       setProblem("Paste your CV first, or fill the profile in by hand.");
       return;
@@ -94,13 +96,15 @@ export function StartScreen({ view, onSaved, onLast }: { view: ProfileView | nul
 
   const shown = review ?? (state.phase === "done" ? state.profile : null);
   const proposed = state.phase === "done" ? state.homePlace : "";
+  // The skill rows the person is correcting: golem's, or none when the profile is typed by hand.
+  const experience = rows ?? (state.phase === "done" ? state.experience : EMPTY_CV);
   /** Save the profile; `start` also starts the first search. A search that did not start says why and the profile is still saved. */
   const confirm = async (start: boolean) => {
     if (!shown) return;
     setSaving(true);
     setProblem(null);
     try {
-      const first = await saveAndStart({ home: place || proposed, scope, profile: shown, ...(state.phase === "done" ? { experience: state.experience } : {}) }, start);
+      const first = await saveAndStart({ home: place || proposed, scope, profile: shown, ...(experience.entries.length || experience.skills.length ? { experience } : {}) }, start);
       onSaved();
       if (start && first && !first.started) {
         setProblem(`Your profile is saved. The first search did not start: ${first.why || "the server did not say why"}. You can start it from Sources, Run.`);
@@ -186,7 +190,7 @@ export function StartScreen({ view, onSaved, onLast }: { view: ProfileView | nul
               </button>
             </p>
           ) : null}
-          <ProfileFields profile={shown} onChange={setReview} />
+          <ProfileFields profile={shown} experience={experience} onChange={(p, e) => (setReview(p), setRows(e))} />
           <p className="cmt">// nothing is saved as your profile until the last step.</p>
           <button className="btn" type="button" onClick={() => setReady(true)}>
             Looks right, go on

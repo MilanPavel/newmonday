@@ -305,7 +305,7 @@ describe("a night", () => {
     const input = runs.started[0]!.input;
     expect(JSON.stringify(input)).not.toContain("anna@example.test");
     expect(input.profile.wishes[0]).toContain("[removed]");
-    expect(Object.keys(input.profile).sort()).toEqual(["avoid", "below_level", "cv", "languages", "roles", "skills", "wishes"]);
+    expect(Object.keys(input.profile).sort()).toEqual(["avoid", "below_level", "languages", "roles", "skills", "wishes"]);
     expect(input.postings).toHaveLength(1);
     expect(Object.keys(input.postings[0]).sort()).toEqual(["company", "id", "place", "text", "title"]);
     expect(input.postings[0].text).toContain("Build pipelines in SQL");
