@@ -4,7 +4,7 @@ import { PostingText, postedWords } from "./match-drawer.tsx";
 import { estimateWord } from "./map-data.ts";
 import { message } from "./words.ts";
 
-const SOURCES: Record<string, string> = { text: "posting text", osm: "OpenStreetMap", page: "company page", hand: "typed by you" };
+const SOURCES: Record<string, string> = { text: "posting text", site: "company site", osm: "OpenStreetMap", wikidata: "headquarters (Wikidata)", register: "registered seat", page: "company page", hand: "typed by you" };
 
 type Props = {
   row: AreaPosting;

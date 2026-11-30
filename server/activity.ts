@@ -19,7 +19,7 @@ export type Say = (text: string, how?: Progress) => void;
 
 export type Scope = { run: number } | { job: number };
 
-export type JobKind = "score" | "search" | "offices";
+export type JobKind = "score" | "search" | "offices" | "places";
 export type JobStatus = "running" | "done" | "failed" | "stopped";
 export type JobView = { id: number; kind: JobKind; title: string; status: JobStatus; startedAt: string; finishedAt: string | null; result: string; line: string; done: number | null; total: number | null };
 
@@ -43,7 +43,7 @@ export type JobsView = { jobs: JobView[]; now: Now | null };
 
 type JobRow = { id: number; kind: string; title: string; status: string; started_at: string; finished_at: string | null; result: string; line: string; done: number | null; total: number | null };
 
-const SHORT: Record<JobKind, string> = { score: "scoring", search: "searching sites", offices: "offices" };
+const SHORT: Record<JobKind, string> = { score: "scoring", search: "searching sites", offices: "offices", places: "places" };
 
 const jobView = (r: JobRow): JobView => ({ id: r.id, kind: r.kind as JobKind, title: r.title, status: r.status as JobStatus, startedAt: r.started_at, finishedAt: r.finished_at, result: r.result, line: r.line, done: r.done, total: r.total });
 

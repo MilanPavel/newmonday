@@ -7,6 +7,9 @@ import { dismiss, isSort, isVerdict, listMatches, markSeen, matchDetail, posting
 import { HourlyRead } from "./hourly.ts";
 import { NightShift, nextRunAt, type Timer } from "./night.ts";
 import { runState, saveSettings } from "./run.ts";
+import { PlacesBackground, setCap, MAX_DAILY_CAP } from "./placeBackground.ts";
+import { recordViews } from "./placeRank.ts";
+import type { Fetch } from "./placeSources.ts";
 import { dataRoutes } from "./data.ts";
 import { Debriefs } from "./debrief.ts";
 import { PrepBuilder } from "./prep.ts";
@@ -98,10 +101,17 @@ export type AppDeps = {
   placesCaps?: PlacesCaps;
   /** The offline map file (`map.pmtiles` in the data folder). When it exists the map uses it and no tile request leaves the machine. */
   tilesFile?: string | null;
+  /** The network the background worker (places) reads Overpass, Wikidata, ARES and company sites with; a test hands in a fake. */
+  outsideFetch?: Fetch;
+  /** The background worker's clock, and how long it waits after `start()` before it asks anyone. */
+  bgClock?: import("./placeBackground.ts").Clock;
+  bgStartDelayMs?: number;
+  /** Another Overpass server than the public one. */
+  overpassUrl?: string;
 };
 
 /** The handler, and the night shift and the hourly read behind it: the caller starts their timers and stops them. */
-export type App = ((req: Request) => Response | Promise<Response>) & { night: NightShift; hourly: HourlyRead; prep: PrepBuilder; debriefs: Debriefs; drafter: StoryDrafter };
+export type App = ((req: Request) => Response | Promise<Response>) & { night: NightShift; hourly: HourlyRead; prep: PrepBuilder; debriefs: Debriefs; drafter: StoryDrafter; background: PlacesBackground };
 
 const NO_GOLEM: GolemHub = {
   get: () => Promise.reject(new GolemUnavailable("this server was started without golem")),
@@ -252,6 +262,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
   const placesQueue = new PlacesQueue({ db, hub, geocoder: () => activeGeocoder(db, deps.geocoder), now });
   const activity = new Activity(db, now);
   scorer.activity = activity;
+  // Places in the background: made here, started by main.ts (a minute after the server is up), never by a test.
+  const background = new PlacesBackground({ db, geocoder: () => activeGeocoder(db, deps.geocoder), activity, busy: (): boolean => placesQueue.progress().running || placesQueue.progress().pending > 0 || night.running(), ...(deps.outsideFetch ? { fetch: deps.outsideFetch } : {}), ...(deps.bgClock ? { clock: deps.bgClock } : {}), ...(deps.bgStartDelayMs !== undefined ? { startDelayMs: deps.bgStartDelayMs } : {}), ...(deps.overpassUrl ? { overpassUrl: deps.overpassUrl } : {}) });
   const night = new NightShift({ activity, db, hub, http: deps.http, now, prep, places: placesQueue, batchRunning: () => scorer.running(), readRunning: (): boolean => hourly.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}), ...(deps.geocoder ? { geocoder: deps.geocoder } : {}), ...(deps.placesCaps ? { placesCaps: deps.placesCaps } : {}) });
   // The hourly read shares the night's HTTP client, so the one request limiter holds for both. It calls no model.
   const hourly = new HourlyRead({ db, http: deps.http, now, nightRunning: (): boolean => night.running(), ...(deps.timer ? { timer: deps.timer } : {}), ...(deps.adapters ? { adapters: deps.adapters } : {}) });
@@ -493,6 +505,16 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
         if (!bounds) return json({ error: "bounds are four numbers: west,south,east,north" }, 400);
         return json({ companies: companiesIn(db, bounds) });
       }
+      if (path === "/api/places/background" && req.method === "GET") return json(background.status());
+      if (path === "/api/places/background" && req.method === "PUT") {
+        const b = (await body(req)) as { paused?: unknown; cap?: unknown } | null;
+        if (b === null || typeof b !== "object" || (b.paused === undefined && b.cap === undefined)) throw new Refused("give paused (true or false) or cap (a whole number)");
+        if (b.paused !== undefined && typeof b.paused !== "boolean") throw new Refused("paused is true or false");
+        if (b.cap !== undefined && !setCap(db, b.cap)) throw new Refused(`the daily cap is a whole number from 0 to ${MAX_DAILY_CAP}`);
+        if (typeof b.paused === "boolean") background.setPaused(b.paused);
+        background.refresh();
+        return json(background.status());
+      }
       if (path === "/api/places/queue" && req.method === "GET") return json(placesQueue.progress());
       if (path === "/api/places/queue" && req.method === "POST") {
         const b = ((await body(req)) ?? {}) as { bounds?: unknown; company?: unknown; city?: unknown; posting?: unknown };
@@ -575,7 +597,10 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (path === "/api/postings/dismissed") return json({ postings: dismissedPostings(db) });
     if (path === "/api/postings/area") {
       try {
-        return json(postingsInArea(db, readAreaQuery(q)));
+        const area = postingsInArea(db, readAreaQuery(q));
+        // The cities in a zoomed-in view are cities the owner looked at: the background worker asks about them sooner.
+        recordViews(db, area.bounds, area.cities, now());
+        return json(area);
       } catch (err) {
         if (err instanceof Refused) return json({ error: err.message }, err.status);
         throw err;
@@ -620,5 +645,5 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (/\.[a-z0-9]+$/i.test(path)) return json({ error: "not found" }, 404);
     return serveFile("index.html") ?? json({ error: "the page is not built: run `just run`" }, 503);
   };
-  return Object.assign(handler, { night, hourly, prep, debriefs, drafter });
+  return Object.assign(handler, { night, hourly, prep, debriefs, drafter, background });
 }

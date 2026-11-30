@@ -20,7 +20,7 @@ export function cityBox(lat: number, lon: number, radiusKm: number = CITY_KM): B
 
 // Words of a legal form, which a company's name may or may not carry.
 const LEGAL = /\b(s\.?\s?r\.?\s?o\.?|a\.?\s?s\.?|spol|gmbh|ag|se|inc|incorporated|ltd|limited|llc|plc|corp|corporation|co|company|sa|bv|nv|oy|ab|as|kft|sp\s?z\s?o\s?o|group|holding|holdings)\b\.?/g;
-const plain = (s: string): string => fold(s).replace(LEGAL, " ").replace(/[^a-z0-9]+/g, " ").trim();
+export const plain = (s: string): string => fold(s).replace(LEGAL, " ").replace(/[^a-z0-9]+/g, " ").trim();
 
 /** Does OpenStreetMap's name stand for this company? Equal once legal forms are dropped, or one is the other plus whole words at the end ("Acme" and "Acme Prague"). A name that only shares a word is not the company. */
 export function sameName(wanted: string, got: string): boolean {

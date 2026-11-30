@@ -2,7 +2,7 @@
 
 export type Bounds = [number, number, number, number];
 export type PlaceStats = {
-  postings: { total: number; text: number; osm: number; page: number; hand: number; cityOnly: number; noPlace: number; district: number };
+  postings: { total: number; text: number; osm: number; page: number; hand: number; site: number; wikidata: number; register: number; cityOnly: number; noPlace: number; district: number };
   addresses: { page: number; osm: number; hand: number; osmAsked: number; osmFound: number; osmNotFound: number };
 };
 export type PlaceCompany = { company: string; city: string; lat: number | null; lon: number | null; address: string; source: string; how: string; postings: number; strong: boolean; notFound?: boolean; lookedUp?: boolean; unmapped?: string; approx?: boolean };
@@ -38,3 +38,18 @@ export const queueCompany = (company: string, city: string) => request<Queued>("
 export const askModel = (company: string) => request<Queued>("POST", "/api/places/model", { company });
 export const typeAddress = (company: string, city: string, address: string) => request<{ ok: boolean; address: string }>("POST", "/api/places/hand", { company, city, address });
 export const removeAddress = (company: string, city: string) => request<{ ok: boolean; removed: boolean }>("DELETE", "/api/places/hand", { company, city });
+
+/** The background worker (Places filling the map by itself): `/api/places/background`. */
+export type Background = {
+  state: "running" | "paused" | "off";
+  why: string;
+  paused: boolean;
+  waiting: number;
+  today: { requests: number; pairs: number; hits: number };
+  cap: number;
+  rates: { step: string; label: string; tried: number; hits: number }[];
+  current: { company: string; city: string; step: string; label: string } | null;
+  errors: { service: string; message: string; at: string; until: string | null }[];
+};
+export const getBackground = () => request<Background>("GET", "/api/places/background");
+export const putBackground = (b: { paused?: boolean; cap?: number }) => request<Background>("PUT", "/api/places/background", b);
