@@ -433,6 +433,8 @@ export type Night = {
   /** What the offices reading adds to the night's line ("2 offices found", "offices not read: …"); "" or absent when there is nothing to say. */
   officesLine?: string;
   unscoredLine?: string;
+  /** The prep packs the night refreshed before an interview day; null or absent when it did not get to them. */
+  prep?: { day: string | null; cap: number; packs: { id: number; title: string; status: string }[]; note: string } | null;
   feeds: number;
   added: number;
   picked: number;

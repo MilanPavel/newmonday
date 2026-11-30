@@ -1527,8 +1527,8 @@ a.btn {
 }
 
 /* what went wrong: a plain sentence, what to do, and the raw text only behind "technical details" */
-.t-probs {
-  margin: 14px 0 0;
+.t-card .t-probs {
+  margin: 12px 0 0;
   padding: 0;
   list-style: none;
 }
