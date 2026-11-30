@@ -26,6 +26,16 @@ export const DEFAULT_HOME = { place: "Prague, Czechia", cc: "CZ", lat: 50.0755, 
 
 export type Person = Home & { place: string; scope: Scope; roles: string[]; isDefault: boolean };
 
+/** A person from a home place, a scope, wanted roles and a radius, as the pipeline reads them. Unreadable things fall back to the defaults. */
+export function personFrom(placeText: string, scopeRaw: unknown, roles: string[], radius: unknown): Person {
+  const scope = isScope(scopeRaw) ? scopeRaw : DEFAULT_HOME.scope;
+  const radiusKm = typeof radius === "number" && Number.isFinite(radius) && radius >= 1 ? radius : NEAR_KM;
+  const first = readText(placeText, gazetteer()).places.find((p) => p.lat !== null && p.lon !== null);
+  // A home we cannot read falls back to the default place, with the person's own scope and roles.
+  if (!first || first.lat === null || first.lon === null) return { ...DEFAULT_HOME, scope, roles, isDefault: true, radiusKm };
+  return { place: placeText, cc: first.cc, lat: first.lat, lon: first.lon, scope, roles, isDefault: false, radiusKm };
+}
+
 /** The person's home, scope and wanted roles: the first row of `people`, or the default home when there is none. */
 export function resolveHome(db: Database): Person {
   const row = db.query("SELECT home_place AS place, scope, profile, radius_km AS radius FROM people ORDER BY id LIMIT 1").get() as
@@ -39,10 +49,5 @@ export function resolveHome(db: Database): Person {
   } catch {
     // an unreadable profile means no roles
   }
-  const scope = isScope(row.scope) ? row.scope : DEFAULT_HOME.scope;
-  const radiusKm = Number.isFinite(row.radius) && row.radius >= 1 ? row.radius : NEAR_KM;
-  const first = readText(row.place, gazetteer()).places.find((p) => p.lat !== null && p.lon !== null);
-  // A home we cannot read falls back to the default place, with the person's own scope and roles.
-  if (!first || first.lat === null || first.lon === null) return { ...DEFAULT_HOME, scope, roles, isDefault: true, radiusKm };
-  return { place: row.place, cc: first.cc, lat: first.lat, lon: first.lon, scope, roles, isDefault: false, radiusKm };
+  return personFrom(row.place, row.scope, roles, row.radius);
 }

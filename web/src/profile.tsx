@@ -1,259 +1,822 @@
-import { useEffect, useState } from "react";
-import { fetchProfile, saveProfile, type Profile, type ProfileView, type Scope, type Stats } from "./api.ts";
-import { CvInput, PlaceSearch, ProfileFields, ScopePick } from "./fields.tsx";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ApiError, SCOPES, type Profile, type Scope, type Stats } from "./api.ts";
+import { CvInput } from "./fields.tsx";
 import { RunSteps, useIntake } from "./intake.tsx";
+import { deleteEverything, fetchCities, fetchCvSeen, fetchDataInfo, fetchExport, fetchImpact, fetchProfileFull, saveProfileFull, setGeocoder, type City, type CvSeen, type DataInfo, type Impact, type ProfileEdit, type ProfileFull } from "./profile-api.ts";
+import { bytesOf, ChipRow, fmt, hh, Modal, nextRun, PlaceBox, RadiusMap, Range, reading, Row, shortDate, useLeaveGuard } from "./profile-ui.tsx";
+import "./profile.css";
 
-type Note = { ok: boolean; text: string };
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-function Home({ view, note, onSaved }: { view: ProfileView; note: Note | null; onSaved: (v: ProfileView | null, note: Note) => void }) {
-  const [place, setPlace] = useState(view.home.place);
-  const [scope, setScope] = useState<Scope>(view.home.scope);
-  const [radius, setRadius] = useState(view.home.radiusKm);
-  const [budget, setBudget] = useState(view.night.budget);
-  const [hour, setHour] = useState(view.night.hour);
-  const save = async () => {
-    try {
-      const v = await saveProfile({ home: place, scope, radiusKm: radius, nightBudget: budget, nightHour: hour });
-      onSaved(v, { ok: true, text: v.reclassified ? "Saved. Every posting is sorted again for the new home." : "Saved." });
-    } catch (e) {
-      onSaved(null, { ok: false, text: msg(e) });
-    }
-  };
+// ---- the draft: what is on the page, against what is saved -----------------------------------------------------------
+
+type Draft = { profile: Profile; home: string; scope: Scope; radius: number; hour: number; budget: number; searches: number };
+
+const draftOf = (v: ProfileFull): Draft => ({ profile: v.profile, home: v.home.place, scope: v.home.scope, radius: v.home.radiusKm, hour: v.night.hour, budget: v.night.budget, searches: v.night.mcpSearches });
+
+type Key = "roles" | "skills" | "years" | "languages" | "wishes" | "avoid" | "home" | "scope" | "radius" | "hour" | "budget" | "searches";
+const PROFILE_KEYS = ["roles", "skills", "years", "languages", "wishes", "avoid"] as const;
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The fields that differ from what is saved: one change each, as the bar counts them. */
+export function changesOf(d: Draft, s: Draft): Key[] {
+  const out: Key[] = PROFILE_KEYS.filter((k) => !same(d.profile[k], s.profile[k]));
+  if (d.home.trim() !== s.home.trim()) out.push("home");
+  if (d.scope !== s.scope) out.push("scope");
+  if (d.radius !== s.radius) out.push("radius");
+  if (d.hour !== s.hour) out.push("hour");
+  if (d.budget !== s.budget) out.push("budget");
+  if (d.searches !== s.searches) out.push("searches");
+  return out;
+}
+
+/** What saving these changes does, in the words of the page. */
+export function savingDoes(keys: Key[]): string {
+  const any = (ks: readonly Key[]) => keys.some((k) => ks.includes(k));
+  const parts = [any(["roles", "home", "radius"]) ? "sorts every posting again" : "", any(PROFILE_KEYS) ? "marks older scores “old”" : "", any(["hour", "budget", "searches"]) ? "sets the next night shift" : "", any(["scope"]) ? "changes the default look" : ""].filter(Boolean);
+  if (!parts.length) return "";
+  return `saving ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}`;
+}
+
+const SCOPE_PHRASE = (scope: Scope, country: string): string => (scope === "near" ? "near you" : scope === "country" ? `in ${country}` : scope === "europe" ? "in Europe" : "anywhere");
+
+/** "Czechia" from "Brno, Czechia"; "your country" when the place names none. */
+const countryOf = (place: string): string => {
+  const last = place.includes(",") ? place.split(",").at(-1)?.trim() : "";
+  return last || "your country";
+};
+
+// ---- sections --------------------------------------------------------------------------------------------------------
+
+const SECTIONS = [
+  { id: "p-you", label: "About you" },
+  { id: "p-where", label: "Where and how far" },
+  { id: "p-cv", label: "Your CV" },
+  { id: "p-night", label: "Night shift" },
+  { id: "p-data", label: "Privacy and data" },
+] as const;
+
+function Section({ id, title, lead, children }: { id: string; title: string; lead: ReactNode; children: ReactNode }) {
   return (
-    <div className="card">
-      <h2 className="ptitle">Where you are</h2>
-      <PlaceSearch value={place} onChange={setPlace} label="Home place" />
-      {place.trim() && view.home.place === place && !view.home.readable ? <p className="steps bad">newmonday does not know this place, so it measures from Prague until you pick a city from the list.</p> : null}
-      <ScopePick value={scope} onChange={setScope} />
-      <div className="field">
-        <label htmlFor="radius">“Near” means within (km)</label>
-        <input id="radius" className="inp short" type="number" min={1} max={300} value={radius} onChange={(e) => setRadius(Math.round(Number(e.target.value)) || 1)} />
-      </div>
-      <div className="field">
-        <label htmlFor="night-budget">Postings golem scores a night</label>
-        <input id="night-budget" className="inp short" type="number" min={0} max={60} value={budget} onChange={(e) => setBudget(Math.min(60, Math.max(0, Math.round(Number(e.target.value)) || 0)))} aria-describedby="night-budget-hint" />
-        <p className="cmt" id="night-budget-hint">
-          // 0 turns scoring off, 60 is the most. The feeds are read every night either way.
+    <section className="pf-sec" id={id} aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`}>{title}</h2>
+      <p className="pf-lead">{lead}</p>
+      {children}
+    </section>
+  );
+}
+
+function Reading({ saved, pending }: { saved: Profile; pending: boolean }) {
+  const segs = reading(saved);
+  return (
+    <div className="pf-reads" aria-label="golem's reading of you">
+      {segs.length ? (
+        <p>
+          {segs.map((s, i) => (s.b ? <b key={i}>{s.text}</b> : <span key={i}>{s.text}</span>))}
         </p>
+      ) : (
+        <p className="none">Nothing to read yet. Add the roles you want and a few skills, and golem has something to go on.</p>
+      )}
+      <small>golem's one-line reading of the saved fields below{pending ? "; it changes when you save" : "; it updates when you save"}.</small>
+    </div>
+  );
+}
+
+function ImpactLine({ impact, draft, saved, country }: { impact: Impact | null; draft: Draft; saved: Draft; country: string }) {
+  if (!impact) return <p className="pf-impact" role="status">Counting the postings your roles pick out…</p>;
+  const e = impact.edited;
+  const diff = e.yourKind - impact.saved.yourKind;
+  return (
+    <p className="pf-impact" role="status">
+      Your roles make <b>{fmt(e.yourKind)}</b> of the <b>{fmt(e.inArea)}</b> postings {SCOPE_PHRASE(draft.scope, country)} “your kind”.{" "}
+      {draft.budget > 0 ? (
+        <>
+          Tonight golem scores the best <b>{draft.budget}</b> of them that are new.
+        </>
+      ) : (
+        <>Scoring is off, so golem scores nothing at night.</>
+      )}
+      {diff !== 0 && (changesOf(draft, saved).some((k) => ["roles", "home", "radius", "scope"].includes(k))) ? (
+        <span className="delta">
+          {" "}
+          Saved now: {fmt(impact.saved.yourKind)} ({diff > 0 ? "+" : "−"}
+          {fmt(Math.abs(diff))} with this edit).
+        </span>
+      ) : null}
+    </p>
+  );
+}
+
+function AboutYou({ view, draft, set, impact, country }: { view: ProfileFull; draft: Draft; set: (p: Partial<Draft>) => void; impact: Impact | null; country: string }) {
+  const p = draft.profile;
+  const edit = (patch: Partial<Profile>) => set({ profile: { ...p, ...patch } });
+  return (
+    <Section id="p-you" title="About you" lead="What golem read from your CV, then what you changed. Each line here is sent to golem with every posting it scores.">
+      <Reading saved={view.profile} pending={!same(view.profile, p)} />
+      <ChipRow label="Roles you want" items={p.roles} onChange={(roles) => edit({ roles })} hint="add, then Enter" />
+      <ChipRow label="Skills" items={p.skills} onChange={(skills) => edit({ skills })} hint="add, then Enter" />
+      <Row label="Years of work" htmlFor="pf-years">
+        <input id="pf-years" className="pf-in short" type="number" min={0} max={70} value={p.years} onChange={(e) => edit({ years: Math.min(70, Math.max(0, Math.round(Number(e.target.value)) || 0)) })} />
+      </Row>
+      <ChipRow label="Languages" items={p.languages} onChange={(languages) => edit({ languages })} hint="add, then Enter" />
+      <ChipRow label="Wishes" items={p.wishes} onChange={(wishes) => edit({ wishes })} hint="add, then Enter" />
+      <ChipRow label="Never" items={p.avoid} onChange={(avoid) => edit({ avoid })} hint="add, then Enter" negative />
+      <ImpactLine impact={impact} draft={draft} saved={draftOf(view)} country={country} />
+      <p className="pf-hint">A posting counts as “your kind” when its title holds every word of one of your roles.</p>
+    </Section>
+  );
+}
+
+function Where({ view, draft, set, impact, impactFailed, cities }: { view: ProfileFull; draft: Draft; set: (p: Partial<Draft>) => void; impact: Impact | null; impactFailed: string | null; cities: City[] | null }) {
+  const country = countryOf(draft.home);
+  const home = impact?.home ?? (draft.home === view.home.place && view.home.lat !== null && view.home.lon !== null ? { lat: view.home.lat, lon: view.home.lon } : null);
+  const unknown = draft.home.trim() !== "" && impact !== null && !impact.homeKnown;
+  const labels: Record<Scope, string> = { near: "near me", country: country === "your country" ? "my country" : country, europe: "Europe", anywhere: "anywhere" };
+  return (
+    <Section id="p-where" title="Where and how far" lead="Your home is never sent to golem; distances are worked out here.">
+      <div className="pf-wgrid">
+        <div>
+          <PlaceBox value={draft.home} onChange={(home) => set({ home })} />
+          {unknown ? <p className="pf-warn">newMonday does not know this place, so it measures from Prague until you pick a city from the list.</p> : null}
+          <Row label="“Near” means" htmlFor="pf-radius">
+            <Range id="pf-radius" min={5} max={100} step={5} value={draft.radius} onChange={(radius) => set({ radius })} text={`${draft.radius} kilometres`} describedBy="pf-radius-v" />
+            <div className="pf-rv" id="pf-radius-v">
+              <span>5 km</span>
+              <span>
+                within <b>{draft.radius} km</b> · <b>{impact ? fmt(impact.edited.near) : "…"}</b> open postings
+              </span>
+              <span>100 km</span>
+            </div>
+            {draft.radius > 100 ? <p className="pf-hint">Saved as {draft.radius} km; the slider goes to 100. Move it to change that.</p> : null}
+          </Row>
+        </div>
+        <RadiusMap home={home} place={draft.home} radiusKm={Math.min(100, Math.max(5, draft.radius))} cities={cities} count={impact ? impact.edited.near : null} />
       </div>
-      <div className="field">
-        <label htmlFor="night-hour">The night shift starts at</label>
-        <select id="night-hour" className="inp short" value={hour} onChange={(e) => setHour(Number(e.target.value))}>
-          {Array.from({ length: 24 }, (_, h) => (
-            <option key={h} value={h}>
-              {String(h).padStart(2, "0")}:00
-            </option>
+      {impactFailed ? <p className="pf-warn" role="alert">The postings could not be counted: {impactFailed}</p> : null}
+      <Row label="Look">
+        <div className="pf-seg" role="group" aria-label="The default look for Today and Sources">
+          {SCOPES.map((o) => (
+            <button key={o.key} type="button" aria-pressed={draft.scope === o.key} className={draft.scope === o.key ? "on" : undefined} onClick={() => set({ scope: o.key })}>
+              {labels[o.key]}
+              <small>{impact ? fmt(impact.scopes[o.key]) : ""}</small>
+            </button>
           ))}
-        </select>
-      </div>
-      <button className="btn" type="button" onClick={() => void save()}>
-        Save home
-      </button>
-      {note ? (
-        <p className={note.ok ? "cmt" : "steps bad"} role="status">
-          {note.text}
-        </p>
-      ) : null}
-    </div>
+        </div>
+        <p className="pf-hint">The default for Today and Sources. You can still switch it there for a look.</p>
+      </Row>
+    </Section>
   );
 }
 
-function About({ view, note, onSaved }: { view: ProfileView; note: Note | null; onSaved: (v: ProfileView | null, note: Note) => void }) {
-  const [profile, setProfile] = useState<Profile>(view.profile);
-  const save = async () => {
-    try {
-      const v = await saveProfile({ profile });
-      onSaved(v, { ok: true, text: v.reclassified ? "Saved. The title filter follows your roles now." : "Saved." });
-    } catch (e) {
-      onSaved(null, { ok: false, text: msg(e) });
-    }
-  };
-  return (
-    <div className="card">
-      <h2 className="ptitle">Your profile</h2>
-      <ProfileFields profile={profile} onChange={setProfile} />
-      <p className="cmt">// your roles feed the title pre-score on the Sources screen: a posting counts as your kind when its title holds every word of a role.</p>
-      <button className="btn" type="button" onClick={() => void save()}>
-        Save profile
-      </button>
-      {note ? (
-        <p className={note.ok ? "cmt" : "steps bad"} role="status">
-          {note.text}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function Cv({ view, onSaved }: { view: ProfileView; onSaved: (v: ProfileView | null, note: Note) => void }) {
+function Cv({ view, cv, refresh, onUse }: { view: ProfileFull; cv: ProfileFull["cv"]; refresh: () => void; onUse: (p: Profile) => void }) {
   const intake = useIntake();
-  const [other, setOther] = useState(false);
-  const [cv, setCv] = useState("");
-  const [cvName, setCvName] = useState("");
+  const [replace, setReplace] = useState(false);
+  const [text, setText] = useState("");
+  const [name, setName] = useState("");
   const [proposal, setProposal] = useState<Profile | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [seeing, setSeeing] = useState(false);
+  const [got, setSeen] = useState<{ key: string; state: "failed"; message: string } | { key: string; state: "ok"; cv: CvSeen | null } | null>(null);
   const { state } = intake;
   const running = state.phase === "running";
-  const shown = proposal ?? (state.phase === "done" ? state.profile : null);
+  const proposed = proposal ?? (state.phase === "done" ? state.profile : null);
+  const stored = cv !== null;
+  const open = replace || !stored;
+  // The stored CV changes when a new one is read: the text golem sees is asked for again.
+  const stamp = `${cv?.chars}|${cv?.storedAt}`;
+  const seen: { state: "loading" } | NonNullable<typeof got> = got && got.key === stamp ? got : { state: "loading" };
+  useEffect(() => {
+    if (!seeing) return;
+    let alive = true;
+    fetchCvSeen().then(
+      (c) => alive && setSeen({ key: stamp, state: "ok", cv: c }),
+      (e: unknown) => alive && setSeen({ key: stamp, state: "failed", message: msg(e) }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [seeing, stamp]);
+  useEffect(() => {
+    // A run that ended has stored the CV it was given, whether or not golem answered: show the file as it is now.
+    if (state.phase === "done" || state.phase === "failed") refresh();
+  }, [state.phase, refresh]);
   const again = () => {
+    if (running) return;
     setProposal(null);
-    setNote(null);
-    void intake.run(other && cv.trim() ? { cv, cvName } : {});
+    void intake.run(open && text.trim() ? { cv: text, cvName: name } : {});
   };
-  const replace = async () => {
-    if (!shown) return;
-    try {
-      onSaved(await saveProfile({ profile: shown }), { ok: true, text: "Replaced with what you reviewed." });
-      setProposal(null);
-      intake.reset();
-    } catch (e) {
-      setNote(msg(e));
-    }
-  };
+  const ext = (cv?.name.match(/\.([a-z0-9]{1,4})$/i)?.[1] ?? "cv").toUpperCase();
+  const meta = [bytesOf(cv?.bytes ?? 0), shortDate(cv?.storedAt ?? null) ? `stored ${shortDate(cv?.storedAt ?? null)}` : "", shortDate(cv?.readAt ?? null) ? `read by golem ${shortDate(cv?.readAt ?? null)}` : "not read by golem yet", "PDF comes later"].filter(Boolean).join(" · ");
+  const changed = proposed ? PROFILE_FIELDS.filter(([k]) => !same(proposed[k], view.profile[k])) : [];
   return (
-    <div className="card">
-      <h2 className="ptitle">Your CV</h2>
-      <p className="muted">
-        {view.cv ? (
-          <>
-            Stored on this machine{view.cv.name ? `: ${view.cv.name}` : ""}, <b>{view.cv.chars.toLocaleString("en")}</b> characters. golem sees it with contact details taken out.
-          </>
-        ) : (
-          "No CV stored yet. Paste it below and golem reads it."
-        )}
-      </p>
-      {other || !view.cv ? <CvInput text={cv} name={cvName} onChange={(t, n) => (setCv(t), setCvName(n))} disabled={running} /> : null}
-      <div className="row">
-        <button className="btn" type="button" disabled={running || (!view.cv && !cv.trim())} onClick={again}>
-          {running ? "Reading…" : "Read my CV again"}
-        </button>
-        {view.cv ? (
-          <button className="lnk" type="button" onClick={() => setOther(!other)}>
-            {other ? "Use the stored CV" : "Use another CV"}
-          </button>
-        ) : null}
-        {running ? (
-          <button className="lnk" type="button" onClick={intake.stop}>
-            Stop
-          </button>
-        ) : null}
-      </div>
-      {state.phase !== "idle" ? <RunSteps steps={state.steps} running={running} /> : null}
+    <Section id="p-cv" title="Your CV" lead="Kept on this machine. golem sees it with contact details taken out, and only when it reads it.">
+      {stored ? (
+        <div className="pf-cvrow">
+          <span className="ic" aria-hidden="true">
+            {ext}
+          </span>
+          <div className="meta">
+            <b>{cv.name || "Pasted CV"}</b>
+            <small>{meta}</small>
+          </div>
+          <div className="acts">
+            <button type="button" className="pf-btn" aria-expanded={seeing} aria-controls="pf-sees" onClick={() => setSeeing(!seeing)}>
+              What golem sees
+            </button>
+            <button type="button" className="pf-btn" aria-expanded={replace} onClick={() => setReplace(!replace)}>
+              Replace
+            </button>
+            <button type="button" className="pf-btn primary" aria-busy={running} onClick={again}>
+              {running ? "Reading…" : "Read it again"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className="pf-empty">No CV stored yet. Paste it below or choose a file, and golem reads it.</p>
+      )}
+      {seeing && stored ? (
+        <div id="pf-sees" className="pf-sees">
+          {seen.state === "loading" ? (
+            <p className="pf-hint">Taking the contact details out…</p>
+          ) : seen.state === "failed" ? (
+            <p className="pf-warn" role="alert">
+              The CV could not be shown: {seen.message}
+            </p>
+          ) : seen.cv ? (
+            <>
+              <p className="pf-hint first">
+                {seen.cv.removed ? `${seen.cv.removed} contact detail${seen.cv.removed === 1 ? "" : "s"} blacked out.` : "No contact details found to black out."} The rest, your name included, is what golem reads. The original stays here.
+              </p>
+              <pre tabIndex={0} aria-label="The CV as golem sees it">
+                {seen.cv.seen.split("[removed]").flatMap((part, i, all) => (i < all.length - 1 ? [part, <s key={i}>[removed]</s>] : [part]))}
+              </pre>
+            </>
+          ) : (
+            <p className="pf-hint">There is no stored CV.</p>
+          )}
+        </div>
+      ) : null}
+      {open ? (
+        <div className="pf-replace">
+          <CvInput text={text} name={name} onChange={(t, n) => {
+              setText(t);
+              setName(n);
+            }} disabled={running} />
+          {!stored ? (
+            <div className="row">
+              <button type="button" className="pf-btn primary" aria-busy={running} onClick={again}>
+                {running ? "Reading…" : "Read my CV"}
+              </button>
+            </div>
+          ) : (
+            <p className="pf-hint">Press “Read it again”: golem reads the new text, and you review what it found before anything is saved.</p>
+          )}
+        </div>
+      ) : null}
+      {state.phase !== "idle" ? (
+        <div className="pf-run">
+          <RunSteps steps={state.steps} running={running} />
+          {running ? (
+            <button className="lnk" type="button" onClick={intake.stop}>
+              Stop
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {state.phase === "failed" ? (
-        <p className="steps bad" role="alert">
+        <p className="pf-warn" role="alert">
           {state.golemDown ? "golem is not reachable. " : "The run failed. "}
           {state.message} Your profile is unchanged, and you can edit it by hand above.
         </p>
       ) : null}
-      {shown ? (
-        <div className="review">
-          <h3 className="ptitle">What golem read, to review</h3>
-          <ProfileFields profile={shown} onChange={setProposal} />
+      {proposed ? (
+        <div className="pf-review">
+          <h3>What golem read this time</h3>
+          {changed.length ? (
+            <dl>
+              {changed.map(([k, label]) => (
+                <div key={k}>
+                  <dt>{label}</dt>
+                  <dd>{k === "years" ? String(proposed.years) : (proposed[k] as string[]).join(", ") || "none"}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="pf-hint">It matches your profile. Nothing to change.</p>
+          )}
           <div className="row">
-            <button className="btn" type="button" onClick={() => void replace()}>
-              Replace my profile with this
-            </button>
+            {changed.length ? (
+              <button
+                type="button"
+                className="pf-btn primary"
+                onClick={() => {
+                  onUse(proposed);
+                  setProposal(null);
+                  intake.reset();
+                }}
+              >
+                Use these in my profile
+              </button>
+            ) : null}
             <button
-              className="lnk"
               type="button"
+              className="pf-btn"
               onClick={() => {
                 setProposal(null);
                 intake.reset();
               }}
             >
-              Keep mine
+              {changed.length ? "Keep mine" : "Close"}
             </button>
           </div>
+          {changed.length ? <p className="pf-hint">They go into the fields above. Nothing is saved until you press “Save profile”.</p> : null}
         </div>
       ) : null}
-      {note ? (
-        <p className="cmt" role="status">
-          {note}
+    </Section>
+  );
+}
+
+const PROFILE_FIELDS = [
+  ["roles", "Roles"],
+  ["skills", "Skills"],
+  ["years", "Years of work"],
+  ["languages", "Languages"],
+  ["wishes", "Wishes"],
+  ["avoid", "Never"],
+] as const;
+
+function Night({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) => void }) {
+  return (
+    <Section id="p-night" title="Night shift" lead="Each night newmonday reads the feeds, then golem scores the best new postings and writes the brief.">
+      <Row label="Runs at" htmlFor="pf-hour">
+        <select id="pf-hour" className="pf-in short" value={draft.hour} onChange={(e) => set({ hour: Number(e.target.value) })}>
+          {Array.from({ length: 24 }, (_, h) => (
+            <option key={h} value={h}>
+              {hh(h)}
+            </option>
+          ))}
+        </select>
+        <span className="pf-aside">next: {nextRun(draft.hour)} · the feeds are read even with scoring off</span>
+      </Row>
+      <Row label="Scores at most" htmlFor="pf-budget">
+        <Range id="pf-budget" min={0} max={60} step={1} value={draft.budget} onChange={(budget) => set({ budget })} text={draft.budget ? `${draft.budget} postings a night` : "scoring off"} describedBy="pf-budget-v" />
+        <div className="pf-rv" id="pf-budget-v">
+          <span>off</span>
+          <span>{draft.budget ? <><b>{draft.budget} posting{draft.budget === 1 ? "" : "s"}</b> a night</> : <b>scoring off</b>}</span>
+          <span>60</span>
+        </div>
+      </Row>
+      <Row label="Searches a day" htmlFor="pf-searches">
+        <Range id="pf-searches" min={0} max={6} step={1} value={draft.searches} onChange={(searches) => set({ searches })} text={draft.searches ? `${draft.searches} searches a day on each job site` : "job-site searches off"} describedBy="pf-searches-v" />
+        <div className="pf-rv" id="pf-searches-v">
+          <span>off</span>
+          <span>{draft.searches ? <><b>{draft.searches} search{draft.searches === 1 ? "" : "es"}</b> a day on each job site</> : <b>job-site searches off</b>}</span>
+          <span>6</span>
+        </div>
+      </Row>
+    </Section>
+  );
+}
+
+const GOES: [boolean, string][] = [
+  [true, "your profile fields above, to golem"],
+  [false, "your CV's contact details"],
+  [true, "each posting's text, to golem"],
+  [false, "your home place"],
+  [true, "your answers in a rehearsal, to golem"],
+  [false, "anything to a company"],
+];
+
+function countLine(g: DataInfo["goes"]): { text: string }[] {
+  const n = (k: number, one: string, many: string) => ({ text: k === 1 ? `1 ${one}` : `${fmt(k)} ${many}` });
+  return [
+    { text: g.profile ? "your profile, with its versions" : "your profile (none yet)" },
+    { text: g.cv ? "your CV" : "your CV (none stored)" },
+    n(g.matches, "scored match", "scored matches"),
+    n(g.applications, "application, with its history", "applications, with their history"),
+    n(g.drafts, "draft", "drafts"),
+    n(g.prepPacks, "prep pack", "prep packs"),
+    n(g.stories, "story", "stories"),
+    n(g.debriefs, "debrief", "debriefs"),
+    n(g.rehearsals, "rehearsal", "rehearsals"),
+    n(g.finds, "posting your own searches found", "postings your own searches found"),
+    { text: "your settings: the night shift, the home, the look" },
+  ];
+}
+
+function DeleteDialog({ info, onClose, onDone }: { info: DataInfo | null; onClose: () => void; onDone: () => void }) {
+  const [typed, setTyped] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (typed.trim().toLowerCase() !== "delete everything") {
+      setProblem("Type delete everything, exactly, to confirm.");
+      return;
+    }
+    setBusy(true);
+    setProblem(null);
+    try {
+      await deleteEverything(typed);
+      onDone();
+    } catch (e) {
+      setProblem(msg(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Delete everything?" onClose={onClose}>
+      <p>This empties what newMonday keeps about you, on this machine. It cannot be undone. Export first if you want a copy.</p>
+      <h3>Goes</h3>
+      {info ? (
+        <ul className="pf-gone">
+          {countLine(info.goes).map((l) => (
+            <li key={l.text}>{l.text}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="pf-hint">Counting what is stored…</p>
+      )}
+      <h3>Stays</h3>
+      <p className="pf-hint nom">The public job postings the feeds read, and the list of companies newMonday follows. Nothing was ever yours in them.</p>
+      <p className="pf-hint nom">Afterwards newMonday starts at the first run again.</p>
+      <label htmlFor="pf-confirm" className="pf-confirm">
+        Type <b>delete everything</b> to confirm
+      </label>
+      <input id="pf-confirm" className="pf-in" value={typed} autoComplete="off" onChange={(e) => {
+          setTyped(e.target.value);
+          setProblem(null);
+        }} onKeyDown={(e) => e.key === "Enter" && void go()} />
+      {problem ? (
+        <p className="pf-warn" role="alert">
+          {problem}
         </p>
       ) : null}
-    </div>
+      <div className="pf-dlg-acts">
+        <button type="button" className="pf-btn" data-autofocus onClick={onClose}>
+          Cancel
+        </button>
+        <button type="button" className="pf-btn danger" aria-busy={busy} onClick={() => void go()}>
+          {busy ? "Deleting…" : "Delete everything"}
+        </button>
+      </div>
+    </Modal>
   );
 }
 
-/** The Profile screen: home, wanted roles and the rest, all editable by hand; the CV can be read again. */
-const SCOPE_WORDS: Record<string, string> = { near: "near me", country: "my country", europe: "Europe", anywhere: "anywhere" };
-
-/** The night shift as it stands (it left the sidebar), and where the data lives (it left the footer). */
-function Facts({ stats, live, view }: { stats: Stats; live: boolean; view: ProfileView }) {
-  const hour = `${String(view.night.hour).padStart(2, "0")}:00`;
-  return (
-    <>
-      <section className="card" aria-labelledby="night-h">
-        <h2 className="ptitle" id="night-h">
-          <span className="dot" aria-hidden="true" />
-          Night shift
-        </h2>
-        <dl className="kv">
-          <dt>sweep</dt>
-          <dd>{hour}</dd>
-          <dt>feeds</dt>
-          <dd>{stats.feeds.toLocaleString("en")}</dd>
-          <dt>scope</dt>
-          <dd>{live ? (SCOPE_WORDS[stats.scope] ?? stats.scope) : "not set"}</dd>
-        </dl>
-        <p className="note">The hour and the budget are set under Where you are.</p>
-      </section>
-      <section className="card" aria-labelledby="data-h">
-        <h2 className="ptitle" id="data-h">
-          Privacy and data
-        </h2>
-        <dl className="kv">
-          <dt>data</dt>
-          <dd>{live ? "this machine" : "waiting for the server"}</dd>
-          <dt>snapshot</dt>
-          <dd>{stats.snapshot ? stats.snapshot.slice(0, 10) : "none"}</dd>
-          <dt>version</dt>
-          <dd>newmonday v0.1</dd>
-        </dl>
-      </section>
-    </>
-  );
-}
-
-export function ProfileScreen({ onChange, stats, live }: { onChange: () => void; stats: Stats; live: boolean }) {
-  const [view, setView] = useState<ProfileView | null>(null);
-  const [failed, setFailed] = useState(false);
+function Data({ stats, live, onDeleted }: { stats: Stats; live: boolean; onDeleted: () => void }) {
+  const [info, setInfo] = useState<DataInfo | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [geo, setGeo] = useState<{ busy: boolean; text: string | null; bad: boolean }>({ busy: false, text: null, bad: false });
+  const [exp, setExp] = useState<{ busy: boolean; text: string | null; bad: boolean }>({ busy: false, text: null, bad: false });
+  const [asking, setAsking] = useState(false);
   useEffect(() => {
     let alive = true;
-    fetchProfile().then(
-      (v) => alive && setView(v),
-      () => alive && setFailed(true),
+    fetchDataInfo().then(
+      (i) => alive && setInfo(i),
+      (e: unknown) => alive && setFailed(msg(e)),
     );
     return () => {
       alive = false;
     };
   }, []);
-  const [notes, setNotes] = useState<{ home: Note | null; about: Note | null }>({ home: null, about: null });
-  const saved = (which: "home" | "about") => (v: ProfileView | null, note: Note) => {
-    if (v) {
-      setView(v);
-      onChange();
+  const choose = async (g: "nominatim" | "off") => {
+    if (info?.geocoder === g) return;
+    setGeo({ busy: true, text: null, bad: false });
+    try {
+      const now = await setGeocoder(g);
+      setInfo((i) => (i ? { ...i, geocoder: now } : i));
+      setGeo({ busy: false, text: now === "off" ? "Saved. No address is looked up now." : "Saved. Office addresses are looked up on OpenStreetMap.", bad: false });
+    } catch (e) {
+      setGeo({ busy: false, text: `Not saved: ${msg(e)}`, bad: true });
     }
-    setNotes({ home: which === "home" ? note : null, about: which === "about" ? note : null });
   };
-  if (!view) return <p className="cmt">{failed ? "The server did not answer. Start it with `just run`." : "Reading…"}</p>;
-  // A new key remounts a card on a saved result, so it shows what the server holds.
+  const save = async () => {
+    setExp({ busy: true, text: null, bad: false });
+    try {
+      const { blob, name } = await fetchExport();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setExp({ busy: false, text: `Saved ${name} (${bytesOf(blob.size)}): your profile, CV, board, drafts, rehearsals and settings.`, bad: false });
+    } catch (e) {
+      setExp({ busy: false, text: `The export did not work: ${msg(e)}`, bad: true });
+    }
+  };
   return (
-    <>
-      {!view.onboarded ? (
-        <p className="hidnote">
-          Nothing here yet. <a href="#start">Start with your CV</a>, or fill this in by hand; the rest of newmonday follows either way.
+    <Section
+      id="p-data"
+      title="Privacy and data"
+      lead={
+        info ? (
+          info.path ? (
+            <>
+              Everything lives in one file: <code>{info.path}</code> · {bytesOf(info.bytes)}. Nothing is ever sent to an employer.
+            </>
+          ) : (
+            <>This server keeps its data in memory, not in a file. Nothing is ever sent to an employer.</>
+          )
+        ) : failed ? (
+          <>Where the data file is could not be read: {failed}. Nothing is ever sent to an employer.</>
+        ) : (
+          <>Everything lives in one file on this machine. Nothing is ever sent to an employer.</>
+        )
+      }
+    >
+      <ul className="pf-goes">
+        {GOES.map(([goes, text]) => (
+          <li key={text} className={goes ? undefined : "no"}>
+            <span aria-hidden="true">{goes ? "→" : "×"}</span>
+            <span className="sr">{goes ? "goes: " : "never goes: "}</span>
+            {text}
+          </li>
+        ))}
+      </ul>
+      <Row label="Map tiles">
+        <p className="pf-line">Online, from OpenFreeMap. The small map on this page draws none.</p>
+      </Row>
+      <Row label="Address lookup">
+        <div className="pf-seg" role="group" aria-label="Address lookup">
+          <button type="button" aria-pressed={info?.geocoder !== "off"} className={info?.geocoder !== "off" ? "on" : undefined} onClick={() => void choose("nominatim")}>
+            OpenStreetMap
+          </button>
+          <button type="button" aria-pressed={info?.geocoder === "off"} className={info?.geocoder === "off" ? "on" : undefined} onClick={() => void choose("off")}>
+            off
+          </button>
+        </div>
+        <p className="pf-hint">
+          When on, an office or posting address is sent to nominatim.openstreetmap.org to find it on the map, one request a second, and nothing else: never your home, your name or your profile.
+        </p>
+        {geo.text ? (
+          <p className={geo.bad ? "pf-warn" : "pf-hint ok"} role="status">
+            {geo.text}
+          </p>
+        ) : null}
+      </Row>
+      <div className="pf-acts">
+        <button type="button" className="pf-btn" aria-busy={exp.busy} onClick={() => void save()}>
+          {exp.busy ? "Preparing the file…" : "Export everything"}
+        </button>
+        <button type="button" className="pf-btn danger" onClick={() => setAsking(true)}>
+          Delete everything
+        </button>
+      </div>
+      {exp.text ? (
+        <p className={exp.bad ? "pf-warn" : "pf-hint ok"} role="status">
+          {exp.text}
         </p>
       ) : null}
-      <div className="pgrid">
-        <div className="col">
-          <Home key={JSON.stringify([view.home, view.night])} view={view} note={notes.home} onSaved={saved("home")} />
-          <Cv view={view} onSaved={saved("about")} />
-          <Facts stats={stats} live={live} view={view} />
-        </div>
-        <About key={JSON.stringify(view.profile)} view={view} note={notes.about} onSaved={saved("about")} />
+      <p className="pf-version">
+        newMonday v{info?.version ?? "…"} · run by golem · {live ? `${stats.feeds} feed${stats.feeds === 1 ? "" : "s"}` : "feeds not counted yet"} · data on this machine
+      </p>
+      {asking ? <DeleteDialog info={info} onClose={() => setAsking(false)} onDone={onDeleted} /> : null}
+    </Section>
+  );
+}
+
+// ---- the page --------------------------------------------------------------------------------------------------------
+
+type Toast = { ok: boolean; text: string };
+
+/** The Profile page: one calm column with a side index. Edits stay on the page until "Save profile". */
+export function ProfileScreen({ onChange, stats, live }: { onChange: () => void; stats: Stats; live: boolean }) {
+  const [view, setView] = useState<ProfileFull | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [cv, setCv] = useState<ProfileFull["cv"]>(null);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [impact, setImpact] = useState<{ data: Impact | null; failed: string | null }>({ data: null, failed: null });
+  const [cities, setCities] = useState<City[] | null>(null);
+  const [active, setActive] = useState<string>(SECTIONS[0].id);
+  const load = useCallback(() => {
+    fetchProfileFull().then(
+      (v) => {
+        setView(v);
+        setCv(v.cv);
+        setDraft((d) => d ?? draftOf(v));
+      },
+      (e: unknown) => setFailed(e instanceof ApiError ? e.message : msg(e)),
+    );
+  }, []);
+  useEffect(load, [load]);
+  useEffect(() => {
+    let alive = true;
+    fetchCities().then(
+      (c) => alive && setCities(c),
+      () => alive && setCities([]),
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const saved = useMemo(() => (view ? draftOf(view) : null), [view]);
+  const keys = draft && saved ? changesOf(draft, saved) : [];
+  const dirty = keys.length > 0;
+  const guard = useLeaveGuard(dirty);
+
+  // The effect of the roles, scope, radius and home as they stand on the page, counted by the server without saving.
+  const rolesKey = JSON.stringify(draft?.profile.roles ?? null);
+  const scope = draft?.scope;
+  const radius = draft?.radius;
+  const home = draft?.home;
+  useEffect(() => {
+    if (!draft || scope === undefined || radius === undefined || home === undefined) return;
+    const ctl = new AbortController();
+    const t = setTimeout(() => {
+      fetchImpact({ roles: JSON.parse(rolesKey) as string[], scope, radiusKm: radius, home }, ctl.signal).then(
+        (data) => setImpact({ data, failed: null }),
+        (e: unknown) => !ctl.signal.aborted && setImpact((i) => ({ data: i.data, failed: msg(e) })),
+      );
+    }, 220);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+    // `draft` itself is not a dependency: only what the count depends on is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rolesKey, scope, radius, home, draft === null]);
+
+  // The index follows the section in view.
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!view || typeof IntersectionObserver === "undefined") return;
+    const root = page.current?.closest("main");
+    const seen = new Map<string, boolean>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) seen.set(e.target.id, e.isIntersecting);
+        const first = SECTIONS.find((s) => seen.get(s.id));
+        if (first) setActive(first.id);
+      },
+      { root: root ?? null, rootMargin: "-8% 0px -62% 0px" },
+    );
+    for (const s of SECTIONS) {
+      const el = document.getElementById(s.id);
+      if (el) io.observe(el);
+    }
+    return () => io.disconnect();
+  }, [view]);
+  const go = (id: string) => {
+    setActive(id);
+    const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById(id)?.scrollIntoView?.({ block: "start", behavior: reduce ? "auto" : "smooth" });
+  };
+
+  const shout = useCallback((t: Toast) => setToast(t), []);
+  useEffect(() => {
+    if (!toast?.ok) return;
+    const t = setTimeout(() => setToast(null), 9000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const set = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
+
+  const save = useCallback(async () => {
+    if (!view || !draft || !saved || saving) return;
+    const changed = changesOf(draft, saved);
+    if (!changed.length) return;
+    const edit: ProfileEdit = {};
+    if (changed.some((k) => (PROFILE_KEYS as readonly string[]).includes(k))) edit.profile = draft.profile;
+    if (changed.includes("home")) edit.home = draft.home.trim();
+    if (changed.includes("scope")) edit.scope = draft.scope;
+    if (changed.includes("radius")) edit.radiusKm = draft.radius;
+    if (changed.includes("budget")) edit.nightBudget = draft.budget;
+    if (changed.includes("hour")) edit.nightHour = draft.hour;
+    if (changed.includes("searches")) edit.mcpSearches = draft.searches;
+    setSaving(true);
+    try {
+      const v = await saveProfileFull(edit);
+      setView(v);
+      setCv(v.cv);
+      setDraft(draftOf(v));
+      onChange();
+      const bumped = v.version.n > view.version.n;
+      shout({
+        ok: true,
+        text: [bumped ? `Saved as version ${v.version.n}.` : "Saved.", v.reclassified ? "Every posting is sorted again." : "", bumped && v.version.old > 0 ? `${fmt(v.version.old)} score${v.version.old === 1 ? " is" : "s are"} now “old”${v.night.budget > 0 ? " and candidates tonight" : ", and scoring is off"}.` : ""].filter(Boolean).join(" "),
+      });
+    } catch (e) {
+      shout({ ok: false, text: `Not saved: ${msg(e)}. Your changes are still here.` });
+    } finally {
+      setSaving(false);
+    }
+  }, [view, draft, saved, saving, onChange, shout]);
+  const discard = () => {
+    if (view) setDraft(draftOf(view));
+    shout({ ok: true, text: "Changes discarded." });
+  };
+  // Ctrl or Cmd + S saves.
+  useEffect(() => {
+    if (!dirty) return;
+    const on = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void save();
+      }
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [dirty, save]);
+
+  const deleted = () => {
+    setDraft(null);
+    setView(null);
+    onChange();
+    window.location.hash = "#start";
+  };
+
+  if (!view || !draft || !saved) {
+    return failed ? (
+      <div className="pf-state" role="alert">
+        <p>{failed === "the newmonday server did not answer" ? "The server did not answer. Start it with `just run`." : `The profile could not be read: ${failed}`}</p>
+        <button type="button" className="pf-btn" onClick={() => {
+            setFailed(null);
+            load();
+          }}>
+          Try again
+        </button>
       </div>
-    </>
+    ) : (
+      <p className="pf-state" role="status">
+        Reading your profile…
+      </p>
+    );
+  }
+  const savedOn = shortDate(view.version.savedAt);
+  const country = countryOf(draft.home);
+  return (
+    <div className="pf" ref={page}>
+      <p className="sub pf-sub">
+        Everything golem uses to judge a role. {view.version.n > 0 ? <><b>Version {view.version.n}</b>{savedOn ? `, saved ${savedOn}` : ""}.</> : <b>Not saved yet.</b>} Saving a change sorts every posting again and marks older scores “old”.
+        {view.version.old > 0 ? ` Right now ${fmt(view.version.old)} score${view.version.old === 1 ? " is" : "s are"} old.` : ""}
+      </p>
+      {!view.onboarded ? (
+        <p className="pf-first">
+          Nothing here yet. <a href="#start">Start with your CV</a>, or fill this in by hand; the rest of newMonday follows either way.
+        </p>
+      ) : null}
+      <div className="pf-grid">
+        <nav className="pf-toc" aria-label="On this page">
+          {SECTIONS.map((s) => (
+            <button key={s.id} type="button" className={active === s.id ? "on" : undefined} aria-current={active === s.id ? "true" : undefined} onClick={() => go(s.id)}>
+              {s.label}
+            </button>
+          ))}
+        </nav>
+        <div className="pf-col">
+          <AboutYou view={view} draft={draft} set={set} impact={impact.data} country={country} />
+          <Where view={view} draft={draft} set={set} impact={impact.data} impactFailed={impact.failed} cities={cities} />
+          <Cv view={view} cv={cv} refresh={load} onUse={(profile) => {
+              set({ profile });
+              shout({ ok: true, text: "Added to the fields above. Press “Save profile” to keep them." });
+            }} />
+          <Night draft={draft} set={set} />
+          <Data stats={stats} live={live} onDeleted={deleted} />
+        </div>
+      </div>
+      {dirty ? (
+        <div className="pf-bar" role="region" aria-label="Unsaved changes">
+          <span className="n">
+            {keys.length} unsaved change{keys.length === 1 ? "" : "s"}
+          </span>
+          <small>{savingDoes(keys)}</small>
+          <button type="button" className="pf-btn quiet" onClick={discard} disabled={false}>
+            Discard
+          </button>
+          <button type="button" className="pf-btn primary" aria-busy={saving} onClick={() => void save()}>
+            {saving ? "Saving…" : "Save profile"}
+          </button>
+        </div>
+      ) : null}
+      {toast ? (
+        <div className={toast.ok ? "pf-toast" : "pf-toast bad"} role={toast.ok ? "status" : "alert"}>
+          <span>{toast.text}</span>
+          {toast.ok ? null : (
+            <button type="button" aria-label="Dismiss" onClick={() => setToast(null)}>
+              ×
+            </button>
+          )}
+        </div>
+      ) : null}
+      {guard.pending !== null ? (
+        <Modal title="Leave without saving?" onClose={guard.stay}>
+          <p>
+            You have {keys.length} unsaved change{keys.length === 1 ? "" : "s"} on this page. They are lost if you leave.
+          </p>
+          <div className="pf-dlg-acts">
+            <button type="button" className="pf-btn primary" data-autofocus onClick={guard.stay}>
+              Stay and keep editing
+            </button>
+            <button type="button" className="pf-btn" onClick={guard.leave}>
+              Leave and discard
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+    </div>
   );
 }

@@ -5,7 +5,7 @@ import { App } from "./app.tsx";
 
 const STATS = { read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "" };
 const EMPTY = { roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [] };
-const BLANK = { onboarded: false, home: { place: "", scope: "near", radiusKm: 30, readable: false }, profile: EMPTY, cv: null, wishes: "", night: { budget: 20, hour: 2 } };
+const BLANK = { onboarded: false, home: { place: "", scope: "near", radiusKm: 30, readable: false }, profile: EMPTY, cv: null, wishes: "", night: { budget: 20, hour: 2, mcpSearches: 6 }, version: { n: 0, savedAt: null, old: 0 } };
 const READ = { roles: ["Data Engineer"], skills: ["SQL", "Python"], years: 9, languages: ["English"], wishes: ["remote"], avoid: ["on-call"] };
 
 type Call = { method: string; url: string; body: unknown };
@@ -13,6 +13,8 @@ let calls: Call[];
 let view: Record<string, unknown>;
 let events: string[];
 let intakeStatus: number;
+let impacts: { roles: string[]; scope: string; radiusKm: number }[];
+let deleteStatus: number;
 
 const sse = (outs: unknown[]) => new Response(new ReadableStream({ start: (c) => (outs.forEach((o) => c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(o)}\n\n`))), c.close()) }), { headers: { "content-type": "text/event-stream" } });
 
@@ -20,6 +22,8 @@ beforeEach(() => {
   calls = [];
   view = BLANK;
   intakeStatus = 201;
+  deleteStatus = 200;
+  impacts = [];
   events = [];
   vi.stubGlobal(
     "fetch",
@@ -33,6 +37,17 @@ beforeEach(() => {
         view = { ...view, onboarded: b["profile"] ? true : view["onboarded"], profile: b["profile"] ?? view["profile"], home: { ...(view["home"] as object), ...(b["home"] !== undefined ? { place: b["home"], readable: true } : {}), ...(b["scope"] ? { scope: b["scope"] } : {}), ...(b["radiusKm"] ? { radiusKm: b["radiusKm"] } : {}) } };
         return Response.json({ ...view, reclassified: b["home"] !== undefined || b["radiusKm"] !== undefined || b["profile"] !== undefined });
       }
+      if (url === "/api/profile/impact") {
+        const b = body as { roles: string[]; scope: string; radiusKm: number };
+        impacts.push(b);
+        return Response.json({ open: 100, edited: { inArea: 80, yourKind: b.roles.length * 10, near: Math.round(b.radiusKm / 5), nearKind: 1 }, saved: { inArea: 80, yourKind: 10, near: 6, nearKind: 1 }, scopes: { near: 20, country: 50, europe: 80, anywhere: 100 }, homeKnown: true, home: { lat: 49.2, lon: 16.6 } });
+      }
+      if (url === "/api/profile/cities") return Response.json({ cities: [{ city: "Blansko", cc: "CZ", lat: 49.36, lon: 16.64, open: 3, yourKind: 1 }], total: 3 });
+      if (url === "/api/cv") return Response.json({ cv: { name: "cv.txt", chars: 40, bytes: 40, storedAt: null, readAt: null, seen: "Dana Example\n[removed] · [removed]\nData engineer.", removed: 2 } });
+      if (url === "/api/data" ) return Response.json({ path: "~/.newmonday/newmonday.db", bytes: 14_200_000, version: "0.2.0", geocoder: "nominatim", goes: { profile: true, cv: true, matches: 3, applications: 1, drafts: 0, prepPacks: 0, stories: 0, debriefs: 0, rehearsals: 2, finds: 0 } });
+      if (url === "/api/geocoder" && method === "POST") return Response.json({ geocoder: (body as { geocoder: string }).geocoder });
+      if (url === "/api/export") return new Response('{"app":{}}', { headers: { "content-disposition": 'attachment; filename="newmonday-export-2026-12-01.json"' } });
+      if (url === "/api/data/delete") return deleteStatus === 200 ? Response.json({ deleted: true, gone: {} }) : Response.json({ error: "type delete everything to confirm" }, { status: 400 });
       if (url.startsWith("/api/places")) return Response.json({ places: [{ city: "Brno", cc: "CZ", country: "Czechia", place: "Brno, Czechia" }] });
       if (url === "/api/intake") return intakeStatus === 201 ? Response.json({ run: "run_1" }, { status: 201 }) : Response.json({ error: "golem is not set up on this machine", golem: false }, { status: 503 });
       if (url === "/api/runs/run_1/events") return sse(events.map((e) => JSON.parse(e) as unknown));
@@ -145,65 +160,179 @@ describe("the first run", () => {
   });
 });
 
+const SAVED = { onboarded: true, home: { place: "Prague, Czechia", scope: "near", radiusKm: 30, readable: true, lat: 50.08, lon: 14.44 }, profile: READ, cv: { name: "cv.txt", chars: 40, bytes: 40, storedAt: "2026-11-26T10:00:00Z", readAt: null }, wishes: "", night: { budget: 20, hour: 2, mcpSearches: 6 }, version: { n: 4, savedAt: "2026-11-28T09:00:00Z", old: 0 } };
+const puts = () => calls.filter((c) => c.method === "PUT");
+const unsaved = () => screen.queryByRole("region", { name: "Unsaved changes" });
+
 describe("the Profile screen", () => {
   beforeEach(() => {
-    view = { onboarded: true, home: { place: "Prague, Czechia", scope: "near", radiusKm: 30, readable: true }, profile: READ, cv: { name: "cv.txt", chars: 1234 }, wishes: "", night: { budget: 20, hour: 2 } };
+    view = SAVED;
     window.location.hash = "#profile";
   });
 
-  test("shows the profile, every field editable, saved by hand", async () => {
+  test("shows the sections, the version and golem's reading, built by code", async () => {
     render(<App />);
-    await screen.findByText("Data Engineer");
-    expect(screen.getByText(/Stored on this machine: cv.txt/)).toBeTruthy();
+    await screen.findByText("Version 4");
+    expect(screen.getByText(/saved 28 Nov/)).toBeTruthy();
+    for (const name of ["About you", "Where and how far", "Your CV", "Night shift", "Privacy and data"]) expect(screen.getByRole("region", { name })).toBeTruthy();
+    const reads = screen.getByLabelText("golem's reading of you");
+    expect(reads.textContent).toContain("Data Engineer with 9 years of work, mostly SQL and Python.");
+    expect(reads.textContent).toContain("Not: on-call.");
+    expect(unsaved()).toBeNull();
+  });
+
+  test("an edit shows the bar with its count and what saving does; Discard restores", async () => {
+    render(<App />);
+    await screen.findByText("Version 4");
     fireEvent.click(screen.getByRole("button", { name: "remove SQL" }));
+    const bar = await screen.findByRole("region", { name: "Unsaved changes" });
+    expect(within(bar).getByText("1 unsaved change")).toBeTruthy();
+    expect(bar.textContent).toContain("marks older scores “old”");
+    expect(bar.textContent).not.toContain("sorts every posting");
     fireEvent.change(screen.getByLabelText("Years of work"), { target: { value: "11" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
-    await screen.findByText(/The title filter follows your roles/);
-    expect((calls.filter((c) => c.method === "PUT").at(-1)?.body as { profile: typeof READ }).profile).toMatchObject({ skills: ["Python"], years: 11 });
+    fireEvent.click(screen.getByRole("button", { name: "remove Data Engineer" }));
+    expect(within(unsaved()!).getByText("3 unsaved changes")).toBeTruthy();
+    expect(unsaved()!.textContent).toContain("sorts every posting again and marks older scores “old”");
+    // The reading is of what is saved until it is saved.
+    expect(screen.getByLabelText("golem's reading of you").textContent).toContain("Data Engineer with 9 years");
+    expect(puts()).toHaveLength(0);
+    fireEvent.click(within(unsaved()!).getByRole("button", { name: "Discard" }));
+    expect(unsaved()).toBeNull();
+    expect(screen.getByRole("button", { name: "remove SQL" })).toBeTruthy();
+    expect((screen.getByLabelText("Years of work") as HTMLInputElement).value).toBe("9");
   });
 
-  test("holds the night-shift box and the data lines that left the chrome", async () => {
+  test("only the night shift changed says it sets the next night", async () => {
     render(<App />);
-    const night = await screen.findByRole("region", { name: "Night shift" });
-    expect(within(night).getByText("02:00")).toBeTruthy();
-    expect(within(night).getByText("near me")).toBeTruthy();
-    const data = screen.getByRole("region", { name: "Privacy and data" });
-    expect(within(data).getByText("this machine")).toBeTruthy();
-    expect(within(data).getByText("newmonday v0.1")).toBeTruthy();
+    await screen.findByText("Version 4");
+    fireEvent.change(screen.getByLabelText("Runs at"), { target: { value: "23" } });
+    fireEvent.change(screen.getByLabelText("Scores at most"), { target: { value: "0" } });
+    expect(unsaved()!.textContent).toContain("2 unsaved changes");
+    expect(unsaved()!.textContent).toContain("saving sets the next night shift");
+    expect(unsaved()!.textContent).not.toContain("sorts");
+    expect(screen.getAllByText("scoring off").length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getByRole("region", { name: "About you" }).textContent).toContain("Scoring is off"));
   });
 
-  test("a new home and radius are saved and the postings sorted again", async () => {
+  test("Save profile sends every change in one request, and says what it did", async () => {
     render(<App />);
-    await screen.findByText("Data Engineer");
-    fireEvent.change(screen.getByLabelText("Home place"), { target: { value: "Brn" } });
-    fireEvent.click(await screen.findByRole("button", { name: /Brno/ }));
-    fireEvent.change(screen.getByLabelText("“Near” means within (km)"), { target: { value: "50" } });
-    fireEvent.click(within(screen.getByRole("group", { name: "How far should newmonday look?" })).getByRole("button", { name: "Europe" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save home" }));
-    await screen.findByText(/sorted again for the new home/);
-    expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({ home: "Brno, Czechia", scope: "europe", radiusKm: 50, nightBudget: 20, nightHour: 2 });
+    await screen.findByText("Version 4");
+    fireEvent.click(screen.getByRole("button", { name: "remove SQL" }));
+    fireEvent.change(screen.getByLabelText("Roles you want"), { target: { value: "Analytics Engineer" } });
+    fireEvent.keyDown(screen.getByLabelText("Roles you want"), { key: "Enter" });
+    fireEvent.change(screen.getByLabelText("“Near” means"), { target: { value: "60" } });
+    fireEvent.change(screen.getByLabelText("Scores at most"), { target: { value: "30" } });
+    fireEvent.change(screen.getByLabelText("Searches a day"), { target: { value: "2" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "The default look for Today and Sources" })).getByRole("button", { name: /Europe/ }));
+    expect(unsaved()!.textContent).toContain("6 unsaved changes");
+    fireEvent.click(within(unsaved()!).getByRole("button", { name: "Save profile" }));
+    await screen.findByText(/Saved\./);
+    expect(puts()).toHaveLength(1);
+    expect(puts()[0]?.body).toEqual({ profile: { ...READ, skills: ["Python"], roles: ["Data Engineer", "Analytics Engineer"] }, scope: "europe", radiusKm: 60, nightBudget: 30, mcpSearches: 2 });
+    expect(unsaved()).toBeNull();
   });
 
-  test("read my CV again shows the steps and the proposal; the profile changes only on Replace", async () => {
+  test("a failed save keeps the edits and says why", async () => {
+    render(<App />);
+    await screen.findByText("Version 4");
+    fireEvent.click(screen.getByRole("button", { name: "remove SQL" }));
+    const f = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+    const orig = f.getMockImplementation() as (u: string, i?: RequestInit) => Promise<Response>;
+    f.mockImplementation(async (url: string, init?: RequestInit) => (init?.method === "PUT" ? Response.json({ error: "roles holds more than 60 entries" }, { status: 400 }) : orig(url, init)));
+    fireEvent.click(within(unsaved()!).getByRole("button", { name: "Save profile" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Not saved: roles holds more than 60 entries");
+    expect(unsaved()).not.toBeNull();
+  });
+
+  test("the impact line counts the edited roles without saving, and the ring shows the count inside", async () => {
+    render(<App />);
+    await screen.findByText("Version 4");
+    await waitFor(() => expect(screen.getByRole("region", { name: "About you" }).textContent).toContain("Your roles make 10 of the 80 postings near you “your kind”"));
+    fireEvent.change(screen.getByLabelText("Roles you want"), { target: { value: "Analytics Engineer" } });
+    fireEvent.keyDown(screen.getByLabelText("Roles you want"), { key: "Enter" });
+    await waitFor(() => expect(screen.getByRole("region", { name: "About you" }).textContent).toContain("Your roles make 20 of the 80"));
+    expect(screen.getByRole("region", { name: "About you" }).textContent).toContain("Saved now: 10 (+10 with this edit)");
+    expect(impacts.at(-1)).toMatchObject({ roles: ["Data Engineer", "Analytics Engineer"], scope: "near", radiusKm: 30 });
+    fireEvent.change(screen.getByLabelText("“Near” means"), { target: { value: "50" } });
+    await waitFor(() => expect(screen.getByText(/within/).textContent).toContain("50 km"));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Where and how far" }).textContent).toContain("10 open postings"));
+    expect(puts()).toHaveLength(0);
+    expect(screen.getByRole("img", { name: /within 50 kilometres of home/ })).toBeTruthy();
+  });
+
+  test("What golem sees shows the CV with the contact details blacked out", async () => {
+    render(<App />);
+    await screen.findByText("Version 4");
+    fireEvent.click(screen.getByRole("button", { name: "What golem sees" }));
+    const pre = await screen.findByLabelText("The CV as golem sees it");
+    expect(pre.querySelectorAll("s")).toHaveLength(2);
+    expect(pre.textContent).toContain("Data engineer.");
+    expect(screen.getByText(/2 contact details blacked out/)).toBeTruthy();
+  });
+
+  test("read it again: the proposal goes into the fields, saved only by the bar", async () => {
     events = [JSON.stringify({ kind: "step", key: "profile", title: "Write the profile", status: "done" }), JSON.stringify({ kind: "result", profile: { ...READ, roles: ["Analytics Engineer"] }, homePlace: "" })];
     render(<App />);
-    await screen.findByText("Data Engineer");
-    fireEvent.click(screen.getByRole("button", { name: "Read my CV again" }));
-    await screen.findByText("What golem read, to review");
+    await screen.findByText("Version 4");
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
+    await screen.findByText("What golem read this time");
     expect(calls.find((c) => c.url === "/api/intake")?.body).toEqual({});
-    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Replace my profile with this" }));
-    await screen.findByText(/Replaced/);
-    expect((calls.filter((c) => c.method === "PUT").at(-1)?.body as { profile: typeof READ }).profile.roles).toEqual(["Analytics Engineer"]);
+    expect(puts()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Use these in my profile" }));
+    expect(within(unsaved()!).getByText("1 unsaved change")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "remove Analytics Engineer" })).toBeTruthy();
+    expect(puts()).toHaveLength(0);
   });
 
-  test("no golem: the failure is plain and the profile stays as it was", async () => {
+  test("no golem: the failure is said in place and the button is not disabled", async () => {
     intakeStatus = 503;
     render(<App />);
-    await screen.findByText("Data Engineer");
-    fireEvent.click(screen.getByRole("button", { name: "Read my CV again" }));
+    await screen.findByText("Version 4");
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
     await screen.findByText(/golem is not reachable/);
-    expect(screen.getByText("Data Engineer")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Read it again" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "remove SQL" })).toBeTruthy();
+  });
+
+  test("Replace opens the paste box; Read it again then sends the new CV", async () => {
+    events = [JSON.stringify({ kind: "result", profile: READ, homePlace: "" })];
+    render(<App />);
+    await screen.findByText("Version 4");
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Your CV" }), { target: { value: "Dana Example. Data engineer." } });
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
+    await waitFor(() => expect(calls.find((c) => c.url === "/api/intake")?.body).toEqual({ cv: "Dana Example. Data engineer.", cvName: "" }));
+  });
+
+  test("leaving with unsaved changes asks once; Stay keeps them, Leave goes", async () => {
+    render(<App />);
+    await screen.findByText("Version 4");
+    fireEvent.click(screen.getByRole("button", { name: "remove SQL" }));
+    fireEvent.click(screen.getByRole("link", { name: "Sources" }));
+    const dlg = await screen.findByRole("dialog", { name: "Leave without saving?" });
+    expect(window.location.hash).toBe("#profile");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Stay and keep editing" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(unsaved()).not.toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Sources" }));
+    fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Sources" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Leave and discard" }));
+    await waitFor(() => expect(window.location.hash).toBe("#sources"));
+  });
+
+  test("with nothing unsaved the links go straight away", async () => {
+    render(<App />);
+    await screen.findByText("Version 4");
+    // jsdom would follow the link; what matters is that the page did not stop it.
+    let stopped = false;
+    const watch = (e: Event) => ((stopped = e.defaultPrevented), e.preventDefault());
+    document.addEventListener("click", watch);
+    fireEvent.click(screen.getByRole("link", { name: "Sources" }));
+    document.removeEventListener("click", watch);
+    expect(stopped).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   test("with no profile it says so and offers the first run", async () => {
@@ -211,30 +340,93 @@ describe("the Profile screen", () => {
     render(<App />);
     await screen.findByText(/Nothing here yet/);
     expect(screen.getByRole("link", { name: "Start with your CV" }).getAttribute("href")).toBe("#start");
+    expect(screen.getByText("Not saved yet.")).toBeTruthy();
+    expect(screen.getByText(/Nothing to read yet/)).toBeTruthy();
+    expect(screen.getByText(/No CV stored yet/)).toBeTruthy();
   });
 
-  test("passes an axe check", async () => {
+  test("passes an axe check, with the bar open too", async () => {
     const { container } = render(<App />);
-    await screen.findByText("Data Engineer");
+    await screen.findByText("Version 4");
+    fireEvent.click(screen.getByRole("button", { name: "remove SQL" }));
+    await screen.findByRole("region", { name: "Unsaved changes" });
+    fireEvent.click(screen.getByRole("button", { name: "What golem sees" }));
+    await screen.findByLabelText("The CV as golem sees it");
     const r = await axe.run(container, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
     expect(r.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });
 });
 
-describe("the night shift settings", () => {
-  test("the budget and the hour sit next to the scope and are saved with the home", async () => {
-    view = { ...BLANK, onboarded: true, home: { place: "Brno, Czechia", scope: "near", radiusKm: 30, readable: true } };
+describe("privacy and data", () => {
+  beforeEach(() => {
+    view = SAVED;
     window.location.hash = "#profile";
+  });
+
+  test("the file, its size, the two lists, the tiles and the version line", async () => {
     render(<App />);
-    const budget = (await screen.findByLabelText("Postings golem scores a night")) as HTMLInputElement;
-    expect(budget.value).toBe("20");
-    expect((screen.getByLabelText("The night shift starts at") as HTMLSelectElement).value).toBe("2");
-    fireEvent.change(budget, { target: { value: "80" } });
-    expect(budget.value).toBe("60");
-    fireEvent.change(budget, { target: { value: "0" } });
-    fireEvent.change(screen.getByLabelText("The night shift starts at"), { target: { value: "23" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save home" }));
-    await screen.findByText(/^Saved/);
-    expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toMatchObject({ nightBudget: 0, nightHour: 23 });
+    const data = await screen.findByRole("region", { name: "Privacy and data" });
+    await within(data).findByText("~/.newmonday/newmonday.db");
+    expect(data.textContent).toContain("14.2 MB");
+    expect(data.textContent).toContain("never goes: your home place");
+    expect(data.textContent).toContain("Online, from OpenFreeMap");
+    await waitFor(() => expect(data.textContent).toContain("newMonday v0.2.0 · run by golem"));
+  });
+
+  test("the geocoder switch saves at once", async () => {
+    render(<App />);
+    const data = await screen.findByRole("region", { name: "Privacy and data" });
+    await within(data).findByText("~/.newmonday/newmonday.db");
+    fireEvent.click(within(data).getByRole("button", { name: "off" }));
+    await within(data).findByText(/No address is looked up now/);
+    expect(calls.find((c) => c.url === "/api/geocoder")?.body).toEqual({ geocoder: "off" });
+    expect(within(data).getByRole("button", { name: "off" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("Export everything hands the browser one file", async () => {
+    const create = vi.fn(() => "blob:x");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() }));
+    render(<App />);
+    const data = await screen.findByRole("region", { name: "Privacy and data" });
+    fireEvent.click(within(data).getByRole("button", { name: "Export everything" }));
+    await within(data).findByText(/Saved newmonday-export-2026-12-01\.json/);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  test("Delete everything says what goes, asks for the words, then returns to the first run", async () => {
+    render(<App />);
+    const data = await screen.findByRole("region", { name: "Privacy and data" });
+    await within(data).findByText("~/.newmonday/newmonday.db");
+    fireEvent.click(within(data).getByRole("button", { name: "Delete everything" }));
+    const dlg = await screen.findByRole("dialog", { name: "Delete everything?" });
+    expect(dlg.textContent).toContain("3 scored matches");
+    expect(dlg.textContent).toContain("2 rehearsals");
+    expect(dlg.textContent).toContain("The public job postings the feeds read");
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Delete everything" }));
+    expect((await within(dlg).findByRole("alert")).textContent).toContain("Type delete everything");
+    expect(calls.some((c) => c.url === "/api/data/delete")).toBe(false);
+    fireEvent.change(within(dlg).getByLabelText(/Type delete everything/), { target: { value: "delete everything" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Delete everything" }));
+    await waitFor(() => expect(window.location.hash).toBe("#start"));
+    expect(calls.find((c) => c.url === "/api/data/delete")?.body).toEqual({ confirm: "delete everything" });
+  });
+
+  test("Cancel and Escape leave everything as it was", async () => {
+    render(<App />);
+    const data = await screen.findByRole("region", { name: "Privacy and data" });
+    fireEvent.click(within(data).getByRole("button", { name: "Delete everything" }));
+    fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(calls.some((c) => c.url === "/api/data/delete")).toBe(false);
+  });
+
+  test("the dialog passes an axe check", async () => {
+    const { container } = render(<App />);
+    const data = await screen.findByRole("region", { name: "Privacy and data" });
+    fireEvent.click(within(data).getByRole("button", { name: "Delete everything" }));
+    await screen.findByRole("dialog");
+    const r = await axe.run(container, { rules: { "color-contrast": { enabled: false }, region: { enabled: false } } });
+    expect(r.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });
 });

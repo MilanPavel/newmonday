@@ -508,6 +508,17 @@ CREATE TABLE debrief_questions (
 CREATE INDEX debrief_questions_debrief ON debrief_questions(debrief, position);
 `,
   },
+  {
+    id: 15,
+    sql: `
+-- The Profile page (22.23.7). When the profile last became a new version, and when the CV was stored and last read by golem.
+ALTER TABLE people ADD COLUMN profile_saved_at TEXT;
+ALTER TABLE people ADD COLUMN cv_stored_at TEXT;
+ALTER TABLE people ADD COLUMN cv_read_at TEXT;
+UPDATE people SET profile_saved_at = confirmed_at WHERE profile_version > 0;
+UPDATE people SET cv_stored_at = confirmed_at WHERE cv <> '';
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */
