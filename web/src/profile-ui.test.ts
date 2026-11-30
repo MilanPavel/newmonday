@@ -18,10 +18,16 @@ describe("golem's reading", () => {
 });
 
 describe("the save bar's words", () => {
-  const base = { profile: P, home: "Brno, Czechia", scope: "near" as const, radius: 30, hour: 2, budget: 20, searches: 6 };
+  const base = { profile: P, home: "Brno, Czechia", scope: "near" as const, radius: 30, hour: 2, budget: 20, searches: 6, experience: { entries: [], skills: [] }, sendEmployers: false };
   test("counts each changed field once", () => {
     expect(changesOf(base, base)).toEqual([]);
     expect(changesOf({ ...base, profile: { ...P, skills: [] }, radius: 40, hour: 3 }, base)).toEqual(["skills", "radius", "hour"]);
+  });
+  test("counts the CV lines and the employer switch as changes that leave the profile's version alone", () => {
+    const line = { what: "Built the API", employer: "Birchfield", tech: ["Python"], from: 2019, to: null, kind: "hands-on" as const, edited: true };
+    expect(changesOf({ ...base, experience: { entries: [line], skills: [] } }, base)).toEqual(["experience"]);
+    expect(changesOf({ ...base, sendEmployers: true }, base)).toEqual(["employers"]);
+    expect(savingDoes(["experience", "employers"])).toBe("saving keeps your CV lines and privacy choice");
   });
   test("says what saving does", () => {
     expect(savingDoes(["skills"])).toBe("saving marks older scores “old”");

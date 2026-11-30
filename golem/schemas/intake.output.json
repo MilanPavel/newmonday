@@ -1,5 +1,66 @@
 {
   "$defs": {
+    "Experience": {
+      "description": "One stretch of work in the CV: what was done, with what, when, and of which kind.",
+      "properties": {
+        "what": {
+          "description": "What was done, in one short sentence.",
+          "title": "What",
+          "type": "string"
+        },
+        "employer": {
+          "description": "The employer or client, or an empty string.",
+          "title": "Employer",
+          "type": "string"
+        },
+        "tech": {
+          "description": "Technologies, tools or methods used.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Tech",
+          "type": "array"
+        },
+        "from_year": {
+          "maximum": 2100,
+          "minimum": 1950,
+          "title": "From Year",
+          "type": "integer"
+        },
+        "to_year": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The last year, or null when it goes on now.",
+          "title": "To Year"
+        },
+        "kind": {
+          "enum": [
+            "hands-on",
+            "lead",
+            "management",
+            "research"
+          ],
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "what",
+        "employer",
+        "tech",
+        "from_year",
+        "to_year",
+        "kind"
+      ],
+      "title": "Experience",
+      "type": "object"
+    },
     "Profile": {
       "properties": {
         "roles": {
@@ -64,10 +125,18 @@
   "properties": {
     "profile": {
       "$ref": "#/$defs/Profile"
+    },
+    "experience": {
+      "items": {
+        "$ref": "#/$defs/Experience"
+      },
+      "title": "Experience",
+      "type": "array"
     }
   },
   "required": [
-    "profile"
+    "profile",
+    "experience"
   ],
   "title": "Output",
   "type": "object"

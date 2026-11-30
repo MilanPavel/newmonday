@@ -220,7 +220,8 @@ describe("start", () => {
     const [run] = s.runs.started;
     expect(run?.name).toBe("prepare_application");
     expect(run?.user).toBe("person-1");
-    expect(run?.input.profile).toEqual(PROFILE);
+    // The years of work stay with the person (22.25.1).
+    expect(run?.input.profile).toEqual({ roles: PROFILE.roles, skills: PROFILE.skills, languages: PROFILE.languages, wishes: PROFILE.wishes, avoid: PROFILE.avoid });
     expect(run?.input.cv).toContain("Built nightly pipelines at Foo Corp.");
     expect(run?.input.posting).toEqual({ id: String(s.posting), title: "Senior Data Engineer", company: "Acme", place: (s.db.query("SELECT place_label AS p FROM postings WHERE id = ?").get(s.posting) as { p: string }).p, text: "Build the nightly pipeline.\n\n- SQL\n- Python" });
     expect(run?.input.questions).toEqual(["Why do you want this job?", "Salary expectation?"]);

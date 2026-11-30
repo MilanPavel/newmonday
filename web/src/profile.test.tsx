@@ -35,7 +35,7 @@ beforeEach(() => {
       if (url === "/api/profile" && method === "GET") return Response.json(view);
       if (url === "/api/profile" && method === "PUT") {
         const b = body as Record<string, never>;
-        view = { ...view, onboarded: b["profile"] ? true : view["onboarded"], profile: b["profile"] ?? view["profile"], home: { ...(view["home"] as object), ...(b["home"] !== undefined ? { place: b["home"], readable: true } : {}), ...(b["scope"] ? { scope: b["scope"] } : {}), ...(b["radiusKm"] ? { radiusKm: b["radiusKm"] } : {}) } };
+        view = { ...view, ...(b["experience"] ? { experience: b["experience"] } : {}), onboarded: b["profile"] ? true : view["onboarded"], profile: b["profile"] ?? view["profile"], home: { ...(view["home"] as object), ...(b["home"] !== undefined ? { place: b["home"], readable: true } : {}), ...(b["scope"] ? { scope: b["scope"] } : {}), ...(b["radiusKm"] ? { radiusKm: b["radiusKm"] } : {}) } };
         return Response.json({ ...view, reclassified: b["home"] !== undefined || b["radiusKm"] !== undefined || b["profile"] !== undefined });
       }
       if (url === "/api/profile/impact") {
@@ -232,6 +232,69 @@ describe("the Profile screen", () => {
     expect(puts()).toHaveLength(1);
     expect(puts()[0]?.body).toEqual({ profile: { ...READ, skills: ["Python"], roles: ["Data Engineer", "Analytics Engineer"] }, scope: "europe", radiusKm: 60, nightBudget: 30, mcpSearches: 2 });
     expect(unsaved()).toBeNull();
+  });
+
+  test("Your CV lists the experience and the skill rows; a correction is marked as yours and saved with the privacy switch", async () => {
+    const line = { what: "Built the booking API", employer: "Birchfield Example s.r.o.", tech: ["Python", "SQL"], from: 2019, to: null, kind: "hands-on", edited: false };
+    view = { ...SAVED, experience: { entries: [line], skills: [{ name: "Python", depth: "daily", last: 2026, edited: false }, { name: "PHP", depth: "worked", last: 2013, edited: false }] }, sendEmployers: false };
+    render(<App />);
+    await screen.findByText("Version 4");
+    const cv = screen.getByRole("region", { name: "Your CV" });
+    expect((within(cv).getByLabelText("What you did, line 1") as HTMLInputElement).value).toBe("Built the booking API");
+    expect((within(cv).getByLabelText("Technologies, line 1") as HTMLInputElement).value).toBe("Python, SQL");
+    expect(within(cv).getAllByText("CV")[0]).toBeTruthy();
+    expect(unsaved()).toBeNull();
+
+    fireEvent.change(within(cv).getByLabelText("Depth of PHP"), { target: { value: "basics" } });
+    const last = within(cv).getByLabelText("Last year PHP was used");
+    fireEvent.change(last, { target: { value: "2011" } });
+    fireEvent.blur(last);
+    fireEvent.click(within(cv).getByRole("button", { name: "Add a skill" }));
+    expect(within(unsaved()!).getByText("1 unsaved change")).toBeTruthy();
+    expect(unsaved()!.textContent).toContain("keeps your CV lines and privacy choice");
+    // a profile edit that is not about the CV lines does not touch them
+    fireEvent.click(within(screen.getByRole("group", { name: "Employer names in the CV lines golem gets" })).getByRole("button", { name: "kept" }));
+    expect(within(unsaved()!).getByText("2 unsaved changes")).toBeTruthy();
+    fireEvent.click(within(unsaved()!).getByRole("button", { name: "Save profile" }));
+    await screen.findByText(/Saved/);
+    const body = puts()[0]?.body as { experience: { entries: unknown[]; skills: { name: string; depth: string; last: number | null; edited: boolean }[] }; sendEmployers: boolean; profile?: unknown };
+    expect(body.sendEmployers).toBe(true);
+    expect(body.profile).toBeUndefined();
+    expect(body.experience.entries).toEqual([line]);
+    expect(body.experience.skills).toEqual([
+      { name: "Python", depth: "daily", last: 2026, edited: false },
+      { name: "PHP", depth: "basics", last: 2011, edited: true },
+      { name: "", depth: "basics", last: null, edited: true },
+    ]);
+  });
+
+  test("a removed CV line is hidden with a quiet control that brings it back; a line of the person's own is just dropped", async () => {
+    const line = { what: "Built the booking API", employer: "", tech: [], from: 2019, to: null, kind: "hands-on", edited: false };
+    view = { ...SAVED, experience: { entries: [line], skills: [{ name: "PHP", depth: "worked", last: 2013, edited: false }, { name: "Mine", depth: "basics", last: null, edited: true }] } };
+    render(<App />);
+    await screen.findByText("Version 4");
+    const cv = screen.getByRole("region", { name: "Your CV" });
+    fireEvent.click(within(cv).getByRole("button", { name: "Remove PHP" }));
+    fireEvent.click(within(cv).getByRole("button", { name: "Remove Mine" }));
+    fireEvent.click(within(cv).getByRole("button", { name: /^Remove the line/ }));
+    expect(within(cv).getByText(/2 lines you removed/)).toBeTruthy();
+    fireEvent.click(within(unsaved()!).getByRole("button", { name: "Save profile" }));
+    await screen.findByText(/Saved/);
+    expect((puts()[0]?.body as { experience: unknown }).experience).toEqual({ entries: [], skills: [], hidden: { entries: [line], skills: [{ name: "PHP", depth: "worked", last: 2013, edited: false }] } });
+    fireEvent.click(within(cv).getByRole("button", { name: "show them" }));
+    expect((within(cv).getByLabelText("What you did, line 1") as HTMLInputElement).value).toBe("Built the booking API");
+    expect(within(cv).getByLabelText("Skill 1")).toBeTruthy();
+    expect(within(cv).queryByText(/lines? you removed/)).toBeNull();
+  });
+
+  test("an older profile without experience shows the empty note and Add a line", async () => {
+    render(<App />);
+    await screen.findByText("Version 4");
+    const cv = screen.getByRole("region", { name: "Your CV" });
+    expect(cv.textContent).toContain("Press “Read it again”");
+    fireEvent.click(within(cv).getByRole("button", { name: "Add a line" }));
+    expect(within(cv).getByLabelText("What you did, line 1")).toBeTruthy();
+    expect(unsaved()).not.toBeNull();
   });
 
   test("a failed save keeps the edits and says why", async () => {

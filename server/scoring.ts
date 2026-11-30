@@ -40,10 +40,10 @@ export function readScore(raw: unknown): Score | null {
   return { score, verdict: isVerdict(o["verdict"]) ? o["verdict"] : verdictOf(score), reasons: lines(o["reasons"]), gaps: lines(o["gaps"]) };
 }
 
-/** The profile as golem gets it: the confirmed lists and years, each text with contact details taken out. Nothing else of the person. */
+/** The profile as golem gets it: the confirmed lists (not the years of work, which stay with the person), each text with contact details taken out. Nothing else of the person. */
 export function profilePayload(p: Profile): Record<string, unknown> {
   const clean = (xs: string[]) => xs.map(stripContacts);
-  return { roles: clean(p.roles), skills: clean(p.skills), years: p.years, languages: clean(p.languages), wishes: clean(p.wishes), avoid: clean(p.avoid) };
+  return { roles: clean(p.roles), skills: clean(p.skills), languages: clean(p.languages), wishes: clean(p.wishes), avoid: clean(p.avoid) };
 }
 
 type Batch = {

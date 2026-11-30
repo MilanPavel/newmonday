@@ -8,6 +8,7 @@ import { classifyVia, type Place, type StoredPlace } from "./feeds/places.ts";
 import { KIND_MIN, prescore } from "./feeds/prescore.ts";
 import { stripContacts } from "./golem/strip.ts";
 import { geocoderSetting } from "./geocode.ts";
+import { keepsEmployers, storedCv } from "./cv.ts";
 import { PERSON, stored } from "./profile.ts";
 import { VERSION } from "./version.ts";
 
@@ -130,6 +131,7 @@ function* exportParts(db: Database, now: Date): Generator<[string, unknown]> {
   const row = stored(db);
   yield ["app", { name: "newMonday", version: VERSION, exportedAt: now.toISOString(), note: "Everything newMonday keeps about you. The postings are the public ads the feeds read; only their title, company and link are in here." }];
   yield ["profile", { ...(row?.profile ?? {}), version: row?.version ?? 0, savedAt: row?.savedAt ?? null, wishesNote: row?.wishes ?? "", home: row?.place ?? "", scope: row?.scope ?? "near", radiusKm: row?.radius ?? null }];
+  yield ["cvExperience", { ...storedCv(db), keepEmployerNames: keepsEmployers(db) }];
   yield ["cv", row?.cv ? { name: row.cvName, text: row.cv, storedAt: row.cvStoredAt, readByGolemAt: row.cvReadAt } : null];
   const extra = db.query("SELECT salary_floor AS salaryFloor, prep_cap AS prepCap FROM people WHERE id = ?").get(PERSON) as { salaryFloor: number | null; prepCap: number } | null;
   yield ["settings", { night: { hour: row?.nightHour ?? null, scoresAtMost: row?.nightBudget ?? null, jobSiteSearchesADay: row?.mcpSearches ?? null }, geocoder: geocoderSetting(db), salaryFloor: extra?.salaryFloor ?? null, prepCap: extra?.prepCap ?? null, jobSites: all(db, "SELECT site, enabled FROM mcp_sites WHERE person = ? ORDER BY site", PERSON) }];

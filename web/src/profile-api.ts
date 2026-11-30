@@ -1,4 +1,4 @@
-import { ApiError, call, type Profile, type Scope } from "./api.ts";
+import { ApiError, call, EMPTY_CV, type CvEvidence, type Profile, type Scope } from "./api.ts";
 
 /** What `/api/profile` answers on the Profile page: the profile, the home, the night shift, the version and the CV file. */
 export type ProfileFull = {
@@ -8,21 +8,27 @@ export type ProfileFull = {
   version: { n: number; savedAt: string | null; old: number };
   cv: { name: string; chars: number; bytes: number; storedAt: string | null; readAt: string | null } | null;
   night: { budget: number; hour: number; mcpSearches: number };
+  /** The CV's dated experience and skill rows (empty until the CV is read again), and the Privacy switch that keeps employer names. */
+  experience: CvEvidence;
+  sendEmployers: boolean;
 };
 export type SavedFull = ProfileFull & { reclassified: boolean };
 
-export type ProfileEdit = { home?: string; scope?: Scope; radiusKm?: number; nightBudget?: number; nightHour?: number; mcpSearches?: number; profile?: Profile };
+export type ProfileEdit = { home?: string; scope?: Scope; radiusKm?: number; nightBudget?: number; nightHour?: number; mcpSearches?: number; profile?: Profile; experience?: CvEvidence; sendEmployers?: boolean };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isFull = (v: unknown): v is ProfileFull => isObj(v) && typeof v["onboarded"] === "boolean" && isObj(v["home"]) && isObj(v["profile"]) && isObj(v["version"]) && isObj(v["night"]);
 
+/** A profile answer from before the CV's experience existed has none: it reads as empty. */
+const normal = <T extends ProfileFull>(v: T): T => ({ ...v, experience: v.experience ?? EMPTY_CV, sendEmployers: v.sendEmployers ?? false });
+
 export async function fetchProfileFull(): Promise<ProfileFull> {
   const v = await call<unknown>("GET", "/api/profile");
   if (!isFull(v)) throw new ApiError("/api/profile: not the answer expected");
-  return v;
+  return normal(v);
 }
 
-export const saveProfileFull = (edit: ProfileEdit) => call<SavedFull>("PUT", "/api/profile", edit);
+export const saveProfileFull = async (edit: ProfileEdit) => normal(await call<SavedFull>("PUT", "/api/profile", edit));
 
 export type Reach = { inArea: number; yourKind: number; near: number; nearKind: number };
 export type Impact = { open: number; edited: Reach; saved: Reach; scopes: Record<Scope, number>; homeKnown: boolean; home: { lat: number; lon: number } | null };

@@ -46,7 +46,7 @@ export function StartScreen({ view, onSaved }: { view: ProfileView | null; onSav
     setSaving(true);
     setProblem(null);
     try {
-      await saveProfile({ home: place || proposed, scope, profile: shown });
+      await saveProfile({ home: place || proposed, scope, profile: shown, ...(state.phase === "done" ? { experience: state.experience } : {}) });
       setSaved(true);
       onSaved();
     } catch (err) {
