@@ -184,6 +184,48 @@ export function publicUrl(raw: string): string {
   }
 }
 
+const ENTERTAINMENT_WORDS = /\b(band|musical group|music group|duo|video game|game|genus|missile|film|novel|series|sea monster|mythical)\b/i;
+export type WikiSite = { id: string; website: string; sitelinks: number };
+
+/**
+ * The sites of the companies called `name` on Wikidata, the most widely known first (22.32.1). A name can match several entries ("Kraken" is
+ * an exchange, a shipping line and a monster), so every business entry whose label or matched alias is the name counts, up to `max`, and the
+ * entry count of language editions (sitelinks) puts the best known first. Two requests: the search, and the claims of all hits at once.
+ */
+export async function fetchWikidataSites(f: Fetch, gate: Gate, name: string, max = 3, o: { url?: string; signal?: AbortSignal | undefined } = {}): Promise<WikiSite[]> {
+  const base = o.url ?? WIKIDATA_URL;
+  const ask = async (params: Record<string, string>): Promise<Record<string, unknown>> => {
+    await gate();
+    const { res, text } = await call(f, `${base}?${new URLSearchParams({ ...params, format: "json" })}`, { timeoutMs: 20_000, maxBytes: 3_000_000, signal: o.signal });
+    if (!res.ok) throw new ServiceError(`HTTP ${res.status}`, res.status);
+    return obj(json(text, "Wikidata"));
+  };
+  const found = await ask({ action: "wbsearchentities", search: name.slice(0, 120), language: "en", uselang: "en", type: "item", limit: "10" });
+  const want = plain(name);
+  const hits = arr(found["search"])
+    .map(obj)
+    .filter((s) => {
+      const m = obj(s["match"]);
+      return (plain(str(s["label"])) === want || (m["type"] === "alias" && plain(str(m["text"])) === want)) && /^Q\d+$/.test(str(s["id"])) && !NOT_BUSINESS_WORDS.test(str(s["description"]));
+    })
+    .slice(0, 6);
+  if (!hits.length) return [];
+  const entities = obj(obj(await ask({ action: "wbgetentities", ids: hits.map((h) => str(h["id"])).join("|"), props: "claims|sitelinks" }))["entities"]);
+  const out: WikiSite[] = [];
+  for (const hit of hits) {
+    const id = str(hit["id"]);
+    const entity = obj(entities[id]);
+    const claims = obj(entity["claims"]);
+    const kinds = claimsOf(claims, "P31").map((c) => str(obj(valueOf(c))["id"]));
+    const description = str(hit["description"]);
+    // A business by `isBusiness`, or any other entry with an official site that is no person, place, band, game or work (an exchange, a platform).
+    if (ENTERTAINMENT_WORDS.test(description) || (!isBusiness(description, kinds) && (kinds.some((k) => NEVER_KINDS.has(k)) || NOT_BUSINESS_WORDS.test(description)))) continue;
+    const website = claimsOf(claims, "P856").map((c) => publicUrl(str(valueOf(c), 300))).find(Boolean) ?? "";
+    if (website) out.push({ id, website, sitelinks: Object.keys(obj(entity["sitelinks"])).length });
+  }
+  return out.sort((a, b) => b.sitelinks - a.sitelinks).slice(0, max);
+}
+
 /**
  * The company named `name` on Wikidata, or null. Two or three requests: a search by name; the best entry's claims; and, when the headquarters
  * place carries no coordinates of its own, the place's coordinates. An entry counts only when its label (or the alias the search matched) is

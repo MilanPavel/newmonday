@@ -201,7 +201,7 @@ describe("a company with several boards", () => {
     expect(r.notFound).toBe(true);
     expect(t.seen.filter((u) => /\/careers\/p\d$/.test(u))).toHaveLength(MAX_HOPS);
     expect(t.seen.some((u) => /deeper/.test(u))).toBe(false);
-    expect(r.did).toBe(`read ${1 + MAX_HOPS} pages, found no board`);
+    expect(r.did).toBe(`read ${1 + MAX_HOPS} pages, found no board on its sites or by its name`);
   });
 
   test("a linked page that robots.txt forbids is left unread", async () => {
@@ -263,8 +263,71 @@ describe("a name alone", () => {
     ]);
     const r = (await t.resolve({ name: "Brand X" })) as Found;
     expect(r.slug).toBe("brandx.test");
-    expect(r.did).toContain("found its site on Wikidata (brandx.test)");
+    expect(r.did).toContain("Wikidata gave 1 site (brandx.test)");
     expect(r.did).toContain("found 2 boards");
+  });
+
+  const many = (...e: [id: string, site: string, links: number][]): Route[] => [
+    [/wbsearchentities/, () => jsonOf({ search: e.map(([id]) => ({ id, label: "Brand X", description: "company", match: { type: "label", text: "Brand X" } })) })],
+    [/wbgetentities/, () =>
+      jsonOf({ entities: Object.fromEntries(e.map(([id, site, links]) => [id, { sitelinks: Object.fromEntries(Array.from({ length: links }, (_, i) => [`l${i}wiki`, {}])), claims: { P31: [{ mainsnak: { datavalue: { value: { id: "Q4830453" } } } }], P856: [{ mainsnak: { datavalue: { value: site } } }] } }])) })],
+  ];
+  const own = `<a href="https://jobs.ashbyhq.com/brandx.test">Open roles</a>`;
+
+  test("two companies with the name: the better known is read first, not the first hit", async () => {
+    const t = setup([
+      ...many(["Q1", "https://wrong.test/", 2], ["Q2", "https://brandx.test/", 30]),
+      [/robots\.txt/, () => new Response("", { status: 404 })],
+      [/brandx\.test\/careers$/, () => page(own)],
+      [/job-board\/brandx\.test$/, () => ashbyJobs("", "Prague, Czechia")],
+    ]);
+    const r = (await t.resolve({ name: "Brand X" })) as Found;
+    expect(r.slug).toBe("brandx.test");
+    expect(r.did).toBe("Wikidata gave 2 sites (brandx.test, wrong.test), read 1 page, found 1 board");
+    expect(t.seen.some((u) => /wrong\.test\/careers/.test(u))).toBe(false);
+  });
+
+  test("the best known site names no board: the next candidate's careers page is read, and a site with no board is simply not it", async () => {
+    const t = setup([
+      ...many(["Q1", "https://big-wrong.test/", 50], ["Q2", "https://brandx.test/", 5]),
+      [/robots\.txt/, () => new Response("", { status: 404 })],
+      [/big-wrong\.test\/careers$/, () => page("<p>No jobs here.</p>")],
+      [/brandx\.test\/careers$/, () => page(own)],
+      [/job-board\/brandx\.test$/, () => ashbyJobs("", "Prague, Czechia")],
+    ]);
+    const r = (await t.resolve({ name: "Brand X" })) as Found;
+    expect(r.slug).toBe("brandx.test");
+    expect(r.did).toBe("Wikidata gave 2 sites (big-wrong.test, brandx.test), read 2 pages, found 1 board");
+  });
+
+  test("the site route finds nothing: the name's own domain is guessed on Ashby, and says so", async () => {
+    const t = setup([
+      ...many(["Q1", "https://wrong.test/", 9]),
+      [/robots\.txt/, () => new Response("", { status: 404 })],
+      [/wrong\.test\/careers$/, () => page("<p>Nothing.</p>")],
+      [/job-board\/brandx\.com$/, () => ashbyJobs("Brand X builds things.", "Prague, Czechia")],
+    ]);
+    const r = (await t.resolve({ name: "Brand X" })) as Found;
+    expect(r).toMatchObject({ feed: "ashby", slug: "brandx.com", how: "the name on Ashby" });
+    expect(r.did).toBe("Wikidata gave 1 site (wrong.test), read 1 page, found no board on its sites, found a board by its name");
+  });
+
+  test("the guessed name.com board must still be this company's", async () => {
+    const t = setup([[/job-board\/brandx\.com$/, () => ashbyJobs("We are a bakery.", "Prague, Czechia")]]);
+    const r = (await t.resolve({ name: "Brand X" })) as NotFound;
+    expect(r.notFound).toBe(true);
+    expect(r.tried.join("|")).toContain('Ashby "brandx.com" belongs to another company');
+  });
+
+  test("several candidates and no board anywhere: not found, with a clear account", async () => {
+    const t = setup([
+      ...many(["Q1", "https://one.test/", 9], ["Q2", "https://two.test/", 3]),
+      [/robots\.txt/, () => new Response("", { status: 404 })],
+      [/(one|two)\.test\/careers$/, () => page("<p>Nothing.</p>")],
+    ]);
+    const r = (await t.resolve({ name: "Brand X" })) as NotFound;
+    expect(r.notFound).toBe(true);
+    expect(r.did).toBe("Wikidata gave 2 sites (one.test, two.test), read 2 pages, found no board on its sites or by its name");
   });
 
   test("guard: a board that names itself as another company is not taken from a site found by name", async () => {
@@ -296,7 +359,7 @@ describe("a name alone", () => {
     const resolve = createResolver({ db, fetch, clock: clockAt(), now: () => new Date("2026-11-30T10:00:00Z") });
     const r = (await resolve({ name: "Zeta" })) as NotFound;
     expect(r).toMatchObject({ notFound: true, incomplete: true });
-    expect(r.tried).toContain("Wikidata did not answer");
+    expect(r.tried).toContain("Wikidata did not answer (HTTP 503)");
     expect(r.tried).toContain('Greenhouse "zeta"');
   });
 

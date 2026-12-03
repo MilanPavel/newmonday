@@ -7,7 +7,7 @@ import { lastRunId, stored, upsertPosting } from "./feeds/store.ts";
 import { COMPANY_FEEDS, HttpError, type Adapter, type FeedId, type Http } from "./feeds/types.ts";
 import { plain, sameName } from "./osm.ts";
 import { companyKey } from "./placing.ts";
-import { call, fetchWikidata, parseRobots, publicUrl, robotsAllows, ServiceError, type Fetch } from "./placeSources.ts";
+import { call, fetchWikidataSites, parseRobots, publicUrl, robotsAllows, ServiceError, type Fetch } from "./placeSources.ts";
 import type { Clock } from "./placeBackground.ts";
 
 /**
@@ -73,6 +73,11 @@ const PAGE_BYTES = 1_000_000;
 export const MAX_PAGES = 5;
 /** Boards kept from one ask. */
 export const MAX_BOARDS = 8;
+/** Sites tried for one name when Wikidata knows several companies of that name, and pages for each after the first. */
+export const MAX_SITES = 3;
+export const MAX_GUESS_PAGES = 3;
+/** Pages for one ask, all its sites together. */
+const MAX_TOTAL_PAGES = 9;
 /** Links followed one step deeper from a careers page that names no board. */
 export const MAX_HOPS = 3;
 
@@ -238,7 +243,7 @@ export function variants(feed: CompanyFeed, name: string, host = ""): string[] {
   const hyphen = words.join("-");
   const trimmed = words.length > 1 && SUFFIX_WORDS.test(base) ? words.slice(0, -1) : words;
   const label = hostLabel(host);
-  const list = [squashed, hyphen, trimmed.join(""), trimmed.join("-"), label, host && feed === "ashby" ? host : "", `${squashed}hq`, `${squashed}jobs`];
+  const list = [squashed, hyphen, trimmed.join(""), trimmed.join("-"), label, host && feed === "ashby" ? host : "", feed === "ashby" && !host ? `${squashed}.com` : "", `${squashed}hq`, `${squashed}jobs`];
   if (feed === "smartrecruiters") list.splice(2, 0, words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(""));
   const out = [...new Set(list.filter((s) => s && SLUG.test(s)))];
   return out.slice(0, MAX_VARIANTS);
@@ -490,13 +495,20 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
     const unreadable = (s: Extract<Spotted, { kind: "unreadable" }>): NotFound => ({ notFound: true, tried, system: s.system, url: s.url, did: didWords(0) });
     let pagesRead = 0;
     let siteNote = "";
+    let sitesTried = 0;
     /** What was done, in plain words. */
-    const didWords = (boards: number): string =>
-      [siteNote, pagesRead ? `read ${pagesRead} ${pagesRead === 1 ? "page" : "pages"}` : "", boards ? `found ${boards} ${boards === 1 ? "board" : "boards"}` : "found no board"].filter(Boolean).join(", ");
+    const didWords = (boards: number, byName = false): string => {
+      const pages = pagesRead ? `read ${pagesRead} ${pagesRead === 1 ? "page" : "pages"}` : "";
+      const result =
+        boards && byName ? [sitesTried ? "found no board on its sites" : "", "found a board by its name"].filter(Boolean).join(", ")
+        : boards ? `found ${boards} ${boards === 1 ? "board" : "boards"}`
+        : sitesTried ? "found no board on its sites or by its name" : "found no board by its name";
+      return [siteNote, pages, result].filter(Boolean).join(", ");
+    };
     /** The answer for the boards found: the best one (most jobs at home, then most jobs) speaks for the company, all are listed. */
-    const foundAll = (list: Board[]): Found => {
+    const foundAll = (list: Board[], byName = false): Found => {
       const best = [...list].sort((a, b) => b.inCountry - a.inCountry || b.open - a.open)[0] as Board;
-      return { ...best, boards: list, did: didWords(list.length) };
+      return { ...best, boards: list, did: didWords(list.length, byName) };
     };
 
     // (a) the link is a hiring-system address
@@ -511,33 +523,39 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
     }
 
     // The company's own site: the link's host when it is not a hiring system, else what the places job learned, else what came with the app,
-    // else Wikidata. A site found by name alone is a guess about which company is meant, so its boards are checked against the name.
-    let site = link && !hired ? link : websiteOf(name);
-    let guessed = false;
-    if (!site) site = directorySite(name);
-    if (site && !(link && !hired)) siteNote = `its site is ${hostOf(site)}`;
-    if (!site) {
+    // else Wikidata. A name can match several companies there, so up to three sites are tried in turn, the best known first, and the one whose
+    // pages name no board is simply not it. A site found by name alone is a guess about which company is meant: its boards are checked against the name.
+    type Site = { url: string; guessed: boolean };
+    const sites: Site[] = [];
+    const given = link && !hired ? link : websiteOf(name) || directorySite(name);
+    if (given) {
+      sites.push({ url: given, guessed: false });
+      if (!(link && !hired)) siteNote = `its site is ${hostOf(given)}`;
+    } else {
       try {
-        const facts = await fetchWikidata(d.fetch, gate, name);
-        if (facts?.website) {
-          site = asLink(facts.website);
-          guessed = true;
-          if (site) siteNote = `found its site on Wikidata (${hostOf(site)})`;
-        } else tried.push("Wikidata has no site for this name");
+        const found = await fetchWikidataSites(d.fetch, gate, name, MAX_SITES);
+        for (const w of found) {
+          const url = asLink(w.website);
+          if (url && !sites.some((x) => hostOf(x.url) === hostOf(url))) sites.push({ url, guessed: true });
+        }
+        siteNote = sites.length ? `Wikidata gave ${sites.length} ${sites.length === 1 ? "site" : "sites"} (${sites.map((x) => hostOf(x.url)).join(", ")})` : "Wikidata has no site for this name";
+        if (!sites.length) tried.push(siteNote);
       } catch (e) {
         if (!(e instanceof ServiceError)) throw e;
         // A limit, a busy server or a timeout is "ask again later"; any other refusal is an answer: no site.
         if (e.status === null || e.status === 429 || e.status >= 500) incomplete = true;
-        tried.push("Wikidata did not answer");
+        tried.push(`Wikidata did not answer (${e.message})`);
+        siteNote = "Wikidata did not answer";
       }
     }
-    const host = hostOf(site);
+    // The host the slug guesses use: the company's own, never one that was only a guess.
+    const host = sites[0] && !sites[0].guessed ? hostOf(sites[0].url) : "";
 
-    // (b) the careers page, and one link deeper when it names no board
+    // (b) the careers page of each site, and one link deeper when it names no board
     const boards: Board[] = [];
     const have = new Set<string>();
     let unread: Extract<Spotted, { kind: "unreadable" }> | null = null;
-    const take = async (systems: Spotted[], how: string): Promise<void> => {
+    const take = async (systems: Spotted[], how: string, site: Site): Promise<void> => {
       for (const s of systems) {
         if (s.kind === "unreadable") {
           unread ??= s;
@@ -548,25 +566,29 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
         have.add(id);
         const p = await asked(s.feed, s.slug);
         if (!p?.found) continue;
-        if (guessed && !plausible(name, p.boardName, s.slug, host)) {
+        if (site.guessed && !plausible(name, p.boardName, s.slug, hostOf(site.url))) {
           tried.push(`${systemName(s.feed)} "${s.slug}" belongs to "${p.boardName}", which is not ${name}, so it was left`);
           continue;
         }
         boards.push(board(s.feed, s.slug, p, how));
       }
     };
-    if (site) {
-      const origin = new URL(site).origin;
-      const start = link && !hired ? [link] : ["/careers", "/jobs", "/about/careers"].map((p) => `${origin}${p}`);
-      const visited = new Set<string>();
+    const visited = new Set<string>();
+    for (const [i, site] of sites.entries()) {
+      // The best known site may use the pages of a whole ask; a second or third guess gets a few.
+      const budget = i === 0 ? MAX_PAGES : MAX_GUESS_PAGES;
+      let mine = 0;
+      const origin = new URL(site.url).origin;
+      const start = link && !hired && i === 0 ? [link] : ["/careers", "/jobs", "/about/careers"].map((p) => `${origin}${p}`);
       const visit = async (url: string, how: string): Promise<Page | null> => {
-        if (visited.has(url) || pagesRead >= MAX_PAGES) return null;
+        if (visited.has(url) || mine >= budget || pagesRead >= MAX_TOTAL_PAGES) return null;
         visited.add(url);
         const page = await readPage(url, tried);
         if (!page) return null;
+        mine++;
         pagesRead++;
         tried.push(`the careers page ${new URL(url).host}${new URL(url).pathname}`);
-        await take(page.systems, how);
+        await take(page.systems, how, site);
         return page;
       };
       const links: string[] = [];
@@ -581,14 +603,17 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
       if (!boards.length && !unread) {
         let hops = 0;
         for (const url of [...new Set(links)]) {
-          if (hops >= MAX_HOPS || pagesRead >= MAX_PAGES) break;
+          if (hops >= MAX_HOPS) break;
           if (visited.has(url)) continue;
           hops++;
           const page = await visit(url, `a careers page linked from ${new URL(start[0] as string).host}`);
           if (page?.systems.length) break;
         }
       }
-    } else tried.push("no website known, so no careers page was read");
+      if (boards.length || unread) break;
+    }
+    if (!sites.length) tried.push("no website known, so no careers page was read");
+    sitesTried = sites.length;
     if (boards.length) return finish(foundAll(boards));
 
     // (c) the name on each system the app reads, after the pages: a slug is a guess
@@ -598,7 +623,7 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
         if (!p?.found) continue;
         const own = slug === host && host !== "";
         const named = p.boardName ? sameName(name, p.boardName) : mentions(p.sample, name);
-        if (own || named) return finish(foundAll([board(feed, slug, p, own ? `the company's domain on ${systemName(feed)}` : `the name on ${systemName(feed)}`)]));
+        if (own || named) return finish(foundAll([board(feed, slug, p, own ? `the company's domain on ${systemName(feed)}` : `the name on ${systemName(feed)}`)], true));
         tried.push(`${systemName(feed)} "${slug}" belongs to ${p.boardName ? `"${p.boardName}"` : "another company"}, so it was left`);
       }
     }
