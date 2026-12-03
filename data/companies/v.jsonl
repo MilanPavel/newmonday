@@ -1,0 +1,2 @@
+{"id":"veepee","name":"Veepee","aliases":[],"site":"veepee.fr","jobs":{"system":"lever","slug":"veepee"},"offices":[{"city":"La Plaine Saint-Denis","cc":"FR","street":"","lat":48.9064,"lon":2.36498,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"vercel","name":"Vercel","aliases":[],"site":"vercel.com","jobs":{"system":"greenhouse","slug":"vercel"},"offices":[{"city":"San Francisco","cc":"US","street":"1046 Kearny St, San Francisco, CA 94133","lat":37.775,"lon":-122.41944,"from":"wikidata","checked":"2026-12-03"}],"logo":null}

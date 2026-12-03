@@ -1,0 +1,4 @@
+{"id":"langchain","name":"LangChain","aliases":[],"site":"","jobs":{"system":"ashby","slug":"langchain"},"offices":[],"logo":null}
+{"id":"linear","name":"Linear","aliases":[],"site":"","jobs":{"system":"ashby","slug":"linear"},"offices":[],"logo":null}
+{"id":"lovable","name":"Lovable","aliases":[],"site":"lovable.dev","jobs":{"system":"ashby","slug":"lovable"},"offices":[{"city":"Stockholm","cc":"SE","street":"","lat":59.32944,"lon":18.06861,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"lyft","name":"Lyft","aliases":[],"site":"lyft.com","jobs":{"system":"greenhouse","slug":"lyft"},"offices":[{"city":"San Francisco","cc":"US","street":"","lat":37.775,"lon":-122.41944,"from":"wikidata","checked":"2026-12-03"}],"logo":null}

@@ -4,6 +4,7 @@ import { dataPath, openDb } from "./db.ts";
 import { createHttp } from "./feeds/http.ts";
 import { nominatim } from "./geocode.ts";
 import { validatorStore } from "./feeds/store.ts";
+import { loadDirectory } from "./directory.ts";
 import { attachStoredOffices } from "./offices.ts";
 import { type GolemHub, lazyHub, offHub, socketHub } from "./golem/hub.ts";
 import { chooseGolem, openRuns, personUser } from "./golem/select.ts";
@@ -17,6 +18,13 @@ import { RemoteReader } from "./remote.ts";
 const port = Number(process.env["NEWMONDAY_PORT"] ?? 4747);
 const file = dataPath();
 const db = openDb(file);
+// The company directory that comes with the app: new or changed lines are added (offices as source "shipped"), a bad line is only reported.
+try {
+  const dir = loadDirectory(db, process.env["NEWMONDAY_DIRECTORY"] || undefined);
+  if (dir.companies || dir.skipped.length) console.log(`directory: ${dir.companies} companies loaded, ${dir.skipped.length} lines skipped${dir.skipped.slice(0, 5).map((s) => `\n  ${s.file}:${s.line} ${s.reason}`).join("")}`);
+} catch (e) {
+  console.error(`directory: not loaded (${e instanceof Error ? e.message : String(e)})`);
+}
 // The offices stored before are attached to their postings once more, by place (no model, no geocoder; safe to run twice).
 attachStoredOffices(db, new Date());
 const webDir = resolve(import.meta.dir, "..", "web", "dist");

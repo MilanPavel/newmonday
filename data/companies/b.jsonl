@@ -1,0 +1,6 @@
+{"id":"binance","name":"Binance","aliases":[],"site":"","jobs":{"system":"lever","slug":"binance"},"offices":[],"logo":null}
+{"id":"bitpanda","name":"Bitpanda","aliases":[],"site":"bitpanda.com","jobs":{"system":"greenhouse","slug":"bitpanda"},"offices":[{"city":"Vienna","cc":"AT","street":"","lat":48.20833,"lon":16.3725,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"blablacar","name":"BlaBlaCar","aliases":[],"site":"","jobs":{"system":"lever","slug":"blablacar"},"offices":[],"logo":null}
+{"id":"bloomreach","name":"Bloomreach","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"bloomreach"},"offices":[],"logo":null}
+{"id":"bosch-group","name":"Bosch Group","aliases":[],"site":"","jobs":{"system":"smartrecruiters","slug":"BoschGroup"},"offices":[],"logo":null}
+{"id":"brex","name":"Brex","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"brex"},"offices":[],"logo":null}

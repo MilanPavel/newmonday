@@ -1,0 +1,3 @@
+{"id":"weaviate","name":"Weaviate","aliases":[],"site":"","jobs":{"system":"ashby","slug":"weaviate"},"offices":[],"logo":null}
+{"id":"wise","name":"Wise","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"wise"},"offices":[],"logo":null}
+{"id":"wolt","name":"Wolt","aliases":[],"site":"wolt.com","jobs":{"system":"greenhouse","slug":"wolt"},"offices":[{"city":"Helsinki","cc":"FI","street":"","lat":60.17083,"lon":24.9375,"from":"wikidata","checked":"2026-12-03"}],"logo":null}

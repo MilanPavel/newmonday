@@ -1,0 +1,5 @@
+{"id":"gitlab","name":"GitLab","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"gitlab"},"offices":[],"logo":null}
+{"id":"gooddata","name":"GoodData","aliases":[],"site":"","jobs":{"system":"ashby","slug":"gooddata"},"offices":[],"logo":null}
+{"id":"gopuff","name":"Gopuff","aliases":[],"site":"","jobs":{"system":"lever","slug":"gopuff"},"offices":[],"logo":null}
+{"id":"grafana-labs","name":"Grafana Labs","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"grafanalabs"},"offices":[],"logo":null}
+{"id":"gusto","name":"Gusto","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"gusto"},"offices":[],"logo":null}

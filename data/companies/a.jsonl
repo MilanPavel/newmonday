@@ -1,0 +1,11 @@
+{"id":"abbvie","name":"AbbVie","aliases":[],"site":"abbvie.com","jobs":{"system":"smartrecruiters","slug":"AbbVie"},"offices":[{"city":"North Chicago","cc":"US","street":"","lat":42.31715,"lon":-87.85941,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"adyen","name":"Adyen","aliases":[],"site":"adyen.com","jobs":{"system":"greenhouse","slug":"adyen"},"offices":[],"logo":null}
+{"id":"airbnb","name":"Airbnb","aliases":[],"site":"airbnb.com","jobs":{"system":"greenhouse","slug":"airbnb"},"offices":[{"city":"New York City","cc":"US","street":"","lat":37.77194,"lon":-122.405,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"airbyte","name":"Airbyte","aliases":[],"site":"","jobs":{"system":"ashby","slug":"airbyte"},"offices":[],"logo":null}
+{"id":"anthropic","name":"Anthropic","aliases":[],"site":"anthropic.com","jobs":{"system":"greenhouse","slug":"anthropic"},"offices":[{"city":"San Francisco","cc":"US","street":"","lat":37.775,"lon":-122.41944,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"anyscale","name":"Anyscale","aliases":[],"site":"anyscale.com","jobs":{"system":"ashby","slug":"anyscale"},"offices":[{"city":"San Francisco","cc":"US","street":"","lat":37.775,"lon":-122.41944,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"apify","name":"Apify","aliases":[],"site":"apify.com","jobs":{"system":"ashby","slug":"apify"},"offices":[{"city":"Prague","cc":"CZ","street":"","lat":50.0875,"lon":14.42139,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"asana","name":"Asana","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"asana"},"offices":[],"logo":null}
+{"id":"astronomer","name":"Astronomer","aliases":[],"site":"","jobs":{"system":"ashby","slug":"astronomer"},"offices":[],"logo":null}
+{"id":"ataccama","name":"Ataccama","aliases":[],"site":"","jobs":{"system":"lever","slug":"ataccama"},"offices":[],"logo":null}
+{"id":"attio","name":"Attio","aliases":[],"site":"","jobs":{"system":"ashby","slug":"attio"},"offices":[],"logo":null}

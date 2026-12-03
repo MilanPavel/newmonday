@@ -1,0 +1,8 @@
+{"id":"n26","name":"N26","aliases":[],"site":"n26.com","jobs":{"system":"greenhouse","slug":"n26"},"offices":[{"city":"Berlin","cc":"DE","street":"Voltairestraße 8","lat":52.51667,"lon":13.38333,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"n8n","name":"n8n","aliases":[],"site":"","jobs":{"system":"ashby","slug":"n8n"},"offices":[],"logo":null}
+{"id":"neo4j","name":"Neo4j","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"neo4j"},"offices":[],"logo":null}
+{"id":"neon","name":"Neon","aliases":[],"site":"","jobs":{"system":"ashby","slug":"neon"},"offices":[],"logo":null}
+{"id":"netlify","name":"Netlify","aliases":[],"site":"netlify.com","jobs":{"system":"greenhouse","slug":"netlify"},"offices":[{"city":"San Francisco","cc":"US","street":"","lat":37.76031,"lon":-122.38812,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"new-relic","name":"New Relic","aliases":[],"site":"newrelic.com","jobs":{"system":"greenhouse","slug":"newrelic"},"offices":[{"city":"San Francisco","cc":"US","street":"","lat":37.775,"lon":-122.41944,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"nielseniq","name":"NielsenIQ","aliases":[],"site":"nielseniq.com","jobs":{"system":"smartrecruiters","slug":"NielsenIQ"},"offices":[{"city":"Chicago","cc":"US","street":"","lat":41.88194,"lon":-87.62778,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"notion","name":"Notion","aliases":[],"site":"","jobs":{"system":"ashby","slug":"notion"},"offices":[],"logo":null}

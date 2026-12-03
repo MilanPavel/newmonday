@@ -1,0 +1,3 @@
+{"id":"elastic","name":"Elastic","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"elastic"},"offices":[],"logo":null}
+{"id":"elevenlabs","name":"ElevenLabs","aliases":[],"site":"elevenlabs.io","jobs":{"system":"ashby","slug":"elevenlabs"},"offices":[{"city":"London","cc":"GB","street":"","lat":51.50722,"lon":-0.1275,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"emplifi","name":"Emplifi","aliases":[],"site":"emplifi.io","jobs":{"system":"greenhouse","slug":"emplifi"},"offices":[{"city":"Columbus","cc":"US","street":"","lat":39.96222,"lon":-83.00056,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
