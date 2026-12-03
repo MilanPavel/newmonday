@@ -1,9 +1,9 @@
-import type { Area, AreaPosting, Bounds as Box, MatchRow, Scope, Show } from "./api.ts";
+import type { Area, AreaPosting, Bounds as Box, MatchRow, Scope } from "./api.ts";
 import type { MapInfo } from "./map-api.ts";
 
 export type { Box };
 
-/** Below this zoom the map draws one circle per city; from it on, a tag per address and a bubble per city for the postings without one. */
+/** Below this zoom the map draws one circle per city, with its count; from it on, a dot for every job, a name tag where there is room, and a bubble per city for the postings with no place of their own. */
 export const CITY_ZOOM = 8.5;
 
 /** The key of a company's logo: its name folded (the server's `companyKey`). */
@@ -43,6 +43,7 @@ export function fromMatch(m: MatchRow): AreaPosting {
     lng,
     placeHow: m.placeHow || (finite(lat) ? "city" : "none"),
     hasAddress: own,
+    ...(m.approx !== undefined ? { approx: m.approx } : {}),
     remote: false,
     score: m.score,
     verdict: m.verdict,
@@ -77,25 +78,28 @@ export type Mark = {
   label: string;
   /** The city a circle or a bubble belongs to. */
   city: string;
-  /** A tag whose postings sit at a district, not a street address: drawn lighter. */
-  rough: boolean;
+  /** A tag whose postings sit at the company's office or seat, or at a district, not at an address the posting named: drawn dashed ("place is approximate"). */
+  approx: boolean;
+  /** Who takes room first when tags overlap: the best score, else the quick estimate under it. */
+  rank: number;
 };
 
 const verdictOf = (p: AreaPosting): Mark["verdict"] => (p.score === null ? "none" : (p.verdict ?? "skip"));
+const isApprox = (p: AreaPosting): boolean => p.approx ?? p.placeHow === "district";
 const rank = (a: AreaPosting, b: AreaPosting): number => (b.score ?? -1) - (a.score ?? -1) || b.estimate - a.estimate || b.id - a.id;
 const plus = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 /**
  * What the map draws for an area read. Zoomed out: one circle per city, counted by the server's `cities` (so a thousand postings are
- * a handful of circles). Zoomed in: a tag per address with the best score there, and one dashed bubble per city for the postings
- * that name only the city. `show` narrows the circles the way it narrows the list.
+ * a handful of circles that zoom in on a click). Zoomed in: a tag for every address (the best job there, "+N" for the others) and
+ * one dashed bubble per city for the postings that name only the city. The map draws a dot for each tag; which tags get room is
+ * decided on screen (`placeTags`). Everything is shown: the map has no filter.
  */
-export function marksFor(area: Area, zoom: number, show: Show): Mark[] {
+export function marksFor(area: Area, zoom: number): Mark[] {
   if (zoom < CITY_ZOOM) {
     const out: Mark[] = [];
     for (const c of area.cities) {
-      const n = show === "all" ? c.count : show === "scored" ? c.scored : c.good;
-      if (n === 0) continue;
+      const n = c.count;
       const best = c.bestScore;
       out.push({
         key: `c|${c.city}|${round(c.lat, 2)}|${round(c.lng, 2)}`,
@@ -105,15 +109,16 @@ export function marksFor(area: Area, zoom: number, show: Show): Mark[] {
         ids: [],
         verdict: "none",
         text: String(n),
-        sub: best !== null ? `best ${best}` : "no score",
+        sub: best !== null ? `${n === 1 ? "job" : "jobs"} · best ${best}` : `${n === 1 ? "job" : "jobs"} · no score`,
         name: "",
         logoKey: "",
         hasLogo: false,
         more: 0,
-        size: Math.round(34 + Math.sqrt(n) * 9),
-        label: `${c.city}: ${plus(n, "posting")}${best !== null ? `, best score ${best}` : ", none scored"}. Zoom in.`,
+        size: Math.round(66 + Math.sqrt(n) * 8),
+        label: `${c.city}: ${plus(n, "job")}${best !== null ? `, best score ${best}` : ", none scored"}. Zoom in.`,
         city: c.city,
-        rough: false,
+        approx: false,
+        rank: best ?? -1,
       });
     }
     return out;
@@ -121,7 +126,7 @@ export function marksFor(area: Area, zoom: number, show: Show): Mark[] {
   const out: Mark[] = [];
   const at = new Map<string, AreaPosting[]>();
   const nowhere = new Map<string, { city: string; lat: number; lng: number; list: AreaPosting[] }>();
-  for (const p of area.postings) {
+  for (const p of area.dots ?? area.postings) {
     if (p.remote || !finite(p.lat) || !finite(p.lng)) continue;
     if (p.hasAddress || p.placeHow === "district") {
       const k = `${round(p.lat)},${round(p.lng)}`;
@@ -155,7 +160,8 @@ export function marksFor(area: Area, zoom: number, show: Show): Mark[] {
       size: 0,
       label: list.length === 1 ? `${top.score ?? "not scored"}: ${top.title}, ${top.company}` : `${plus(list.length, "posting")} at ${companies.size === 1 ? top.company : "this address"}, best ${top.score ?? "not scored"}`,
       city: top.city,
-      rough: list.every((p) => !p.hasAddress),
+      approx: list.every(isApprox),
+      rank: (top.score ?? -1) + top.estimate / 1000,
     });
   }
   for (const [k, g] of nowhere) {
@@ -176,48 +182,36 @@ export function marksFor(area: Area, zoom: number, show: Show): Mark[] {
       size: 0,
       label: `${g.city}: ${plus(g.list.length, "posting")} without an address. Show them in the list.`,
       city: g.city,
-      rough: false,
+      approx: false,
+      rank: -2,
     });
   }
-  // The best scores are drawn on top and survive when there are too many to draw.
-  out.sort((a, b) => Number(b.verdict !== "none") - Number(a.verdict !== "none") || Number(b.text) - Number(a.text) || a.key.localeCompare(b.key));
+  out.sort((a, b) => b.rank - a.rank || a.key.localeCompare(b.key));
   return out;
 }
 
-/** A tag on screen: where its point is (the tag stands above it), how big it is and how good its best posting is (-1 when not scored). */
-export type Spot = { key: string; x: number; y: number; w: number; h: number; best: number };
+/** A tag on screen: where its point is (the tag stands above it), how big it is and who takes room first (its mark's `rank`). */
+export type Spot = { key: string; x: number; y: number; w: number; h: number; rank: number };
+
+/** The gap, in pixels, left between two tags, and between a tag and the dot under it. */
+const TAG_GAP = 4;
 
 /**
- * Tags that would overlap on screen at this zoom, in groups: the best-scored tag first, then every free tag whose box touches its box.
- * A group of one is a tag on its own. Greedy and cheap; zooming in moves the points apart, so the groups split by themselves.
+ * Which tags get room. The best scores take room first; a tag that would overlap one already placed stays a dot (every job has its dot
+ * anyway), and zooming in moves the points apart so it gets its room then. A tag stands above its point, centred on it. Greedy and
+ * cheap: the tags placed are few, so each test only looks at them. Returns the keys of the tags to draw.
  */
-export function clusterTags<T extends Spot>(spots: T[]): T[][] {
-  const order = [...spots].sort((a, b) => b.best - a.best || a.key.localeCompare(b.key));
-  const taken = new Set<string>();
-  const groups: T[][] = [];
-  for (const lead of order) {
-    if (taken.has(lead.key)) continue;
-    taken.add(lead.key);
-    const group = [lead];
-    for (const o of order) {
-      if (taken.has(o.key)) continue;
-      // A tag stands above its point: its box reaches from the point up by its height, centred on the point.
-      if (Math.abs(o.x - lead.x) < (o.w + lead.w) / 2 && Math.abs(o.y - lead.y) < (o.h + lead.h) / 2 + 1) {
-        taken.add(o.key);
-        group.push(o);
-      }
-    }
-    groups.push(group);
+export function placeTags(spots: Spot[], most = Infinity): Set<string> {
+  const placed: { l: number; r: number; t: number; b: number }[] = [];
+  const out = new Set<string>();
+  for (const s of [...spots].sort((a, b) => b.rank - a.rank || a.key.localeCompare(b.key))) {
+    if (out.size >= most) break;
+    const box = { l: s.x - s.w / 2 - TAG_GAP / 2, r: s.x + s.w / 2 + TAG_GAP / 2, t: s.y - s.h - TAG_GAP, b: s.y };
+    if (placed.some((u) => box.l < u.r && box.r > u.l && box.t < u.b && box.b > u.t)) continue;
+    placed.push(box);
+    out.add(s.key);
   }
-  return groups;
-}
-
-/** One mark for tags that overlap: the best score and "+N" for the other postings; a click on it lists all of them. */
-export function mergeMarks(marks: Mark[]): Mark {
-  const [lead, ...rest] = [...marks].sort((a, b) => (b.text === "–" ? -1 : Number(b.text)) - (a.text === "–" ? -1 : Number(a.text)));
-  const ids = marks.flatMap((m) => m.ids);
-  if (!lead || !rest.length) return lead as Mark;
-  return { ...lead, key: `m|${lead.key}`, ids, sub: `+${ids.length - 1}`, more: ids.length - 1, rough: false, label: `${plus(ids.length, "posting")} close together, best ${lead.text === "–" ? "not scored" : lead.text}. Zoom in to tell them apart.` };
+  return out;
 }
 
 /** The view a map reports can run past the globe; the server wants longitudes in -180..180 and latitudes in -90..90. */
@@ -259,6 +253,15 @@ export function scopeBounds(scope: Scope, home: MapInfo["home"]): Bounds {
   const dy = (home.radiusKm / 111.2) * 1.2;
   const dx = dy / Math.cos((home.lat * Math.PI) / 180);
   return [[home.lon - dx, home.lat - dy], [home.lon + dx, home.lat + dy]];
+}
+
+/** The box the map starts in, and "around home" frames: the jobs around the home (never tighter than about 5 km across, so one job is not a street). Null when the server knows of none. */
+export function fittedBox(home: MapInfo["home"]): Bounds | null {
+  const b = home?.jobsBox;
+  if (!b) return null;
+  const padLat = Math.max(0, 0.05 - (b[3] - b[1])) / 2;
+  const padLon = Math.max(0, 0.08 - (b[2] - b[0])) / 2;
+  return [[b[0] - padLon, b[1] - padLat], [b[2] + padLon, b[3] + padLat]];
 }
 
 /** The places the "jump to" chips go to. They only move the map. */

@@ -317,7 +317,7 @@ export type PlaceRaw = { lat: number | null; lon: number | null; placeHow: strin
  * A posting's place as the API gives it. lat and lon are the posting's own point (null when placeHow is "city" or empty);
  * cityLat and cityLon are its city's point, for a "no address" mark: a city level point, never to be drawn as a place of its own.
  */
-export type PlaceOut = { lat: number | null; lon: number | null; placeHow: PlaceHow; /** Where the point came from: text, osm, page or hand; empty without a point. */ placeSource: PlaceSource; /** True when the posting is pinned to one of several offices of the company in its city (the one nearest the city's centre). */ placeApprox: boolean; office: string | null; cityLat: number | null; cityLon: number | null };
+export type PlaceOut = { lat: number | null; lon: number | null; placeHow: PlaceHow; /** Where the point came from: text, osm, page or hand; empty without a point. */ placeSource: PlaceSource; /** True when the posting is pinned to one of several offices of the company in its city (the one nearest the city's centre). */ placeApprox: boolean; /** True when the point is the company's office or seat in the city, or a district, not an address the posting named (not an office the person typed): the card says "place is approximate". */ approx: boolean; office: string | null; cityLat: number | null; cityLon: number | null };
 
 export function placeOut(r: PlaceRaw): PlaceOut {
   const city = parse(r.placesJson).find((p) => p.city && p.lat !== null && p.lon !== null);
@@ -327,6 +327,7 @@ export function placeOut(r: PlaceRaw): PlaceOut {
     placeHow: (PLACE_HOWS as readonly string[]).includes(r.placeHow) ? (r.placeHow as PlaceHow) : "",
     placeSource: (PLACE_SOURCES as readonly string[]).includes(r.placeSource ?? "") ? (r.placeSource as PlaceSource) : "",
     placeApprox: r.placeHow === "office" && (r.officesHere ?? 0) > 1 && r.placeSource !== "hand",
+    approx: r.lat !== null && r.lon !== null && ((r.placeHow === "office" && r.placeSource !== "hand") || r.placeHow === "district"),
     office: r.office,
     cityLat: city?.lat ?? null,
     cityLon: city?.lon ?? null,

@@ -41,14 +41,14 @@ class Runs implements GolemRuns {
 }
 
 let n = 0;
-type Seed = { title: string; text?: string; remote?: boolean; cls?: string; lat?: number; lon?: number; how?: string; city?: string; cityLat?: number; cityLon?: number; closed?: boolean };
+type Seed = { title: string; text?: string; remote?: boolean; cls?: string; lat?: number; lon?: number; how?: string; city?: string; cityLat?: number; cityLon?: number; closed?: boolean; src?: string };
 function seed(db: Database, o: Seed): number {
   n++;
   const places = o.city ? [{ city: o.city, cc: "CZ", lat: o.cityLat ?? null, lon: o.cityLon ?? null }] : [];
   const r = db
-    .query(`INSERT INTO postings (feed, feed_id, source, company, title, url, place_label, scope_class, prescore, text, first_seen, last_seen, closed_at, remote, lat, lon, place_how, places)
-      VALUES ('remotive', ?, '', ?, ?, ?, ?, ?, 88, ?, '2026-11-20T00:00:00Z', '2026-11-30T00:00:00Z', ?, ?, ?, ?, ?, ?)`)
-    .run(`f${n}`, `Co ${n}`, o.title, `https://jobs.example.test/${n}`, o.city ?? "", o.cls ?? "near", o.text ?? "", o.closed ? "2026-11-30T00:00:00Z" : null, o.remote ? 1 : 0, o.lat ?? null, o.lon ?? null, o.how ?? "", JSON.stringify(places));
+    .query(`INSERT INTO postings (feed, feed_id, source, company, title, url, place_label, scope_class, prescore, text, first_seen, last_seen, closed_at, remote, lat, lon, place_how, places, place_source)
+      VALUES ('remotive', ?, '', ?, ?, ?, ?, ?, 88, ?, '2026-11-20T00:00:00Z', '2026-11-30T00:00:00Z', ?, ?, ?, ?, ?, ?, ?)`)
+    .run(`f${n}`, `Co ${n}`, o.title, `https://jobs.example.test/${n}`, o.city ?? "", o.cls ?? "near", o.text ?? "", o.closed ? "2026-11-30T00:00:00Z" : null, o.remote ? 1 : 0, o.lat ?? null, o.lon ?? null, o.how ?? "", JSON.stringify(places), o.src ?? "");
   return Number(r.lastInsertRowid);
 }
 
@@ -233,6 +233,31 @@ describe("GET /api/postings/area", () => {
     expect(r.postings[2].distanceKm).toBeGreaterThan(150);
     expect(r.cities).toEqual([{ city: "Prague", lat: PRAGUE.lat, lng: PRAGUE.lon, count: 3, scored: 1, good: 1, bestScore: 55, bestEstimate: 88 }]);
     expect(r.remote).toEqual([]);
+  });
+
+  test("a job placed at its company's office or seat, or at a district, is approximate; an address or a typed office is not", async () => {
+    const w = world();
+    const at = { lat: 50.08, lon: 14.43, city: "Prague", cityLat: PRAGUE.lat, cityLon: PRAGUE.lon };
+    const office = seed(w.db, { title: "Data Engineer", how: "office", src: "page", ...at });
+    const seat = seed(w.db, { title: "Data Engineer", how: "office", src: "wikidata", ...at });
+    const typed = seed(w.db, { title: "Data Engineer", how: "office", src: "hand", ...at });
+    const district = seed(w.db, { title: "Data Engineer", how: "district", src: "text", ...at });
+    const r = (await w.call("GET", `/api/postings/area?${BOX_PRAGUE}&limit=100`)).body;
+    const by = (id: number) => r.postings.find((p: any) => p.id === id);
+    expect([office, seat, typed, district, w.pin, w.cityOnly].map((id) => by(id).approx)).toEqual([true, true, false, true, false, false]);
+  });
+
+  test("dots: every posting with a point, only with bounds and when asked, best first", async () => {
+    const w = world();
+    await w.confirm();
+    w.score(w.cityOnly, 55);
+    const plain = (await w.call("GET", `/api/postings/area?${BOX_PRAGUE}&limit=1`)).body;
+    expect(plain.dots).toEqual([]);
+    const r = (await w.call("GET", `/api/postings/area?${BOX_PRAGUE}&limit=1&dots=1`)).body;
+    expect(r.postings).toHaveLength(1);
+    expect(r.dots.map((p: any) => p.id)).toEqual([w.cityOnly, w.best, w.pin]);
+    // with no bounds the answer holds no dots: far out the page draws counts, not jobs
+    expect((await w.call("GET", "/api/postings/area?dots=1")).body.dots).toEqual([]);
   });
 
   test("show=scored and show=good filter the list, not the counts; remote=1 adds the remote postings", async () => {

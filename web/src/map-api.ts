@@ -5,7 +5,7 @@ export type MapInfo = {
   file: string | null;
   bytes: number | null;
   /** The home, drawn on the map and nowhere else. null until the person sets one. */
-  home: { lat: number; lon: number; radiusKm: number; countryBounds: [number, number, number, number] | null } | null;
+  home: { lat: number; lon: number; radiusKm: number; countryBounds: [number, number, number, number] | null; /** [west, south, east, north] around the jobs inside the radius: the map starts fitted to it. Absent or null when there are none. */ jobsBox?: [number, number, number, number] | null } | null;
 };
 
 const isInfo = (v: unknown): v is MapInfo => {

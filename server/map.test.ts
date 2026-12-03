@@ -46,6 +46,21 @@ describe("which tiles", () => {
     expect(b[2]).toBeGreaterThan(17);
   });
 
+  test("the map starts fitted to the open on-site jobs within the radius; none, and there is no box", async () => {
+    const db = openDb(":memory:");
+    db.run("INSERT INTO people (name, home_place, scope, radius_km) VALUES ('p', 'Prague, Czechia', 'near', 25)");
+    const get = async () => ((await (await call(createApp(db, "/x"), "/api/map")).json()) as { home: { jobsBox: number[] | null } }).home.jobsBox;
+    expect(await get()).toBeNull();
+    const add = (lat: number, lon: number, o: { remote?: number; closed?: boolean } = {}) =>
+      db.query("INSERT INTO postings (feed, feed_id, source, company, title, url, place_label, scope_class, prescore, text, first_seen, last_seen, closed_at, remote, lat, lon) VALUES ('f', ?, '', 'Co', 'T', ?, '', 'near', 1, '', 'x', 'x', ?, ?, ?, ?)").run(`i${lat}${lon}`, `u${lat}${lon}`, o.closed ? "x" : null, o.remote ?? 0, lat, lon);
+    add(50.05, 14.4);
+    add(50.1, 14.5);
+    add(49.2, 16.6); // Brno: outside the radius
+    add(50.07, 14.45, { remote: 1 });
+    add(50.06, 14.42, { closed: true });
+    expect(await get()).toEqual([14.4, 50.05, 14.5, 50.1]);
+  });
+
   test("the file sits next to the database", () => {
     expect(tilesPathFor("/data/newmonday.db")).toBe("/data/map.pmtiles");
     expect(tilesPathFor(":memory:")).toBeNull();

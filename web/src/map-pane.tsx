@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Area, Show } from "./api.ts";
+import type { Area } from "./api.ts";
 import type { MapInfo } from "./map-api.ts";
 import { CITY_ZOOM, marksFor, type Bounds, type Box, type Mark } from "./map-data.ts";
 import { addPmtiles, loadLib } from "./map-load.ts";
@@ -16,13 +16,14 @@ type Props = {
   info: MapInfo | "failed" | null;
   /** The postings of the map area (from the server), which the marks are drawn from. */
   area: Area | null;
-  show: Show;
   opened: number | null;
   drawer: boolean;
   /** The postings the pointer is over in the list. */
   hover: number[];
   /** Where the map frames: bump `n` to frame `bounds` again (a "jump to" chip). */
   target: { bounds: Bounds; n: number };
+  /** The buttons along the bottom edge: "around home" and the areas with the most jobs. */
+  areas: { key: string; text: string; onClick: () => void }[];
   onList: () => void;
   onView: (v: { zoom: number; box: Box }) => void;
   /** A tag or a city's "without address" bubble was clicked (a circle zooms in by itself). */
@@ -113,7 +114,7 @@ export function MapPane(p: Props) {
     [],
   );
 
-  const marks = useMemo(() => (p.area ? marksFor(p.area, zoom, p.show) : []), [p.area, zoom, p.show]);
+  const marks = useMemo(() => (p.area ? marksFor(p.area, zoom) : []), [p.area, zoom]);
   useEffect(() => mv?.setMarks(marks), [mv, marks]);
   useEffect(() => mv?.setSelected(p.opened, p.drawer), [mv, p.opened, p.drawer]);
   useEffect(() => mv?.setHover(p.hover), [mv, p.hover]);
@@ -140,7 +141,7 @@ export function MapPane(p: Props) {
 
   const state: Phase = p.info === "failed" ? { s: "failed", why: WHY.info } : phase;
   const circles = zoom < CITY_ZOOM;
-  const hint = tilesLate ? "the tiles are not arriving · the marks still work" : state.s === "ready" && state.info.tiles === "offline" ? "offline map · no tile request leaves this machine" : (circles ? "a circle is a city · click it to zoom in" : "drag and zoom: the list shows this map area") + " · tiles from OpenFreeMap";
+  const hint = tilesLate ? "the tiles are not arriving · the marks still work" : state.s === "ready" && state.info.tiles === "offline" ? "offline map · no tile request leaves this machine" : (circles ? "a circle is an area · click it to zoom in" : "every job is a dot · a name where there is room · zoom in for the rest") + " · tiles from OpenFreeMap";
 
   return (
     <section className="t-map" aria-label="Map of the postings">
@@ -188,8 +189,12 @@ export function MapPane(p: Props) {
               not scored
             </span>
             <span>
+              <i className="approx" />
+              place is approximate
+            </span>
+            <span>
               <i className="nocity" />
-              city only, no address
+              city only
             </span>
           </div>
           <div className="mp-zoom" role="group" aria-label="Zoom">
@@ -200,9 +205,18 @@ export function MapPane(p: Props) {
               −
             </button>
           </div>
+          {p.areas.length ? (
+            <div className="mp-areas" role="group" aria-label="Areas">
+              {p.areas.map((a) => (
+                <button key={a.key} type="button" onClick={a.onClick}>
+                  {a.text}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <p className="mp-hint">{hint}</p>
           <p className="sr" role="status">
-            {marks.length} {marks.length === 1 ? "place" : "places"} on the map; the list has every posting of this area.
+            {marks.length} {marks.length === 1 ? "mark" : "marks"} on the map; the list has the best postings of this area.
           </p>
         </>
       ) : null}

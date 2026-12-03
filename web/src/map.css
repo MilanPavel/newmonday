@@ -121,7 +121,7 @@
   border-color: var(--line2);
   font-weight: 450;
 }
-.mp.tg.rough {
+.mp.tg.approx {
   border-style: dashed;
 }
 .mp .sc {
@@ -204,6 +204,9 @@
 .mp-legend i.none {
   border: 1px solid var(--line2);
 }
+.mp-legend i.approx {
+  border: 1px dashed var(--ink);
+}
 .mp-legend i.nocity {
   border: 1px dashed var(--line2);
 }
@@ -241,15 +244,45 @@
 }
 .mp-hint {
   position: absolute;
-  /* bottom left: the top edge holds the legend, the chips and the zoom buttons */
+  /* bottom left, above the area buttons: the top edge holds the legend, the chips and the zoom buttons */
   left: 14px;
-  bottom: 14px;
+  bottom: 52px;
   z-index: 2;
   padding: 2px 6px;
   font-size: var(--t-label);
   color: var(--faint);
   background: #f6f6f3cc;
   pointer-events: none;
+}
+/* the areas: "around home" and the places with the most jobs, a row of buttons along the bottom edge (it scrolls sideways when there are many) */
+.mp-areas {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+  max-width: calc(100% - 150px);
+  padding-bottom: 2px;
+  overflow-x: auto;
+}
+.mp-areas button {
+  flex: none;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: var(--t-label);
+  color: var(--ink);
+  white-space: nowrap;
+  background: var(--paper);
+  border: 1px solid var(--line2);
+  cursor: pointer;
+}
+.mp-areas button:hover {
+  border-color: var(--ink);
+}
+.mp-areas button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 /* the bubble of a dense centre, as a chip in a row at the top edge of the map */
 .mp-chips {
@@ -405,6 +438,9 @@
     max-width: max(220px, calc(100% - 480px - 76px));
   }
   .t-split.has-drawer .mp-trays {
+    max-width: max(220px, calc(100% - 480px - 28px));
+  }
+  .t-split.has-drawer .mp-areas {
     max-width: max(220px, calc(100% - 480px - 28px));
   }
   /* the chips stand left of the drawer too */

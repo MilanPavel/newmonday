@@ -117,7 +117,7 @@ const scored = (id: number, score: number, o: Partial<AreaPosting> = {}): AreaPo
 const inside = (b: Bounds, p: AreaPosting): boolean => p.lat !== null && p.lng !== null && p.lat >= b.south && p.lat <= b.north && p.lng >= b.west && p.lng <= b.east;
 
 /** What the server's area read answers for some postings: the same rules, in a few lines. */
-export function areaOf(all: AreaPosting[], remote: AreaPosting[], q: { bounds: Bounds | null; show: string; remote: boolean; limit: number }): Area {
+export function areaOf(all: AreaPosting[], remote: AreaPosting[], q: { bounds: Bounds | null; show: string; remote: boolean; limit: number; dots?: boolean }): Area {
   const inArea = q.bounds ? all.filter((p) => inside(q.bounds!, p)) : all;
   const rank = (a: AreaPosting, b: AreaPosting) => (b.score ?? -1) - (a.score ?? -1) || b.estimate - a.estimate || b.id - a.id;
   const shows = (p: AreaPosting) => (q.show === "all" ? true : q.show === "scored" ? p.score !== null : p.verdict === "strong" || p.verdict === "maybe");
@@ -141,6 +141,7 @@ export function areaOf(all: AreaPosting[], remote: AreaPosting[], q: { bounds: B
     show: q.show as Area["show"],
     counts: { total: inArea.length, scored: n, notScored: inArea.length - n, withoutAddress: inArea.filter((p) => !p.hasAddress).length, remote: remote.length, shown: listed.length },
     postings: listed.slice(0, q.limit),
+    dots: q.dots && q.bounds ? inArea.filter((p) => p.lat !== null).sort(rank) : [],
     cities: [...cities.values()].sort((a, b) => b.count - a.count),
     remote: q.remote ? remote.filter(shows).sort(rank).slice(0, q.limit) : [],
   };
@@ -270,7 +271,7 @@ export function serve(): Fake {
       if (p === "/api/postings/area" && method === "GET") {
         const g = url.searchParams;
         const bounds = g.get("west") === null ? null : { west: Number(g.get("west")), south: Number(g.get("south")), east: Number(g.get("east")), north: Number(g.get("north")) };
-        return Response.json(areaOf(fake.postings, fake.remotePostings, { bounds, show: g.get("show") ?? "all", remote: g.get("remote") === "1", limit: Number(g.get("limit") ?? 100) }));
+        return Response.json(areaOf(fake.postings, fake.remotePostings, { bounds, show: g.get("show") ?? "all", remote: g.get("remote") === "1", limit: Number(g.get("limit") ?? 100), dots: g.get("dots") === "1" }));
       }
       if (p === "/api/postings/dismissed" && method === "GET") return Response.json({ postings: fake.dismissedPostings });
       if (p === "/api/matches" && method === "GET") return Response.json({ matches: url.searchParams.get("show") === "dismissed" ? fake.dismissed : fake.matches });
