@@ -44,7 +44,8 @@ beforeEach(() => {
       if (url === "/api/profile" && method === "GET") return Response.json(view);
       if (url === "/api/profile" && method === "PUT") {
         const b = body as Record<string, never>;
-        view = { ...view, ...(b["experience"] ? { experience: b["experience"] } : {}), onboarded: b["profile"] ? true : view["onboarded"], profile: b["profile"] ?? view["profile"], home: { ...(view["home"] as object), ...(b["home"] !== undefined ? { place: b["home"], readable: true } : {}), ...(b["scope"] ? { scope: b["scope"] } : {}), ...(b["radiusKm"] ? { radiusKm: b["radiusKm"] } : {}) } };
+        const day = b["workingDay"] as { start?: string; end?: string; timeZone?: string } | undefined;
+        view = { ...view, ...(day ? { workingDay: { start: day.start ?? "09:00", end: day.end ?? "17:30", timeZone: day.timeZone || "Europe/Prague", timeZoneIsDefault: !day.timeZone } } : {}), ...(b["experience"] ? { experience: b["experience"] } : {}), onboarded: b["profile"] ? true : view["onboarded"], profile: b["profile"] ?? view["profile"], home: { ...(view["home"] as object), ...(b["home"] !== undefined ? { place: b["home"], readable: true } : {}), ...(b["scope"] ? { scope: b["scope"] } : {}), ...(b["radiusKm"] ? { radiusKm: b["radiusKm"] } : {}) } };
         return Response.json({ ...view, reclassified: b["home"] !== undefined || b["radiusKm"] !== undefined || b["profile"] !== undefined, ...(b["startFirstRun"] ? { firstRun } : {}) });
       }
       if (url.startsWith("/api/sources")) return Response.json({ error: "the test serves no Sources" }, { status: 500 });
@@ -331,6 +332,30 @@ describe("the Profile screen", () => {
     expect(puts()).toHaveLength(1);
     expect(puts()[0]?.body).toEqual({ profile: { ...READ, skills: ["Python"], roles: ["Data Engineer", "Analytics Engineer"] }, experience: { entries: [], skills: [ROWS[1]], hidden: { entries: [], skills: [ROWS[0]] } }, scope: "europe", radiusKm: 60, nightBudget: 30, mcpSearches: 2 });
     expect(unsaved()).toBeNull();
+  });
+
+  test("the working day: 09:00 to 17:30 in the home's zone until it is changed; saved with the other changes, and an empty zone goes back to the home's", async () => {
+    render(<App />);
+    await screen.findByText("Version 4");
+    expect((screen.getByLabelText("Starts at") as HTMLInputElement).value).toBe("09:00");
+    expect((screen.getByLabelText("Ends at") as HTMLInputElement).value).toBe("17:30");
+    expect((screen.getByLabelText("Time zone") as HTMLInputElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("Starts at"), { target: { value: "08:30" } });
+    fireEvent.change(screen.getByLabelText("Time zone"), { target: { value: "Europe/Lisbon" } });
+    expect(unsaved()!.textContent).toContain("1 unsaved change");
+    expect(unsaved()!.textContent).toContain("saving changes the hours you share with remote teams");
+    expect(unsaved()!.textContent).not.toContain("sorts");
+    fireEvent.click(within(unsaved()!).getByRole("button", { name: "Save profile" }));
+    await screen.findByText(/Saved\./);
+    expect(puts()).toHaveLength(1);
+    expect(puts()[0]?.body).toEqual({ workingDay: { start: "08:30", end: "17:30", timeZone: "Europe/Lisbon" } });
+    expect((screen.getByLabelText("Time zone") as HTMLInputElement).value).toBe("Europe/Lisbon");
+    expect(unsaved()).toBeNull();
+    fireEvent.change(screen.getByLabelText("Time zone"), { target: { value: "" } });
+    fireEvent.click(within(unsaved()!).getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1]?.body).toEqual({ workingDay: { start: "08:30", end: "17:30", timeZone: "" } });
+    await waitFor(() => expect(screen.getByText(/empty: the zone of your home \(Europe\/Prague\)/)).toBeTruthy());
   });
 
   test("Your CV lists the experience and the skill rows; a correction is marked as yours and saved with the privacy switch", async () => {

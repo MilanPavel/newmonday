@@ -170,14 +170,12 @@ describe("the list follows the map", () => {
     expect(all()).toHaveLength(5);
   });
 
-  test("remote too adds a section that is not on the map", async () => {
+  test("there is no \"remote too\" box and no remote row: remote jobs live in the Remote tab", async () => {
     await shown();
+    expect(screen.queryByRole("checkbox", { name: /remote too/ })).toBeNull();
     expect(screen.queryByRole("heading", { name: /Remote/ })).toBeNull();
-    expect(screen.getByText("(1)")).toBeTruthy();
-    fireEvent.click(screen.getByRole("checkbox", { name: /remote too/ }));
-    expect(await screen.findByRole("heading", { name: "Remote · not on the map" })).toBeTruthy();
-    expect(screen.getByRole("list", { name: "Remote postings" }).textContent).toContain("Remote Engineer");
-    expect(reads().at(-1)!.get("remote")).toBe("1");
+    expect(document.querySelector(".t-rows")!.textContent).not.toContain("Remote Engineer");
+    expect(reads().every((r) => r.get("remote") === null)).toBe(true);
   });
 
   test("the Places tab can send the person to one city: the map opens there", async () => {

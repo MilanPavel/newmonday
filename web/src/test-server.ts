@@ -1,5 +1,7 @@
 /* A scripted newmonday server for the page's tests: it answers what Today asks, records every call, and holds the streams a test pushes to. Invented data only. */
 import { vi } from "vitest";
+import { REMOTE_POSTINGS, remoteAnswer } from "./remote-fixtures.ts";
+import type { RemotePosting } from "./remote-api.ts";
 import type { Area, AreaPosting, Bounds, BatchView, McpState, MatchDetail, MatchRow, Night, SearchView, Today, TodayMatch } from "./api.ts";
 
 export const STATS = { role: "admin", read: 900, inArea: 120, yourKind: 40, matches: 3, needsYou: 2, applications: 0, feeds: 9, snapshot: "2026-11-30T10:00:00Z", scope: "europe", home: "Gent, Belgium", nightHour: 5, nextNight: new Date(Date.now() + 3 * 3600_000 + 30_000).toISOString() };
@@ -151,6 +153,8 @@ export type Fake = {
   /** The open postings the area read draws from, and the remote ones. */
   postings: AreaPosting[];
   remotePostings: AreaPosting[];
+  /** The fully remote postings `GET /api/remote` lists (see remote-fixtures.ts). */
+  remote: RemotePosting[];
   /** What `GET /api/map` says. */
   mapInfo: unknown;
   today: Today;
@@ -215,6 +219,7 @@ export function serve(): Fake {
     today: today(),
     postings: [scored(1, 91, { title: "Senior Data Engineer", company: "Acme" }), scored(2, 55, { title: "Analytics Engineer", company: "Fjord Labs" }), scored(3, 20, { title: "Software Engineer", company: "Larch & Co", stale: true, city: "Antwerp", lat: 51.22, lng: 4.4, placeHow: "city", hasAddress: false }), post(20, { title: "Platform Engineer", company: "Birch", estimate: 82 }), cityOnly(21, { title: "Data Analyst", company: "Elm", estimate: 50 }), cityOnly(22, { title: "Junior Developer", company: "Oak", estimate: 20 })],
     remotePostings: [post(30, { title: "Remote Engineer", company: "Pine", city: "Remote, Europe", remote: true, lat: null, lng: null, placeHow: "none", hasAddress: false, estimate: 60, distanceKm: null })],
+    remote: REMOTE_POSTINGS(),
     mapInfo: { tiles: "online", file: null, bytes: null, home: { lat: GENT.lat, lon: GENT.lng, radiusKm: 30, countryBounds: [2.5, 49.5, 6.4, 51.5] } },
     matches: [a, b, c],
     dismissed: [dismissed],
@@ -266,6 +271,12 @@ export function serve(): Fake {
           }),
           { headers: { "content-type": "text/event-stream" } },
         );
+      }
+      if (p === "/api/remote") return Response.json(remoteAnswer(fake.remote, url.searchParams));
+      const remoteOne = /^\/api\/remote\/(\d+)$/.exec(p);
+      if (remoteOne) {
+        const found = fake.remote.find((x) => x.id === Number(remoteOne[1]));
+        return found ? Response.json({ posting: found }) : Response.json({ error: "no such remote posting" }, { status: 404 });
       }
       if (p === "/api/map") return Response.json(fake.mapInfo);
       if (p === "/api/postings/area" && method === "GET") {

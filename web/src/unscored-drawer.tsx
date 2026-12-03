@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useState } from "react";
+import { forwardRef, useEffect, useState, type ReactNode } from "react";
 import { dismissMatch, fetchPosting, moveToPipeline, restoreMatch, type AreaPosting, type PostingDetail } from "./api.ts";
 import { PostingText, postedWords } from "./match-drawer.tsx";
 import { estimateWord } from "./map-data.ts";
@@ -15,13 +15,15 @@ type Props = {
   onScore: (id: number) => Promise<void>;
   /** The person sent it to the pipeline or away, or brought it back. */
   onActed: (what: "pipeline" | "dismissed" | "restored") => void;
+  /** What goes at the top of the panel's body (the Remote facts of a remote job). */
+  top?: ReactNode;
 };
 
 /** The place of a posting in words: its address kind, or "city only". Anything the page does not know reads as city only. */
 export const placeWords = (p: AreaPosting): string => (p.remote ? "Remote" : p.approx ? `${p.city} (place is approximate)` : p.hasAddress ? `${p.city} (address known)` : p.placeHow === "district" ? `${p.city} (district)` : `${p.city} (city only)`);
 
 /** A posting that has no score yet: what the quick estimate says, and one button to have golem score it. */
-export const UnscoredDrawer = forwardRef<HTMLDivElement, Props>(function UnscoredDrawer({ row, working, onClose, onScore, onActed }, ref) {
+export const UnscoredDrawer = forwardRef<HTMLDivElement, Props>(function UnscoredDrawer({ row, working, onClose, onScore, onActed, top }, ref) {
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [detail, setDetail] = useState<{ id: number; posting: PostingDetail } | { id: number; error: string } | null>(null);
@@ -104,6 +106,7 @@ export const UnscoredDrawer = forwardRef<HTMLDivElement, Props>(function Unscore
         ) : null}
       </header>
       <div className="t-db">
+        {top}
         <p className="t-flag">
           <b>Not scored yet.</b> <span>The quick estimate says “{estimateWord(row.estimate)}”: made by code from the title and your skills, without the model. golem has not read this posting.</span>
         </p>

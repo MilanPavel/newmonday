@@ -30,12 +30,21 @@ export function routeOf(hash: string): RouteKey {
   if (prepRouteOf(hash).kind !== "list") return "prep";
   if (studioOf(hash) !== null) return STUDIO.key;
   if (/^(sources|admin)([/?]|$)/.test(key)) return ADMIN.key;
-  if (matchOf(hash) !== null) return "today";
+  if (matchOf(hash) !== null || tabOf(hash) === "remote") return "today";
   return ROUTES.find((r) => r.key === key)?.key ?? DEFAULT_ROUTE;
 }
 
 /** Where one match opens on Today: `#today/match/12`. Today opens the drawer of that posting; the route is Today for any other part of the page. */
 export const todayMatchHash = (posting: number): string => `#today/match/${posting}`;
+
+/** The tabs of Jobs: the on-site list with its map, and the Remote view. The choice lives in the hash, `#today/remote`, so a reload keeps it. */
+export type JobsTab = "onsite" | "remote";
+export const REMOTE_HASH = "#today/remote";
+/** Go to a hash. */
+export const goTo = (hash: string): void => {
+  window.location.hash = hash;
+};
+export const tabOf = (hash: string): JobsTab => (/^#\/?today\/remote$/.test(hash) ? "remote" : "onsite");
 
 /** The posting a `#today/match/12` hash names, or null for any other hash. */
 export function matchOf(hash: string): number | null {

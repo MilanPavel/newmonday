@@ -6,7 +6,7 @@ import type { Database } from "bun:sqlite";
 import { refreshEstimates } from "./area.ts";
 import { Refused } from "./applications.ts";
 import { resolveHome } from "./feeds/home.ts";
-import { EUROPE } from "./feeds/places.ts";
+import { EUROPE, gazetteer, km } from "./feeds/places.ts";
 import { reclassifyAll } from "./feeds/store.ts";
 import { settleRemote } from "./feeds/remoteWording.ts";
 import { logoKeys } from "./logos.ts";
@@ -280,8 +280,41 @@ export type RemotePosting = {
   verdict: Verdict | null;
   stale: boolean;
   estimate: number;
+  /** Where the company sits (an office with a point, else the seat Wikidata names), for "where the team is"; null when no table knows a place. Never guessed. */
+  seat: Seat | null;
   facts: RemoteFactsOut;
 };
+
+export type Seat = { lat: number; lon: number; /** The city, "" when only a point is known and no city is near it. */ place: string };
+
+/** The nearest city of the bundled gazetteer within 40 km of a point: the name for a seat that is only a point. */
+function cityNear(lat: number, lon: number): string {
+  let best: { name: string; d: number } | null = null;
+  const seen = new Set<unknown>();
+  for (const c of gazetteer().values()) {
+    if (seen.has(c)) continue;
+    seen.add(c);
+    const d = km(lat, lon, c.lat, c.lon);
+    if (d <= 40 && (!best || d < best.d)) best = { name: c.name, d };
+  }
+  return best?.name ?? "";
+}
+
+/** One seat for each company that has one: the first office with a point (the company's own page, or one the person typed, before OpenStreetMap's), else a seat Wikidata names. */
+function seatsOf(db: Database, keys: string[]): Map<string, Seat> {
+  const out = new Map<string, Seat>();
+  if (!keys.length) return out;
+  const offices = db
+    .query("SELECT company_key AS k, city, lat, lon FROM company_offices WHERE lat IS NOT NULL AND lon IS NOT NULL ORDER BY CASE source WHEN 'hand' THEN 0 WHEN 'page' THEN 1 ELSE 2 END, id")
+    .all() as { k: string; city: string; lat: number; lon: number }[];
+  for (const o of offices) if (!out.has(o.k)) out.set(o.k, { lat: o.lat, lon: o.lon, place: o.city });
+  for (const s of db.query("SELECT company_key AS k, lat, lon FROM wikidata_seats ORDER BY rowid").all() as { k: string; lat: number; lon: number }[]) {
+    if (!out.has(s.k)) out.set(s.k, { lat: s.lat, lon: s.lon, place: cityNear(s.lat, s.lon) });
+  }
+  const want = new Set(keys);
+  for (const k of out.keys()) if (!want.has(k)) out.delete(k);
+  return out;
+}
 
 export const REMOTE_FILTERS = ["canHire", "together", "employee", "pay"] as const;
 export type RemoteFilter = (typeof REMOTE_FILTERS)[number];
@@ -322,7 +355,7 @@ const SELECT = `SELECT p.id, p.title, p.company, p.place_label AS label, p.url, 
     m.profile_version <> (SELECT profile_version FROM people WHERE id = ${PERSON}) AS old, f.*
   FROM postings p JOIN remote_facts f ON f.posting = p.id LEFT JOIN matches m ON m.posting = p.id AND m.person = ${PERSON}`;
 
-const asPosting = (r: ListRow, you: WorkingDay, cc: string, now: Date, logos: Set<string>, kinds: Map<string, boolean | null>): RemotePosting => ({
+const asPosting = (r: ListRow, you: WorkingDay, cc: string, now: Date, logos: Set<string>, kinds: Map<string, boolean | null>, seats: Map<string, Seat>): RemotePosting => ({
   id: r.id,
   title: r.title,
   company: r.company,
@@ -334,6 +367,7 @@ const asPosting = (r: ListRow, you: WorkingDay, cc: string, now: Date, logos: Se
   verdict: r.score === null ? null : ((r.verdict as Verdict | null) ?? verdictOf(r.score)),
   stale: r.old === 1,
   estimate: r.estimate ?? 0,
+  seat: seats.get(companyKey(r.company)) ?? null,
   facts: factsOut(r, you, cc, now, kinds.get(r.company) ?? null),
 });
 
@@ -352,7 +386,8 @@ export function remoteList(db: Database, q: RemoteQuery, now: Date): RemoteResul
        AND NOT EXISTS (SELECT 1 FROM posting_dismissals d WHERE d.posting = p.id AND d.person = ${PERSON})`,
     )
     .all() as ListRow[];
-  const all = rows.map((r) => asPosting(r, you, person.cc, now, logos, kinds));
+  const seats = seatsOf(db, [...new Set(rows.map((r) => companyKey(r.company)))]);
+  const all = rows.map((r) => asPosting(r, you, person.cc, now, logos, kinds, seats));
   const on = REMOTE_FILTERS.filter((k) => q.filters[k]);
   const shown = all.filter((p) => on.every((k) => passes[k](p.facts)));
   const byFilter = Object.fromEntries(REMOTE_FILTERS.map((k) => [k, all.filter((p) => passes[k](p.facts)).length])) as Record<RemoteFilter, number>;
@@ -373,5 +408,5 @@ export function remoteFactsOf(db: Database, id: number, now: Date): RemotePostin
   readPending(db, now, { limit: 100, place: true });
   const r = db.query(`${SELECT} WHERE p.id = ? AND p.remote = 1`).get(id) as ListRow | null;
   if (!r) return null;
-  return asPosting(r, workingDay(db), resolveHome(db).cc, now, logoKeys(db), companyKinds(db, r.company));
+  return asPosting(r, workingDay(db), resolveHome(db).cc, now, logoKeys(db), companyKinds(db, r.company), seatsOf(db, [companyKey(r.company)]));
 }

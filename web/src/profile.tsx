@@ -13,11 +13,11 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // ---- the draft: what is on the page, against what is saved -----------------------------------------------------------
 
-type Draft = { profile: Profile; home: string; scope: Scope; radius: number; hour: number; budget: number; searches: number; experience: CvEvidence; sendEmployers: boolean };
+type Draft = { profile: Profile; home: string; scope: Scope; radius: number; hour: number; budget: number; searches: number; experience: CvEvidence; sendEmployers: boolean; day: { start: string; end: string; zone: string } };
 
-const draftOf = (v: ProfileFull): Draft => ({ profile: v.profile, home: v.home.place, scope: v.home.scope, radius: v.home.radiusKm, hour: v.night.hour, budget: v.night.budget, searches: v.night.mcpSearches, experience: v.experience, sendEmployers: v.sendEmployers });
+const draftOf = (v: ProfileFull): Draft => ({ profile: v.profile, home: v.home.place, scope: v.home.scope, radius: v.home.radiusKm, hour: v.night.hour, budget: v.night.budget, searches: v.night.mcpSearches, experience: v.experience, sendEmployers: v.sendEmployers, day: { start: v.workingDay.start, end: v.workingDay.end, zone: v.workingDay.timeZoneIsDefault ? "" : v.workingDay.timeZone } });
 
-type Key = "roles" | "skills" | "years" | "next" | "levels" | "belowLevel" | "languages" | "wishes" | "avoid" | "home" | "scope" | "radius" | "hour" | "budget" | "searches" | "experience" | "employers";
+type Key = "roles" | "skills" | "years" | "next" | "levels" | "belowLevel" | "languages" | "wishes" | "avoid" | "home" | "scope" | "radius" | "hour" | "budget" | "searches" | "experience" | "employers" | "day";
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const PROFILE_KEYS = ["roles", "skills", "years", "next", "levels", "belowLevel", "languages", "wishes", "avoid"] as const;
 /** The skill rows and the lines the person removed from them; the other half of the CV evidence is the experience. */
@@ -35,13 +35,14 @@ export function changesOf(d: Draft, s: Draft): Key[] {
   if (d.searches !== s.searches) out.push("searches");
   if (!same(entryPart(d.experience), entryPart(s.experience))) out.push("experience");
   if (d.sendEmployers !== s.sendEmployers) out.push("employers");
+  if (!same(d.day, s.day)) out.push("day");
   return out;
 }
 
 /** What saving these changes does, in the words of the page. */
 export function savingDoes(keys: Key[]): string {
   const any = (ks: readonly Key[]) => keys.some((k) => ks.includes(k));
-  const parts = [any(["roles", "home", "radius"]) ? "sorts every posting again" : "", any(PROFILE_KEYS) ? "marks older scores “old”" : "", any(["hour", "budget", "searches"]) ? "sets the next night shift" : "", any(["scope"]) ? "changes the default look" : "", any(["experience", "employers"]) ? "keeps your CV lines and privacy choice" : ""].filter(Boolean);
+  const parts = [any(["roles", "home", "radius"]) ? "sorts every posting again" : "", any(PROFILE_KEYS) ? "marks older scores “old”" : "", any(["hour", "budget", "searches"]) ? "sets the next night shift" : "", any(["scope"]) ? "changes the default look" : "", any(["day"]) ? "changes the hours you share with remote teams" : "", any(["experience", "employers"]) ? "keeps your CV lines and privacy choice" : ""].filter(Boolean);
   if (!parts.length) return "";
   return `saving ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}`;
 }
@@ -59,6 +60,7 @@ const countryOf = (place: string): string => {
 const SECTIONS = [
   { id: "p-you", label: "About you" },
   { id: "p-where", label: "Where and how far" },
+  { id: "p-day", label: "Working day" },
   { id: "p-cv", label: "Your CV" },
   { id: "p-night", label: "Night shift" },
   { id: "p-data", label: "Privacy and data" },
@@ -395,6 +397,36 @@ const PROFILE_FIELDS = [
   ["wishes", "Wishes"],
   ["avoid", "Never"],
 ] as const;
+
+/** The working day: the hours a remote team's core hours are measured against, in the zone the day is read in. */
+function WorkingDay({ view, draft, set }: { view: ProfileFull; draft: Draft; set: (p: Partial<Draft>) => void }) {
+  const d = draft.day;
+  const zones = useMemo(() => (typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : []), []);
+  const edit = (patch: Partial<Draft["day"]>) => set({ day: { ...d, ...patch } });
+  const home = view.workingDay.timeZoneIsDefault ? view.workingDay.timeZone : "";
+  return (
+    <Section id="p-day" title="Working day" lead="The Remote view puts each team's core hours against this day, in your time. It never leaves this machine.">
+      <Row label="Starts at" htmlFor="pf-day-start">
+        <input id="pf-day-start" className="pf-in short" type="time" value={d.start} onChange={(e) => edit({ start: e.target.value })} />
+      </Row>
+      <Row label="Ends at" htmlFor="pf-day-end">
+        <input id="pf-day-end" className="pf-in short" type="time" value={d.end} onChange={(e) => edit({ end: e.target.value })} />
+      </Row>
+      <Row label="Time zone" htmlFor="pf-day-zone">
+        <input id="pf-day-zone" className="pf-in" list="pf-zones" value={d.zone} placeholder={home || "Europe/Prague"} autoComplete="off" onChange={(e) => edit({ zone: e.target.value.trim() })} />
+        <datalist id="pf-zones">
+          {zones.map((z) => (
+            <option key={z} value={z} />
+          ))}
+        </datalist>
+        <span className="pf-aside">{d.zone ? "the zone you typed" : `empty: the zone of your home${home ? ` (${home})` : ""}`}</span>
+      </Row>
+      <p className="pf-aside">
+        The Remote view: <a href="#today/remote">Jobs, Remote</a>.
+      </p>
+    </Section>
+  );
+}
 
 function Night({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) => void }) {
   const admin = useIsAdmin();
@@ -772,6 +804,7 @@ export function ProfileScreen({ onChange, stats, live }: { onChange: () => void;
     if (changed.includes("budget")) edit.nightBudget = draft.budget;
     if (changed.includes("hour")) edit.nightHour = draft.hour;
     if (changed.includes("searches")) edit.mcpSearches = draft.searches;
+    if (changed.includes("day")) edit.workingDay = { start: draft.day.start, end: draft.day.end, timeZone: draft.day.zone };
     setSaving(true);
     try {
       const v = await saveProfileFull(edit);
@@ -855,6 +888,7 @@ export function ProfileScreen({ onChange, stats, live }: { onChange: () => void;
         <div className="pf-col">
           <AboutYou view={view} draft={draft} set={set} impact={impact.data} country={country} />
           <Where view={view} draft={draft} set={set} impact={impact.data} impactFailed={impact.failed} cities={cities} />
+          <WorkingDay view={view} draft={draft} set={set} />
           <Cv view={view} draft={draft} cv={cv} refresh={load} onExperience={(experience) => set({ experience })} onUse={(profile, experience) => {
               // What golem read never touches what the person said they want next.
               const one = unified({ ...profile, next: draft.profile.next, levels: draft.profile.levels, belowLevel: draft.profile.belowLevel }, experience && (experience.entries.length || experience.skills.length) ? experience : draft.experience);

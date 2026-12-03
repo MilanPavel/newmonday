@@ -444,6 +444,24 @@ describe("GET /api/remote", () => {
   });
 });
 
+describe("the seat of a company", () => {
+  test("an office with a point first, else the seat Wikidata names, with the nearest city; none when no table knows a place", async () => {
+    const { db, call, add } = setup();
+    const a = add({ company: "Seated Ltd", title: "A", place: "Remote" });
+    const b = add({ company: "Wiki Ltd", title: "B", place: "Remote" });
+    const c = add({ company: "Nowhere Ltd", title: "C", place: "Remote" });
+    db.query("INSERT INTO company_offices (company_key, company, label, address, city, city_key, country, source_url, lat, lon, found_at, source) VALUES ('seated ltd', 'Seated Ltd', 'Office', '', 'Brno', 'brno', 'Czechia', '', 49.1951, 16.6068, '2026-11-30T00:00:00Z', 'page')").run();
+    db.query("INSERT INTO company_offices (company_key, company, label, address, city, city_key, country, source_url, found_at, source) VALUES ('nowhere ltd', 'Nowhere Ltd', 'Office', '', 'Oslo', 'oslo', 'Norway', '', '2026-11-30T00:00:00Z', 'page')").run();
+    db.query("INSERT INTO wikidata_seats (company_key, lat, lon) VALUES ('wiki ltd', 59.91, 10.75)").run();
+    const r = await call("GET", "/api/remote");
+    const seat = (id: number) => r.body.postings.find((p: any) => p.id === id).seat;
+    expect(seat(a)).toEqual({ lat: 49.1951, lon: 16.6068, place: "Brno" });
+    expect(seat(b)).toMatchObject({ lat: 59.91, lon: 10.75, place: "Oslo" });
+    expect(seat(c)).toBeNull();
+    expect((await call("GET", `/api/remote/${a}`)).body.posting.seat.place).toBe("Brno");
+  });
+});
+
 describe("the working day in the profile API", () => {
   test("is 9:00-17:30 in the home's zone until it is set; a saved day and zone are kept and checked", async () => {
     const { db, call } = setup();
