@@ -6,7 +6,7 @@ import { App } from "./app.tsx";
 import { readFileSync } from "node:fs";
 import { ROUTES, matchOf, routeOf, todayMatchHash } from "./routes.ts";
 
-const STATS = { read: 1234, inArea: 56, yourKind: 21, matches: 7, needsYou: 3, applications: 0, feeds: 4, snapshot: "2026-11-29T10:00:00Z", scope: "near" };
+const STATS = { role: "admin", read: 1234, inArea: 56, yourKind: 21, matches: 7, needsYou: 3, applications: 0, feeds: 4, snapshot: "2026-11-29T10:00:00Z", scope: "near" };
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json(STATS)));
@@ -28,6 +28,11 @@ describe("routes", () => {
     expect(routeOf("")).toBe("today");
   });
 
+  test("#admin and the old #sources links name the Admin part", () => {
+    for (const h of ["#admin", "#admin/health", "#admin/sources/feeds", "#sources", "#sources/feeds/greenhouse", "#sources?scope=europe", "#/admin/run/12"]) expect(routeOf(h), h).toBe("admin");
+    expect(routeOf("#sourcesx")).toBe("today");
+  });
+
   test("the old #matches and #today/matches lead to Today: it holds the match list now", () => {
     expect(routeOf("#matches")).toBe("today");
     expect(routeOf("#today/matches")).toBe("today");
@@ -45,15 +50,27 @@ describe("the shell", () => {
     expect(links[0]!.closest("header")).toBeTruthy();
   });
 
-  test("the header holds the wordmark, the nav, the sweep line, Sources and Profile", async () => {
+  test("the header holds the wordmark, the nav, the updated line, the Admin pill and Profile; no Sources link", async () => {
     render(<App />);
     const header = screen.getByRole("banner");
     expect(within(header).getByRole("link", { name: "newMonday, Today" })).toBeTruthy();
     const nav = within(screen.getByRole("navigation", { name: "Screens" }));
     expect(nav.getAllByRole("link").map((a) => a.textContent?.replace(/\d+$/, ""))).toEqual(["Today", "Pipeline", "Interview prep"]);
-    expect(within(screen.getByRole("navigation", { name: "Sources and profile" })).getAllByRole("link").map((a) => a.textContent)).toEqual(["Sources", "Profile"]);
-    expect(within(header).getByText(/next sweep/)).toBeTruthy();
+    expect(within(screen.getByRole("navigation", { name: "Profile" })).getAllByRole("link").map((a) => a.textContent)).toEqual(["Profile"]);
+    await waitFor(() => expect(within(header).getByText(/^updated/).textContent).toMatch(/^updated .*\d\d:\d\d$/));
+    expect(within(header).queryByText(/new for you/)).toBeNull();
+    expect((await within(header).findByRole("link", { name: "Admin" })).getAttribute("href")).toBe("#admin/health");
+    expect(within(header).queryByRole("link", { name: /Sources/ })).toBeNull();
     expect(screen.getByRole("img", { name: "run by golem" })).toBeTruthy();
+  });
+
+  test("a member sees the updated line with what is new for them, and nothing of Admin", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...STATS, role: "member" })));
+    render(<App />);
+    const header = screen.getByRole("banner");
+    expect((await within(header).findByText(/7 new for you/)).textContent).toMatch(/^updated .* · 7 new for you$/);
+    expect(within(header).queryByRole("link", { name: /Admin/ })).toBeNull();
+    expect(within(header).queryByText(/sweep|Sources|problem|need.* you/i)).toBeNull();
   });
 
   test("the needs-you count sits on Today, and nothing of the old chrome is left", async () => {
@@ -65,24 +82,44 @@ describe("the shell", () => {
     expect(screen.queryByText(/nothing is sent without you/i)).toBeNull();
   });
 
-  test("a failed feed puts a ! next to Sources", async () => {
+  test("a failed feed makes the Admin pill say it needs you; with nothing wrong the pill has no count", async () => {
     const feed = { feed: "a", name: "A", group: "boards", companies: 1, followed: 0, read: 0, near: 0, rok: 0, cz: 0, run: 0, lastRun: { asked: 1, answered: 0, postings: 0, error: "HTTP 500" }, lastGoodAt: null, ageHours: null, added: 0, closed: 0, warning: null };
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => (url.startsWith("/api/sources") ? Response.json({ feeds: [feed], funnel: {} }) : Response.json(STATS))),
     );
+    const { unmount } = render(<App />);
+    expect((await screen.findByRole("link", { name: "Admin · 1 needs you" })).getAttribute("href")).toBe("#admin/health");
+    unmount();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.startsWith("/api/sources") ? Response.json({ feeds: [], funnel: {} }) : Response.json(STATS))));
     render(<App />);
-    expect((await screen.findByRole("img", { name: "1 feed needs a look" })).textContent).toBe("!");
+    expect((await screen.findByRole("link", { name: "Admin" })).textContent).toBe("Admin");
   });
 
-  test("follows the hash", async () => {
+  test("follows the hash into Admin; the old #sources lands on Runs and log", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (/^\/api\/(sources|run)/.test(url) ? Response.json({ error: "not served here" }, { status: 500 }) : Response.json(STATS))));
     render(<App />);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Today");
+    act(() => {
+      window.location.hash = "#admin/sources";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Sources");
+    expect(within(screen.getByRole("navigation", { name: "Admin" })).getAllByRole("link").map((a) => a.textContent)).toEqual(["Health", "Sources", "Companies", "Runs and log", "People"]);
     act(() => {
       window.location.hash = "#sources";
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Sources");
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Runs and log"));
+  });
+
+  test("a member who opens an Admin address is sent to Today and sees nothing of Admin", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...STATS, role: "member" })));
+    window.location.hash = "#sources/feeds";
+    render(<App />);
+    expect(screen.queryByRole("navigation", { name: "Admin" })).toBeNull();
+    await waitFor(() => expect(window.location.hash).toBe("#today"));
+    expect(screen.queryByRole("navigation", { name: "Admin" })).toBeNull();
   });
 
   test("stays up when the server does not answer", () => {

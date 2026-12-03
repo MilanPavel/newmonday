@@ -23,13 +23,14 @@ beforeEach(() => {
   calls = [];
   queue = IDLE;
   hand = { status: 200, body: { ok: true, address: "x" } };
-  window.location.hash = "#sources/addresses";
+  window.location.hash = "#admin/companies/addresses";
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(input, "http://x");
       const key = `${init?.method ?? "GET"} ${url.pathname}`;
       calls.push({ key, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.pathname === "/api/stats") return Response.json({ role: "admin", read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near" });
       if (url.pathname === "/api/places/stats") return Response.json(STATS);
       if (url.pathname === "/api/places/companies") return Response.json({ companies: COMPANIES });
       if (key === "GET /api/places/queue") return Response.json(queue);
@@ -53,7 +54,7 @@ afterEach(() => {
 describe("Sources, the Places tab", () => {
   test("is the second tab and shows the steps with live counts", async () => {
     render(<App />);
-    const tabs = await screen.findByRole("navigation", { name: "Sources sections" });
+    const tabs = await screen.findByRole("navigation", { name: "Companies sections" });
     expect(within(tabs).getAllByRole("link")[1]?.textContent).toBe("Places");
     expect(await screen.findByText("2 · OpenStreetMap")).toBeTruthy();
     await waitFor(() => expect(screen.getByText("151")).toBeTruthy());

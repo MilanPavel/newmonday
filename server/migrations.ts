@@ -854,6 +854,19 @@ ALTER TABLE board_probes ADD COLUMN in_country_fit INTEGER NOT NULL DEFAULT -1;
 ALTER TABLE people ADD COLUMN employers_bg_cap INTEGER NOT NULL DEFAULT 300;
 `,
   },
+  {
+    // 22.31.1 (ids 32 and 33 are other changes'). A role per person: the one who set the app up is admin and sees the Admin part; the others are members.
+    // Whoever is the only person in the table when a row is added is made admin by the trigger, so the first person of a new file is admin too.
+    id: 31,
+    sql: `
+ALTER TABLE people ADD COLUMN role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member'));
+UPDATE people SET role = 'admin' WHERE id = (SELECT MIN(id) FROM people);
+CREATE TRIGGER people_first_admin AFTER INSERT ON people WHEN (SELECT COUNT(*) FROM people) = 1
+BEGIN
+  UPDATE people SET role = 'admin' WHERE id = NEW.id;
+END;
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

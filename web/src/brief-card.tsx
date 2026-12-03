@@ -59,7 +59,7 @@ function ProblemItem({ p }: { p: Problem }) {
   return (
     <li className="t-prob">
       <b>{p.what}</b>
-      {p.refused ? <RefusedHelp /> : p.todo ? <span className="t-do">{p.todo}</span> : <a className="t-do" href="#sources">See what happened in Sources → Run</a>}
+      {p.refused ? <RefusedHelp /> : p.todo ? <span className="t-do">{p.todo}</span> : <a className="t-do" href="#admin/run">See what happened in Runs and log</a>}
       {p.raw ? (
         <>
           <button type="button" className="t-tlink t-tech" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
@@ -129,7 +129,7 @@ describe("the headline: golem's brief", () => {
     expect(screen.getByRole("link", { name: "Start with your CV" }).getAttribute("href")).toBe("#start");
     const line = document.querySelector(".t-night") as HTMLElement;
     expect(line.textContent).toContain("No search has run yet · the first is at 02:00");
-    expect(within(line).getByRole("link", { name: "Sources → Run" }).getAttribute("href")).toBe("#sources");
+    expect(within(line).queryByRole("link")).toBeNull();
     expect(screen.queryByRole("button", { name: "history" })).toBeNull();
     expect(screen.queryByRole("button", { name: "run now" })).toBeNull();
   });
@@ -143,28 +143,35 @@ describe("the headline: golem's brief", () => {
 });
 
 describe("the night line", () => {
-  test("is one line: when, how many scored, no problems, and a link to Sources, Run; history and run now live there", async () => {
+  test("is one line: when and how many scored; no problems and no link to Sources, for anybody", async () => {
     render(<App />);
     const b = await band();
     const line = b.querySelector(".t-night") as HTMLElement;
-    expect(line.textContent).toMatch(/last night \d\d:\d\d · 12 postings scored · no problems/);
+    expect(line.textContent).toMatch(/last night \d\d:\d\d · 12 postings scored$/);
     expect(line.className).not.toContain("bad");
-    expect(within(line).getByRole("link", { name: "Sources → Run" }).getAttribute("href")).toBe("#sources");
+    expect(within(line).queryByRole("link")).toBeNull();
     expect(within(b).queryByRole("button", { name: "history" })).toBeNull();
     expect(within(b).queryByRole("button", { name: "run now" })).toBeNull();
     expect(b.querySelectorAll(".t-night")).toHaveLength(1);
   });
 
-  test("done with a problem: the count is in the line, and a reached daily cap is not counted", async () => {
+  test("done with a problem: Today says nothing of it; Health counts it, and a reached daily cap is not counted", async () => {
     const capped = night({ steps: [{ key: "ingest", title: "Read the feeds", status: "done", note: "ok" }, { key: "mcp", title: "Search the job sites", status: "skipped", note: "cap of 3 searches reached", short: "today's cap of 3 searches on this site is reached" }, { key: "places", title: "Place the postings", status: "failed", note: "offices read failed" }, { key: "scout", title: "golem scores and writes the brief", status: "done", note: "12 of 12 scored" }] });
     fake.today = today({ night: capped, log: [capped] });
-    render(<App />);
+    const { unmount } = render(<App />);
     const b = await band();
-    expect((b.querySelector(".t-night") as HTMLElement).textContent).toMatch(/12 postings scored · 1 problem(?!s)/);
-    expect(within(b).getByRole("list", { name: "What went wrong" })).toBeTruthy();
+    expect((b.querySelector(".t-night") as HTMLElement).textContent).toMatch(/12 postings scored$/);
+    expect(screen.queryByRole("list", { name: "What went wrong" })).toBeNull();
+    expect(b.textContent).not.toMatch(/problem|Sources/i);
+    unmount();
+    window.location.hash = "#admin/health";
+    render(<App />);
+    expect(await screen.findByText("The last run had 1 problem.")).toBeTruthy();
+    expect(within(screen.getByRole("list", { name: "What went wrong" })).getAllByRole("listitem")).toHaveLength(1);
   });
 
-  test("the server's stage problems are the problem boxes; one with nothing to do links to Sources, Run", async () => {
+  test("Health: the server's stage problems are the problem boxes; one with nothing to do links to Runs and log", async () => {
+    window.location.hash = "#admin/health";
     const stages = [
       { key: "feeds", status: "done", problems: [] },
       { key: "places", status: "failed", problems: [{ text: "Placing the postings failed: offices failed", action: "", details: "offices failed" }, { text: "1 of 3 feeds did not answer", action: "read the feeds again", details: "" }] },
@@ -172,16 +179,15 @@ describe("the night line", () => {
     const failed = { ...night({ id: 6, status: "done" }), stages };
     fake.today = today({ night: failed, log: [failed] });
     render(<App />);
-    const b = await band();
-    expect((b.querySelector(".t-night") as HTMLElement).textContent).toMatch(/2 problems/);
-    const items = within(within(b).getByRole("list", { name: "What went wrong" })).getAllByRole("listitem");
+    expect(await screen.findByText("The last run had 2 problems.")).toBeTruthy();
+    const items = within(screen.getByRole("list", { name: "What went wrong" })).getAllByRole("listitem");
     expect(items[0]!.textContent).toContain("Placing the postings failed: offices failed.");
-    expect(within(items[0]!).getByRole("link", { name: "See what happened in Sources → Run" }).getAttribute("href")).toBe("#sources");
+    expect(within(items[0]!).getByRole("link", { name: "See what happened in Runs and log" }).getAttribute("href")).toBe("#admin/run");
     expect(items[1]!.textContent).toContain("Read the feeds again.");
     expect(within(items[1]!).queryByRole("link")).toBeNull();
   });
 
-  test("a run going: says so with its step of 6 and links to Sources, Run", async () => {
+  test("a run going: says so with its step of 6 and has no link to Sources", async () => {
     const stage = (key: string, status: string) => ({ key, title: key, status });
     const running = { ...night({ id: 5, status: "running", brief: "", top: [] }), stages: [stage("feeds", "done"), stage("sites", "done"), stage("pick", "done"), stage("score", "running"), stage("places", "waiting"), stage("brief", "waiting")] };
     fake.today = today({ night: running, log: [running] });
@@ -192,7 +198,7 @@ describe("the night line", () => {
       expect(l.textContent).toContain("A search is running, step 4 of 6");
       return l;
     });
-    expect(within(line).getByRole("link", { name: "Sources → Run" }).getAttribute("href")).toBe("#sources");
+    expect(within(line).queryByRole("link")).toBeNull();
     expect(screen.queryByRole("list", { name: "What went wrong" })).toBeNull();
     const listCalls = fake.calls.filter(isList).length;
     fake.today = today({ log: [night({ id: 5 }), night()], night: night({ id: 5 }) });
@@ -201,11 +207,12 @@ describe("the night line", () => {
       fake.end();
     });
     await waitFor(() => expect(document.querySelector(".t-night")!.textContent).not.toContain("A search is running"));
-    expect(fake.calls.filter((c) => c === "GET /api/today")).toHaveLength(2);
+    // Today and the admin's needs (the header pill) each read it, once at the start and once after the run.
+    expect(fake.calls.filter((c) => c === "GET /api/today")).toHaveLength(4);
     await waitFor(() => expect(fake.calls.filter(isList).length).toBeGreaterThan(listCalls));
   });
 
-  test("a missed night is said in one line with the link", async () => {
+  test("a missed night is said in one line", async () => {
     const missedAt = night().startedAt;
     fake.run = { missed: { at: missedAt }, model: null };
     render(<App />);
@@ -215,27 +222,32 @@ describe("the night line", () => {
       expect(l.textContent).toMatch(/The search of last night \d\d:\d\d did not run, because newMonday was not running then\./);
       return l;
     });
-    expect(within(line).getByRole("link", { name: "Sources → Run" }).getAttribute("href")).toBe("#sources");
+    expect(within(line).queryByRole("link")).toBeNull();
     expect(b.querySelectorAll(".t-night")).toHaveLength(1);
   });
 
-  test("the line itself is red when last night failed, and the reason is a plain problem under it", async () => {
+  test("the line itself is red when last night failed; the reason is a plain problem in Health, not on Today", async () => {
     const failed = night({ id: 7, status: "failed", brief: "", top: [], scored: 0, steps: [{ key: "ingest", title: "Read the feeds", status: "failed", note: "no feed answered" }, { key: "pick", title: "Pick what to score", status: "waiting", note: "" }, { key: "scout", title: "golem scores and writes the brief", status: "waiting", note: "" }] });
     fake.today = today({ night: failed, log: [failed], brief: null, top: [] });
     render(<App />);
     await screen.findByRole("heading", { level: 1 });
     const line = document.querySelector(".t-night") as HTMLElement;
     expect(line.className).toContain("bad");
-    expect(line.textContent).toMatch(/0 postings scored · 1 problem/);
+    expect(line.textContent).toMatch(/0 postings scored$/);
     expect(line.textContent).not.toContain("no feed answered");
     expect(within(line).getByText("Failed:")).toBeTruthy();
-    const list = screen.getByRole("list", { name: "What went wrong" });
+    expect(screen.queryByRole("list", { name: "What went wrong" })).toBeNull();
+    cleanup();
+    window.location.hash = "#admin/health";
+    render(<App />);
+    const list = await screen.findByRole("list", { name: "What went wrong" });
     expect(within(list).getByText("Reading the feeds failed: no feed answered.")).toBeTruthy();
     // the step's text is one short line that the page can say as it is: nothing hidden to open
     expect(within(list).queryByRole("button", { name: "technical details" })).toBeNull();
   });
 
-  test("two problems: each is a sentence and what to do; the raw text is closed, shown once and whole when opened", async () => {
+  test("Health, two problems: each is a sentence and what to do; the raw text is closed, shown once and whole when opened", async () => {
+    window.location.hash = "#admin/health";
     const raw = `ValidationError for ScoreBatch: ${Array.from({ length: 30 }, (_, i) => `field_${i} Input should be a valid string`).join("; ")}`;
     const failed = night({
       id: 8,
@@ -252,8 +264,7 @@ describe("the night line", () => {
     });
     fake.today = today({ night: failed, log: [failed], brief: null, top: [] });
     render(<App />);
-    await screen.findByRole("heading", { level: 1 });
-    const list = screen.getByRole("list", { name: "What went wrong" });
+    const list = await screen.findByRole("list", { name: "What went wrong" });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
     expect(items[0]!.textContent).toContain("Scoring failed, so nothing new was scored.");
@@ -268,7 +279,6 @@ describe("the night line", () => {
     const full = items[0]!.querySelector(".t-raw") as HTMLElement;
     expect(full.hidden).toBe(true);
     expect(details.getAttribute("aria-controls")).toBe(full.id);
-    expect(document.querySelector(".t-night")!.textContent).not.toContain("field_");
     fireEvent.click(details);
     expect(details.getAttribute("aria-expanded")).toBe("true");
     expect(full.hidden).toBe(false);
@@ -279,7 +289,8 @@ describe("the night line", () => {
     expect(full.hidden).toBe(true);
   });
 
-  test("a failed job-site step: a sentence with a few words per site, golem's text behind technical details", async () => {
+  test("Health, a failed job-site step: a sentence with a few words per site, golem's text behind technical details", async () => {
+    window.location.hash = "#admin/health";
     const raw = `unknown tool "search_offers"; available tools: ${Array.from({ length: 20 }, (_, i) => `tool_${i}`).join(", ")}.`;
     const failed = night({
       id: 9,
@@ -291,8 +302,7 @@ describe("the night line", () => {
     });
     fake.today = today({ night: failed, log: [failed], brief: null, top: [] });
     render(<App />);
-    await screen.findByRole("heading", { level: 1 });
-    const list = screen.getByRole("list", { name: "What went wrong" });
+    const list = await screen.findByRole("list", { name: "What went wrong" });
     expect(list.textContent).toContain("Searching the job sites failed: Site A: golem does not have this site's tools");
     expect((list.querySelector(".t-raw") as HTMLElement).hidden).toBe(true);
     fireEvent.click(within(list).getByRole("button", { name: "technical details" }));
@@ -352,7 +362,7 @@ describe("the map view", () => {
     expect(document.querySelector(".t-bpanel")).toBeNull();
   });
 
-  test("Escape closes the panel; a failed night shows in the strip and its problems in the panel", async () => {
+  test("Escape closes the panel; a failed night shows in the strip and no problems in the panel", async () => {
     window.localStorage.setItem("newmonday-layout", "map");
     const failed = night({ id: 7, status: "failed", brief: "", top: [], scored: 0, steps: [{ key: "scout", title: "golem scores and writes the brief", status: "failed", note: "the model did not answer" }] });
     fake.today = today({ night: failed, log: [failed], brief: null, top: [], needs: { drafts: [], due: [] } });
@@ -363,7 +373,8 @@ describe("the map view", () => {
     expect(strip.textContent).not.toContain("need you");
     fireEvent.click(within(strip).getByRole("button", { name: "read the brief" }));
     const panel = document.querySelector(".t-bpanel") as HTMLElement;
-    expect(within(panel).getByText("Scoring failed, so nothing new was scored.")).toBeTruthy();
+    expect(within(panel).queryByText("Scoring failed, so nothing new was scored.")).toBeNull();
+    expect(panel.textContent).not.toContain("What went wrong");
     fireEvent.keyDown(panel, { key: "Escape" });
     expect(document.querySelector(".t-bpanel")).toBeNull();
   });
@@ -460,11 +471,12 @@ describe("the page", () => {
 });
 
 describe("the header", () => {
-  test("next sweep counts down to the server's next night", async () => {
+  test("it says when the data was updated, with no countdown and no link to Sources", async () => {
     render(<App />);
-    const sweep = screen.getByText(/next sweep/, { selector: ".sweep" });
-    expect(sweep.getAttribute("href")).toBe("#sources");
-    await waitFor(() => expect(within(sweep).getAllByText(/^[23]:\d\d$/)).toHaveLength(1));
+    const line = await waitFor(() => screen.getByText(/^updated/));
+    expect(line.textContent).toMatch(/^updated \d{1,2} \w+ \d\d:\d\d$|^updated (today|yesterday) \d\d:\d\d$/);
+    expect(screen.queryByText(/next sweep/)).toBeNull();
+    expect(screen.queryByRole("link", { name: /Sources/ })).toBeNull();
   });
 });
 

@@ -43,11 +43,11 @@ describe("api", () => {
   test("stats are zeros at first", async () => {
     const { status, body } = await get("/api/stats");
     expect(status).toBe(200);
-    expect(body).toEqual({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "", nightHour: 2, nextNight: expect.any(String) });
+    expect(body).toEqual({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "", nightHour: 2, nextNight: expect.any(String), role: "admin" });
   });
 
   test("me is null before step 0", async () => {
-    expect(await get("/api/me")).toEqual({ status: 200, body: { me: null } });
+    expect(await get("/api/me")).toEqual({ status: 200, body: { me: null, role: "admin" } });
   });
 
   test("an unknown api path is 404 and a post is refused", async () => {

@@ -38,7 +38,8 @@ function openGolem(): GolemHub & { start?: () => void } {
 const golem = openGolem();
 golem.start?.();
 // idleTimeout: a run's events stay open while a model thinks.
-const app = createApp(db, webDir, { http: createHttp({ validators: validatorStore(db) }), resolveFetch: fetch, golem, geocoder: nominatim(), tilesFile: tilesPathFor(file), ...(process.env["NEWMONDAY_OVERPASS_URL"] ? { overpassUrl: process.env["NEWMONDAY_OVERPASS_URL"] } : {}) });
+const person = Number(process.env["NEWMONDAY_PERSON"]);
+const app = createApp(db, webDir, { ...(Number.isInteger(person) && person > 0 ? { person } : {}), http: createHttp({ validators: validatorStore(db) }), resolveFetch: fetch, golem, geocoder: nominatim(), tilesFile: tilesPathFor(file), ...(process.env["NEWMONDAY_OVERPASS_URL"] ? { overpassUrl: process.env["NEWMONDAY_OVERPASS_URL"] } : {}) });
 const server = Bun.serve({ hostname: "127.0.0.1", port, idleTimeout: 120, fetch: app });
 // The night shift and the hourly read: the timers start here, never in createApp, so a test never has one running.
 app.night.start();

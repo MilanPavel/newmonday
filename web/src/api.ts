@@ -12,9 +12,11 @@ export type Stats = {
   /** The hour (local time) the night shift starts, and the next time it will, as an ISO time. */
   nightHour: number;
   nextNight: string | null;
+  /** What the person using this server is: shows or hides the Admin part. Null until the server has said (nothing admin shows then). */
+  role: "admin" | "member" | null;
 };
 
-export const NO_STATS: Stats = { read: 0, inArea: 0, matches: 0, needsYou: 0, yourKind: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "", nightHour: 2, nextNight: null };
+export const NO_STATS: Stats = { role: null, read: 0, inArea: 0, matches: 0, needsYou: 0, yourKind: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "", nightHour: 2, nextNight: null };
 
 export async function fetchStats(): Promise<Stats> {
   const res = await fetch("/api/stats");

@@ -3,7 +3,7 @@ import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
 
-const STATS = { read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "" };
+const STATS = { role: "admin", read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", home: "" };
 const EMPTY = { roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [], next: "", levels: [], belowLevel: true };
 const BLANK = { onboarded: false, home: { place: "", scope: "near", radiusKm: 30, readable: false }, profile: EMPTY, cv: null, wishes: "", night: { budget: 20, hour: 2, mcpSearches: 6 }, version: { n: 0, savedAt: null, old: 0 } };
 const READ = { roles: ["Data Engineer"], skills: ["SQL", "Python"], years: 9, languages: ["English"], wishes: ["remote"], avoid: ["on-call"], next: "Hands-on data work in a small team. No pure management.", levels: ["hands-on senior"], belowLevel: true };
@@ -153,7 +153,7 @@ describe("the first run", () => {
     expect(uses.parentElement!.textContent).not.toContain(" on ");
     expect(screen.getByText(/has golem score the best 20 postings/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save my profile and start the first search" }));
-    await waitFor(() => expect(window.location.hash).toBe("#sources"));
+    await waitFor(() => expect(window.location.hash).toBe("#admin/run"));
     const put = calls.filter((c) => c.method === "PUT").at(-1)?.body as { profile: typeof READ; startFirstRun?: boolean };
     expect(put.startFirstRun).toBe(true);
     expect(put.profile.roles).toEqual(["Data Engineer", "Analytics Engineer"]);
@@ -258,10 +258,17 @@ describe("the Profile screen", () => {
     window.location.hash = "#profile";
   });
 
-  test("Night shift leads to the Run tab in Sources", async () => {
-    render(<App />);
+  test("Night shift leads an admin to Runs and log in Admin, and a member to nothing of Admin", async () => {
+    const { unmount } = render(<App />);
     const section = await screen.findByRole("region", { name: "Night shift" });
-    expect(within(section).getByRole("link", { name: "Sources, Run" }).getAttribute("href")).toBe("#sources");
+    await waitFor(() => expect(within(section).getByRole("link", { name: "Admin, Runs and log" }).getAttribute("href")).toBe("#admin/run"));
+    unmount();
+    const was = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (input === "/api/stats" ? Response.json({ ...STATS, role: "member" }) : was(input, init))));
+    render(<App />);
+    const again = await screen.findByRole("region", { name: "Night shift" });
+    await waitFor(() => expect(screen.getByText("Runs at")).toBeTruthy());
+    expect(within(again).queryByRole("link", { name: /Runs and log/ })).toBeNull();
   });
 
   test("shows the sections, the version and golem's reading, built by code", async () => {
@@ -527,18 +534,18 @@ describe("the Profile screen", () => {
     render(<App />);
     await screen.findByText("Version 4");
     fireEvent.click(screen.getByRole("button", { name: "Remove SQL" }));
-    fireEvent.click(screen.getByRole("link", { name: "Sources" }));
+    fireEvent.click(screen.getByRole("link", { name: "Pipeline" }));
     const dlg = await screen.findByRole("dialog", { name: "Leave without saving?" });
     expect(window.location.hash).toBe("#profile");
     fireEvent.click(within(dlg).getByRole("button", { name: "Stay and keep editing" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(unsaved()).not.toBeNull();
-    fireEvent.click(screen.getByRole("link", { name: "Sources" }));
+    fireEvent.click(screen.getByRole("link", { name: "Pipeline" }));
     fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(screen.getByRole("link", { name: "Sources" }));
+    fireEvent.click(screen.getByRole("link", { name: "Pipeline" }));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Leave and discard" }));
-    await waitFor(() => expect(window.location.hash).toBe("#sources"));
+    await waitFor(() => expect(window.location.hash).toBe("#pipeline"));
   });
 
   test("with nothing unsaved the links go straight away", async () => {
@@ -548,7 +555,7 @@ describe("the Profile screen", () => {
     let stopped = false;
     const watch = (e: Event) => ((stopped = e.defaultPrevented), e.preventDefault());
     document.addEventListener("click", watch);
-    fireEvent.click(screen.getByRole("link", { name: "Sources" }));
+    fireEvent.click(screen.getByRole("link", { name: "Pipeline" }));
     document.removeEventListener("click", watch);
     expect(stopped).toBe(false);
     expect(screen.queryByRole("dialog")).toBeNull();

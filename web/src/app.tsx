@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { getNow, type Now } from "./run-api.ts";
 import { pillText } from "./sources-run-live.tsx";
-import { fetchProfile, fetchSources, fetchStats, NO_STATS, type ProfileView, type Stats } from "./api.ts";
+import { AdminScreen } from "./admin.tsx";
+import { useAdminNeeds } from "./admin-needs.ts";
+import { fetchProfile, fetchStats, NO_STATS, type ProfileView, type Stats } from "./api.ts";
 import { GolemBadge } from "./golem-badge.tsx";
 import { Mark, Wordmark } from "./logo.tsx";
 import { PipelineScreen } from "./pipeline.tsx";
 import { ProfileScreen } from "./profile.tsx";
 import { InterviewPrep } from "./prep.tsx";
-import { NAV, NAV_OF, prepRouteOf, ROUTES, routeOf, SIDE, START, STUDIO, studioOf, type RouteKey } from "./routes.ts";
-import { SourcesScreen } from "./sources.tsx";
+import { RoleContext } from "./role.ts";
+import { ADMIN, NAV, NAV_OF, prepRouteOf, ROUTES, routeOf, SIDE, START, STUDIO, studioOf, type RouteKey } from "./routes.ts";
 import { StartScreen } from "./start.tsx";
 import { StudioScreen } from "./studio.tsx";
 import { TodayScreen } from "./today.tsx";
+import { updatedWhen } from "./words.ts";
 
 function useRoute(): { route: RouteKey; posting: number | null; hash: string } {
   const [hash, setHash] = useState(() => window.location.hash);
@@ -62,48 +65,14 @@ function useFirstRun(tick: number): ProfileView | null {
 
 const fmt = (n: number) => n.toLocaleString("en");
 
-/** How many feeds failed or came back wrong at the last read, for the "!" next to Sources. */
-function useFeedTrouble(tick: number): number {
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    fetchSources(null).then(
-      (s) => alive && setN(s.feeds.filter((f) => f.lastRun?.error || f.warning).length),
-      () => undefined,
-    );
-    return () => {
-      alive = false;
-    };
-  }, [tick]);
-  return n;
-}
-
-const p2 = (x: number) => String(x).padStart(2, "0");
-
-/** The next night shift: its clock time, and the time left to it. The server's time when it is still ahead, else the next time the clock shows the hour. */
-function useSweep(hour: number, nextNight: string | null): { at: string; left: string } {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 15_000);
-    return () => clearInterval(t);
-  }, []);
-  const given = nextNight ? new Date(nextNight) : null;
-  const next = given && +given > +now ? given : new Date(now);
-  if (next !== given) {
-    next.setHours(hour, 0, 0, 0);
-    if (next <= now) next.setDate(next.getDate() + 1);
-  }
-  const m = Math.floor((+next - +now) / 60_000);
-  return { at: `${p2(next.getHours())}:${p2(next.getMinutes())}`, left: `${Math.floor(m / 60)}:${p2(m % 60)}` };
-}
-
 const NOW_POLL_MS = 2_000;
 const IDLE_NOW_POLL_MS = 8_000;
 
-/** What runs now (a run or a smaller job), read every few seconds, quicker while something runs. Null when idle or when the server does not say. */
-function useNow(): Now | null {
+/** What runs now (a run or a smaller job), read every few seconds, quicker while something runs. Null when idle or when the server does not say. Only an admin is shown it, so only an admin reads it. */
+function useNow(enabled: boolean): Now | null {
   const [now, setNow] = useState<Now | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = () =>
@@ -122,15 +91,15 @@ function useNow(): Now | null {
       alive = false;
       clearTimeout(timer);
     };
-  }, []);
-  return now;
+  }, [enabled]);
+  return enabled ? now : null;
 }
 
-function Header({ route, stats, trouble }: { route: RouteKey; stats: Stats; trouble: number }) {
+function Header({ route, stats, needs }: { route: RouteKey; stats: Stats; needs: number }) {
   const lit = NAV_OF[route];
-  const hour = typeof stats.nightHour === "number" ? stats.nightHour : 2;
-  const sweep = useSweep(hour, stats.nextNight ?? null);
-  const live = useNow();
+  const admin = stats.role === "admin";
+  const live = useNow(admin);
+  const now = new Date();
   const link = (r: { key: string; label: string }, className: string, extra?: ReactNode, before?: ReactNode) => (
     <a key={r.key} href={`#${r.key}`} className={r.key === lit ? `${className} on` : className} aria-current={r.key === route ? "page" : undefined}>
       {before}
@@ -149,22 +118,27 @@ function Header({ route, stats, trouble }: { route: RouteKey; stats: Stats; trou
       </nav>
       <div className="hright">
         {live ? (
-          <a className="sweep live" href="#sources" title={`${live.line}. Open Sources, Run`}>
+          <a className="sweep live" href="#admin/run" title={`${live.line}. Open Admin, Runs and log`}>
             <i aria-hidden="true" />
             <span role="status" aria-label={`Running: ${live.line}`}>
               {pillText(live)}
             </span>
           </a>
         ) : (
-          <a className="sweep" href="#sources" title="Sources, Run">
-            <i aria-hidden="true" />
-            next sweep <b>{sweep.at}</b> · in <b>{sweep.left}</b>
-          </a>
+          <span className="updated">
+            updated <b>{updatedWhen(stats.snapshot, now)}</b>
+            {stats.role === "member" ? ` · ${stats.matches.toLocaleString("en")} new for you` : ""}
+          </span>
         )}
+        {admin ? (
+          <a className={`adminpill${needs > 0 ? " needs" : ""}${route === ADMIN.key ? " on" : ""}`} href="#admin/health" aria-current={route === ADMIN.key ? "page" : undefined}>
+            {needs > 0 ? <i aria-hidden="true" /> : null}
+            Admin{needs > 0 ? ` · ${needs} need${needs === 1 ? "s" : ""} you` : ""}
+          </a>
+        ) : null}
         <span className="hsep" aria-hidden="true" />
-        <nav className="hlinks" aria-label="Sources and profile">
-          {link(SIDE[0], "hl", trouble > 0 ? <span className="warnDot" title={`${trouble} feed${trouble === 1 ? "" : "s"} need${trouble === 1 ? "s" : ""} a look`} role="img" aria-label={`${trouble} feed${trouble === 1 ? "" : "s"} need${trouble === 1 ? "s" : ""} a look`}>!</span> : null)}
-          {link(SIDE[1], "hl", null, <span className="av" aria-hidden="true"><svg viewBox="0 0 12 12"><circle cx="6" cy="4" r="2.2" fill="currentColor" /><path d="M1.5 11a4.5 4.5 0 0 1 9 0z" fill="currentColor" /></svg></span>)}
+        <nav className="hlinks" aria-label="Profile">
+          {link(SIDE[0], "hl", null, <span className="av" aria-hidden="true"><svg viewBox="0 0 12 12"><circle cx="6" cy="4" r="2.2" fill="currentColor" /><path d="M1.5 11a4.5 4.5 0 0 1 9 0z" fill="currentColor" /></svg></span>)}
         </nav>
       </div>
     </header>
@@ -175,15 +149,24 @@ export function App() {
   const { route, posting, hash } = useRoute();
   const prep = route === "prep" ? prepRouteOf(hash) : null;
   const { stats, live, tick, refresh } = useStats();
-  const trouble = useFeedTrouble(tick);
+  const admin = live && stats.role === "admin";
+  const needs = useAdminNeeds(admin, tick);
   const profile = useFirstRun(tick);
   const [lastStep, setLastStep] = useState(false);
   const current = route === START.key ? START : route === STUDIO.key ? STUDIO : (ROUTES.find((r) => r.key === route) ?? ROUTES[0]);
+  // A member who opens an Admin link (an old `#sources`, say) lands on Today: nothing of Admin is shown to them.
+  const refused = route === ADMIN.key && live && stats.role !== "admin";
+  useEffect(() => {
+    if (refused) window.location.hash = "#today";
+  }, [refused]);
 
   return (
+    <RoleContext.Provider value={live ? stats.role : null}>
     <div className="app">
-      <Header route={route} stats={stats} trouble={trouble} />
-      {route === "today" ? (
+      <Header route={route} stats={stats} needs={needs.total} />
+      {route === ADMIN.key ? (
+        <main className="main">{admin ? <AdminScreen hash={hash} stats={stats} needs={needs} /> : refused ? null : <p className="view" role="status">Reading…</p>}</main>
+      ) : route === "today" ? (
         // Today runs edge to edge: the brief is its headline, and the list with the map below it needs the whole width.
         <main className="main fill scroll">
           <section className="view" data-route="today" aria-label="Today">
@@ -203,9 +186,7 @@ export function App() {
             <h1 className="page-title" id="view-title">
               {route === START.key && lastStep ? "4 · Start the first search" : current.title}
             </h1>
-            {route === "sources" ? (
-              <SourcesScreen />
-            ) : route === "pipeline" ? (
+            {route === "pipeline" ? (
               <PipelineScreen onChange={refresh} />
             ) : route === "profile" ? (
               <ProfileScreen onChange={refresh} stats={stats} live={live} />
@@ -219,5 +200,6 @@ export function App() {
       )}
       <GolemBadge />
     </div>
+    </RoleContext.Provider>
   );
 }

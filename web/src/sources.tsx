@@ -6,7 +6,7 @@ import { CompaniesTab, PlacesTab, PostingsTab, type PostingFilter } from "./sour
 import { PlacesTab as AddressesTab } from "./places-tab.tsx";
 import { RunTab } from "./sources-run.tsx";
 import { OverviewTab } from "./sources-overview.tsx";
-import { hashOf, parseRoute, TABS, type SourcesRoute, type TabKey } from "./sources-route.ts";
+import { hashOf, parseRoute, SECTIONS, sectionOfTab, TABS, type SourcesRoute, type TabKey } from "./sources-route.ts";
 import { Empty, Failed, fmt, readWords, scopeLabel, Skeleton, TipLayer, useLoad } from "./sources-ui.tsx";
 
 /** The screen's place, kept in the hash: the tab, an open feed or posting, the scope and the filters. */
@@ -40,6 +40,8 @@ export function SourcesScreen() {
   const data = ov.data;
   const scope: Scope | null = route.scope ?? data?.scope ?? null;
   const cc = data?.home.cc ?? "";
+  const section = sectionOfTab(route.tab);
+  const shown = (SECTIONS[section].tabs as readonly TabKey[]).map((k) => TABS.find((t) => t.key === k)!);
   const tabHref = (tab: TabKey) => hashOf({ ...route, tab, id: null, ...NO_FILTERS });
 
   const inScope = data?.funnel.find((s) => s.key === "inArea")?.n;
@@ -62,14 +64,14 @@ export function SourcesScreen() {
           </button>
         ))}
       </div>}
-      <nav className="subtabs" aria-label="Sources sections">
-        {TABS.map((t) => (
+      {shown.length > 1 ? <nav className="subtabs" aria-label={`${SECTIONS[section].label} sections`}>
+        {shown.map((t) => (
           <a key={t.key} href={tabHref(t.key)} className={route.tab === t.key ? "on" : undefined} aria-current={route.tab === t.key ? "true" : undefined}>
             {t.label}
             {counts[t.key] ? <small>{counts[t.key]}</small> : null}
           </a>
         ))}
-      </nav>
+      </nav> : null}
       <div className="src-body" data-tab={route.tab}>
         {route.tab === "run" ? (
           <RunTab runId={route.id ? Number(route.id) : null} hrefOfRun={(id) => hashOf({ ...route, tab: "run", id: id === null ? null : String(id), ...NO_FILTERS })} />

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, LEVELS, SCOPES, type CvEvidence, type Level, type Profile, type Scope, type Stats } from "./api.ts";
+import { useIsAdmin } from "./role.ts";
 import { CvExperience, SkillRows, unified } from "./cv-experience.tsx";
 import { CvInput } from "./fields.tsx";
 import { RunSteps, useIntake } from "./intake.tsx";
@@ -396,11 +397,14 @@ const PROFILE_FIELDS = [
 ] as const;
 
 function Night({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) => void }) {
+  const admin = useIsAdmin();
   return (
     <Section id="p-night" title="Night shift" lead="Each night newMonday reads the feeds, then golem scores the best new postings and writes the brief.">
-      <p className="pf-aside">
-        What the run is doing now, its steps and these limits: <a href="#sources">Sources, Run</a>.
-      </p>
+      {admin ? (
+        <p className="pf-aside">
+          What the run is doing now, its steps and these limits: <a href="#admin/run">Admin, Runs and log</a>.
+        </p>
+      ) : null}
       <Row label="Runs at" htmlFor="pf-hour">
         <select id="pf-hour" className="pf-in short" value={draft.hour} onChange={(e) => set({ hour: Number(e.target.value) })}>
           {Array.from({ length: 24 }, (_, h) => (

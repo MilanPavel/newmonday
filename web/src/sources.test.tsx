@@ -88,7 +88,7 @@ beforeEach(() => {
       if (url.pathname === "/api/companies/1" && init?.method === "DELETE") return Response.json({ name: "Broken Co", closed: 0 });
       if (url.pathname === "/api/companies/3" && init?.method === "DELETE") return Response.json({ name: "Fennel Works", closed: 4 });
       if (url.pathname === "/api/sources") return Response.json({ feeds: [], funnel: {} });
-      return Response.json({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near" });
+      return Response.json({ role: "admin", read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near" });
     }),
   );
 });
@@ -118,7 +118,7 @@ describe("Sources, the overview", () => {
     // The map of the open postings is the Places tab's now, on the real map.
     expect(screen.queryByRole("img", { name: /Map of where the open postings are/ })).toBeNull();
     const links = document.querySelectorAll(".health a");
-    expect(links[0]?.getAttribute("href")).toBe("#sources/feeds/greenhouse");
+    expect(links[0]?.getAttribute("href")).toBe("#admin/sources/feeds/greenhouse");
     await audit(container);
   });
 
@@ -127,7 +127,7 @@ describe("Sources, the overview", () => {
     await screen.findByText("From every ad to the few that matter");
     fireEvent.click(screen.getByRole("button", { name: "Europe" }));
     await waitFor(() => expect(calls).toContain("GET /api/sources/overview?scope=europe"));
-    expect(window.location.hash).toBe("#sources/overview?scope=europe");
+    expect(window.location.hash).toBe("#admin/sources/overview?scope=europe");
     expect(screen.getByRole("button", { name: "Europe" }).getAttribute("aria-pressed")).toBe("true");
   });
 
@@ -150,7 +150,7 @@ describe("Sources, feeds and the feed panel", () => {
     expect(screen.getByText("not read")).toBeTruthy();
     expect(screen.getByRole("img", { name: /Where its 30 postings are: 10 near you, 20 in Europe/ })).toBeTruthy();
     fireEvent.click(row);
-    expect(window.location.hash).toBe("#sources/feeds/greenhouse");
+    expect(window.location.hash).toBe("#admin/sources/feeds/greenhouse");
     const panel = await screen.findByRole("complementary", { name: "Greenhouse, its last night" });
     expect(within(panel).getByText("What went wrong")).toBeTruthy();
     expect(within(panel).getByText("Broken Co")).toBeTruthy();
@@ -158,7 +158,7 @@ describe("Sources, feeds and the feed panel", () => {
     await audit(container);
     fireEvent.keyDown(panel, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
-    expect(window.location.hash).toBe("#sources/feeds");
+    expect(window.location.hash).toBe("#admin/sources/feeds");
   });
 
   test("an address with a feed opens its panel on load; a feed that does not exist says so", async () => {
@@ -368,7 +368,7 @@ describe("Sources, places not read", () => {
   test("both lists with counts; a string leads to its postings", async () => {
     const { container } = open("#sources/places");
     const link = await screen.findByRole("link", { name: /EMEA/ });
-    expect(link.getAttribute("href")).toBe("#sources/postings?scope=anywhere&place=EMEA");
+    expect(link.getAttribute("href")).toBe("#admin/sources/postings?scope=anywhere&place=EMEA");
     expect(screen.getByText("Remote, but unclear who may apply")).toBeTruthy();
     await audit(container);
   });
