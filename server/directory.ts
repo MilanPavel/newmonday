@@ -2,8 +2,8 @@ import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { countryCode, countryName } from "./feeds/places.ts";
-import { addressKey, cityKey, companyKey } from "./placing.ts";
+import { countryCode, countryName, fold, gazetteer, km } from "./feeds/places.ts";
+import { addressKey, cityKey, companyKey, placePostings } from "./placing.ts";
 
 /**
  * The company directory (22.31.6): a portable copy of public company facts, kept in data/companies/<first letter>.jsonl, one company per line.
@@ -102,6 +102,22 @@ export function parseLine(line: string): DirCompany | { error: string } {
   return { id, name, aliases: aliasesRaw as string[], site, jobs, offices, logo };
 }
 
+/** An office is believable only when its point lies near its city. */
+export const OFFICE_KM = 50;
+
+/**
+ * Why an office cannot be right, or null. When the bundled gazetteer knows the city, the point must lie within OFFICE_KM of it and the
+ * country code must be the city's. A city it does not know cannot be checked and passes. Used by the seed (the office is dropped, never
+ * corrected by guessing) and by the test over the shipped files.
+ */
+export function officeProblem(o: { city: string; cc: string; lat: number; lon: number }): string | null {
+  const g = gazetteer().get(fold(o.city));
+  if (!g) return null;
+  if (o.cc && g.cc && o.cc !== g.cc) return `${o.city} is in ${g.cc}, not ${o.cc}`;
+  const d = km(g.lat, g.lon, o.lat, o.lon);
+  return d > OFFICE_KM ? `${o.city} is ${Math.round(d)} km from the point` : null;
+}
+
 // ---- writing the files ----------------------------------------------------------------------------------------------------
 
 const FILE = /^[a-z_]\.jsonl$/;
@@ -130,6 +146,17 @@ export function writeDirectory(companies: DirCompany[], dir: string = DIRECTORY_
     }
   }
   return { companies: sorted.length, offices: sorted.reduce((n, c) => n + c.offices.length, 0), files: [...by.keys()].sort(), written, removed };
+}
+
+/** Every usable company of the files in `dir` (a bad line is left out). */
+export function loadFiles(dir: string = DIRECTORY_DIR): DirCompany[] {
+  const out: DirCompany[] = [];
+  for (const f of readdirSync(dir).filter((x) => FILE.test(x))) for (const l of readFileSync(join(dir, f), "utf8").split("\n")) {
+    if (!l.trim()) continue;
+    const c = parseLine(l);
+    if (!("error" in c)) out.push(c);
+  }
+  return out;
 }
 
 // ---- export: from the database ----------------------------------------------------------------------------------------------
@@ -236,7 +263,7 @@ export function exportDirectory(db: Database, dir: string = DIRECTORY_DIR): Retu
 
 // ---- load: into the database ---------------------------------------------------------------------------------------------
 
-export type LoadReport = { files: number; unchanged: number; companies: number; offices: number; skipped: { file: string; line: number; reason: string }[] };
+export type LoadReport = { files: number; unchanged: number; companies: number; offices: number; /** Shipped offices that went because the files no longer have them. */ removed: number; skipped: { file: string; line: number; reason: string }[] };
 
 /** The site of a company that came with the app, as an address (empty when none): the place steps use it until the app has found one itself. */
 export function shippedSite(db: Database, key: string): string {
@@ -244,7 +271,7 @@ export function shippedSite(db: Database, key: string): string {
   return s ? `https://${s}` : "";
 }
 
-function applyCompany(db: Database, c: DirCompany, lineSha: string): number {
+function applyCompany(db: Database, c: DirCompany, lineSha: string): { kept: number; removed: number } {
   const key = companyKey(c.name);
   db.query(
     `INSERT INTO company_directory (company_key, id, name, aliases, site, jobs_system, jobs_slug, logo_url, logo_sha, line_sha) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -268,9 +295,9 @@ function applyCompany(db: Database, c: DirCompany, lineSha: string): number {
     if (row) keep.push(row.id);
   }
   // Shipped offices the line no longer has go; the app's own stay.
-  db.query(`DELETE FROM company_offices WHERE company_key = ? AND source = 'shipped'${keep.length ? ` AND id NOT IN (${keep.map(() => "?").join(",")})` : ""}`).run(key, ...keep);
+  const gone = db.query(`DELETE FROM company_offices WHERE company_key = ? AND source = 'shipped'${keep.length ? ` AND id NOT IN (${keep.map(() => "?").join(",")})` : ""}`).run(key, ...keep).changes;
   db.query("UPDATE postings SET office_id = NULL, place_how = '' WHERE office_id IS NOT NULL AND office_id NOT IN (SELECT id FROM company_offices)").run();
-  return keep.length;
+  return { kept: keep.length, removed: gone };
 }
 
 /**
@@ -279,7 +306,7 @@ function applyCompany(db: Database, c: DirCompany, lineSha: string): number {
  * by the caller (start does it right after).
  */
 export function loadDirectory(db: Database, dir: string = DIRECTORY_DIR, now: Date = new Date()): LoadReport {
-  const report: LoadReport = { files: 0, unchanged: 0, companies: 0, offices: 0, skipped: [] };
+  const report: LoadReport = { files: 0, unchanged: 0, companies: 0, offices: 0, removed: 0, skipped: [] };
   if (!existsSync(dir)) return report;
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort()) {
     const text = readFileSync(join(dir, file), "utf8");
@@ -304,11 +331,27 @@ export function loadDirectory(db: Database, dir: string = DIRECTORY_DIR, now: Da
         }
         const lineSha = sha256(line);
         if (known.get(companyKey(c.name)) === lineSha) return;
-        report.offices += applyCompany(db, c, lineSha);
+        const a = applyCompany(db, c, lineSha);
+        report.offices += a.kept;
+        report.removed += a.removed;
         report.companies++;
       });
       db.query("INSERT INTO directory_files (file, sha, loaded_at, lines, skipped) VALUES (?, ?, ?, ?, ?) ON CONFLICT (file) DO UPDATE SET sha = excluded.sha, loaded_at = excluded.loaded_at, lines = excluded.lines, skipped = excluded.skipped").run(file, sha, now.toISOString(), lines, skipped);
     })();
   }
+  // A company that is no longer in any file: what shipped for it goes (the app's own and typed offices never do).
+  if (report.files > report.unchanged || report.removed) {
+    const keys = new Set(loadFiles(dir).map((c) => companyKey(c.name)));
+    db.transaction(() => {
+      for (const r of db.query("SELECT company_key AS k FROM company_directory").all() as { k: string }[]) {
+        if (keys.has(r.k)) continue;
+        db.query("DELETE FROM company_directory WHERE company_key = ?").run(r.k);
+        report.removed += db.query("DELETE FROM company_offices WHERE company_key = ? AND source = 'shipped'").run(r.k).changes;
+      }
+      db.query("UPDATE postings SET office_id = NULL, place_how = '' WHERE office_id IS NOT NULL AND office_id NOT IN (SELECT id FROM company_offices)").run();
+    })();
+  }
+  // Postings that sat on a shipped office that went (or moved) are placed again, from what is left.
+  if (report.removed || report.companies) placePostings(db, now);
   return report;
 }
