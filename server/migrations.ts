@@ -867,6 +867,51 @@ BEGIN
 END;
 `,
   },
+  {
+    // 22.31.3 (ids 31 and 33 are other changes'). Remote facts read from each fully remote posting by patterns (no model), each fact with where it came
+    // from ("posting", "feed", "company", or empty when not stated). `postings.remote_v` is the version of the reading a posting has had (0 = not read yet:
+    // the server reads those in small batches after it starts). Hours are kept as the team's own zone and local minutes, so daylight saving is the platform's.
+    // The person's working day: minutes from midnight, in `work_zone` (empty = the time zone of the home place).
+    id: 32,
+    sql: `
+ALTER TABLE postings ADD COLUMN remote_v INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE remote_facts (
+  posting INTEGER PRIMARY KEY REFERENCES postings(id),
+  version INTEGER NOT NULL,
+  read_at TEXT NOT NULL,
+  area_kind TEXT NOT NULL DEFAULT '',
+  area_codes TEXT NOT NULL DEFAULT '[]',
+  area_source TEXT NOT NULL DEFAULT '',
+  area_text TEXT NOT NULL DEFAULT '',
+  contract TEXT NOT NULL DEFAULT '',
+  contract_source TEXT NOT NULL DEFAULT '',
+  contract_text TEXT NOT NULL DEFAULT '',
+  hours_kind TEXT NOT NULL DEFAULT '',
+  hours_zone TEXT NOT NULL DEFAULT '',
+  hours_from INTEGER,
+  hours_to INTEGER,
+  hours_source TEXT NOT NULL DEFAULT '',
+  hours_text TEXT NOT NULL DEFAULT '',
+  pay_min INTEGER,
+  pay_max INTEGER,
+  pay_currency TEXT NOT NULL DEFAULT '',
+  pay_period TEXT NOT NULL DEFAULT '',
+  pay_by_country INTEGER NOT NULL DEFAULT 0,
+  pay_source TEXT NOT NULL DEFAULT '',
+  pay_text TEXT NOT NULL DEFAULT '',
+  travel_count INTEGER,
+  travel_source TEXT NOT NULL DEFAULT '',
+  travel_text TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT '',
+  kind_source TEXT NOT NULL DEFAULT '',
+  extras TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX postings_remote_v ON postings(remote_v) WHERE closed_at IS NULL;
+ALTER TABLE people ADD COLUMN work_start INTEGER NOT NULL DEFAULT 540;
+ALTER TABLE people ADD COLUMN work_end INTEGER NOT NULL DEFAULT 1050;
+ALTER TABLE people ADD COLUMN work_zone TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

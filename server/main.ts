@@ -12,6 +12,7 @@ import { resolveSocketPath } from "@golem/client/node";
 import { tilesPathFor } from "./map.ts";
 import { PERSON } from "./profile.ts";
 import { LogoFetcher } from "./logos.ts";
+import { RemoteReader } from "./remote.ts";
 
 const port = Number(process.env["NEWMONDAY_PORT"] ?? 4747);
 const file = dataPath();
@@ -51,6 +52,9 @@ logos.start();
 if (process.env["NEWMONDAY_PLACES_BACKGROUND"]?.trim().toLowerCase() !== "off") app.background.start();
 // Candidate employers resolved in the background (22.29.2): the same minute, the same kind of switch.
 if (process.env["NEWMONDAY_EMPLOYERS_BACKGROUND"]?.trim().toLowerCase() !== "off") app.employers.start();
+// The remote facts of the stored postings, read once in small batches so the server answers meanwhile; new postings are picked up every ten minutes.
+const remoteReader = new RemoteReader({ db, now: () => new Date(), everyMs: 10 * 60_000 });
+remoteReader.start();
 let closing = false;
 const close = (): void => {
   if (closing) return;
@@ -58,6 +62,7 @@ const close = (): void => {
   app.night.stop();
   app.hourly.stop();
   logos.stop();
+  remoteReader.stop();
   void app.background.stop();
   void app.employers.stop();
   void server.stop().then(() => {

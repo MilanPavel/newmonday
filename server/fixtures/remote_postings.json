@@ -1,0 +1,62 @@
+[
+  {
+    "id": "eu-eor",
+    "title": "Senior Backend Engineer",
+    "place": "Remote - Europe",
+    "text": "Fictional Works is a fully remote company. We are hiring in Europe. Core hours are 10:00-18:00 CET. Salary: €110,000 - €140,000 per year, depending on your location. You join as an employee through our employer of record partner. We meet in person twice a year for a team retreat. Home office budget of 1000 EUR and a laptop provided. English is our working language."
+  },
+  {
+    "id": "us-contractor",
+    "title": "Data Engineer",
+    "place": "Remote",
+    "text": "Imaginary Data is looking for a data engineer. You must be located in the US or Canada. We work 9am-5pm Eastern. You work as an independent contractor and send an invoice every month. Pay is $90 - $110 per hour. We raised $50 million in funding last year."
+  },
+  {
+    "id": "cz-employee",
+    "title": "Backend vývojář (remote)",
+    "place": "Remote",
+    "text": "Hledáme lidi z Česka nebo Slovenska. Nabízíme pracovní poměr (HPP). Mzda 120 000 – 160 000 Kč měsíčně. Pracujeme asynchronně, bez pevné pracovní doby. Jednou ročně se potkáme na firemním setkání. Příspěvek na home office je samozřejmost. Komunikace v angličtině."
+  },
+  {
+    "id": "silent",
+    "title": "Engineer",
+    "place": "Remote",
+    "text": "We build things. Apply now."
+  },
+  {
+    "id": "worldwide-async",
+    "title": "Platform Engineer",
+    "place": "Worldwide",
+    "text": "Our team is async-first with no fixed hours. Pay: $120k-$170k a year. Remote-first since day one. We provide an equipment budget."
+  },
+  {
+    "id": "us-only",
+    "title": "Product Designer",
+    "place": "Remote (US only)",
+    "text": "Join a small team. Work from anywhere in the country."
+  },
+  {
+    "id": "hybrid-role",
+    "title": "Engineer",
+    "place": "Remote",
+    "text": "This is a hybrid role: three days a week in the office in Berlin."
+  },
+  {
+    "id": "zone-only",
+    "title": "Support Engineer",
+    "place": "Remote",
+    "text": "Our customers are in the US. The team works in US Eastern time, so some overlap with your day is needed."
+  },
+  {
+    "id": "both-contracts",
+    "title": "Writer",
+    "place": "Remote",
+    "text": "We work with employees and contractors in many countries."
+  },
+  {
+    "id": "eu-only-title",
+    "title": "Site Reliability Engineer - EU only",
+    "place": "Remote",
+    "text": "Join our reliability team. 8:00-16:00 UTC+1 core hours. Travel up to 10% of the time."
+  }
+]

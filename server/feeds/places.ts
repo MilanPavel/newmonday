@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { FULL_REMOTE_WORDING, hybridLabel } from "./remoteWording.ts";
 import type { PlaceInput } from "./types.ts";
 
 /** Place classes, nearest first. Each is relative to the person's home. */
@@ -19,7 +20,7 @@ export const EUROPE = new Set(
   "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE GB CH NO IS UA RS BA ME MK AL MD LI".split(" "),
 );
 
-const COUNTRY: Record<string, string> = {
+export const COUNTRY: Record<string, string> = {
   "czech republic": "CZ", czechia: "CZ", germany: "DE", deutschland: "DE", "united states": "US", usa: "US", us: "US", "u.s.": "US",
   "united states of america": "US", "united kingdom": "GB", uk: "GB", england: "GB", scotland: "GB", france: "FR", spain: "ES",
   italy: "IT", poland: "PL", netherlands: "NL", "the netherlands": "NL", ireland: "IE", portugal: "PT", austria: "AT",
@@ -311,8 +312,9 @@ export function classify(sp: StoredPlace, home: Home): { cls: PlaceClass; label:
 /** `classify`, and which reader step decided it. */
 export function classifyVia(sp: StoredPlace, home: Home): { cls: PlaceClass; label: string; via: PlaceVia } {
   let best: { cls: PlaceClass; label: string; via: PlaceVia } = { cls: "unk", label: (sp.text || "?").slice(0, 40), via: "none" };
-  const isRemote = sp.remote === true || (sp.remote === null && REMOTE_WORDING.test(sp.text));
-  if (sp.remote !== true) {
+  // Remote means fully remote: a label that says hybrid is on-site, whatever else it says (see remoteWording.ts).
+  const isRemote = !hybridLabel(`${sp.text} ${sp.title ?? ""}`) && (sp.remote === true || (sp.remote === null && FULL_REMOTE_WORDING.test(sp.text)));
+  if (!(sp.remote === true && isRemote)) {
     for (const p of sp.places) {
       let r: { cls: PlaceClass; label: string };
       if (p.lat === null || p.lon === null) {
