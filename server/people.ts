@@ -41,7 +41,7 @@ export function setRole(db: Database, id: number, role: unknown): void {
 
 /** The paths only an admin may use: the Sources screens and what they change (the Admin part). Run, state and events stay open: Today and the profile read them. */
 export function isAdminPath(path: string, method: string): boolean {
-  if (/^\/api\/(sources|employers|people|companies)(\/|$)/.test(path)) return true;
+  if (/^\/api\/(sources|employers|people|companies|directory)(\/|$)/.test(path)) return true;
   if (/^\/api\/places\/(stats|companies|background|queue|model|hand)$/.test(path)) return true;
   if (/^\/api\/run\/(stop|history|stage\/[a-z]+|job\/\d+|\d+)$/.test(path)) return true;
   return path === "/api/run" && method !== "GET" && method !== "HEAD";

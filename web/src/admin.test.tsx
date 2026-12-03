@@ -60,6 +60,7 @@ describe("the Admin hashes", () => {
       ["#sources/companies", "companies"],
       ["#sources/addresses", "companies"],
       ["#sources/places", "companies"],
+      ["#admin/companies/followed", "companies"],
     ];
     for (const [hash, section] of want) expect(adminSectionOf(hash), hash).toBe(section);
   });
@@ -67,10 +68,13 @@ describe("the Admin hashes", () => {
   test("old and new addresses read the same, and a tab is written under its side entry", () => {
     expect(parseRoute("#sources/feeds/greenhouse")).toEqual(parseRoute("#admin/sources/feeds/greenhouse"));
     expect(parseRoute("#sources").tab).toBe("run");
-    expect(parseRoute("#admin/sources").tab).toBe("overview");
+    expect(parseRoute("#admin/sources").tab).toBe("feeds");
     expect(parseRoute("#admin/companies").tab).toBe("companies");
-    expect(parseRoute("#admin/sources/places").tab).toBe("overview");
-    for (const h of ["#admin/run", "#admin/run/7", "#admin/sources/overview", "#admin/sources/feeds/greenhouse", "#admin/sources/postings/42?scope=europe", "#admin/companies/companies?q=ab", "#admin/companies/addresses", "#admin/companies/places"]) expect(hashOf(parseRoute(h)), h).toBe(h);
+    // the tabs that became the table of sources, and the one that became the directory
+    for (const old of ["#sources/overview", "#sources/sites", "#sources/postings/42", "#admin/sources/overview", "#admin/sources/postings?q=data"]) expect(parseRoute(old).tab, old).toBe("feeds");
+    for (const old of ["#sources/places", "#admin/companies/places", "#sources/companies"]) expect(parseRoute(old).tab, old).toBe("companies");
+    expect(parseRoute("#admin/sources/feeds/site-startupjobs").id).toBe("site-startupjobs");
+    for (const h of ["#admin/run", "#admin/run/7", "#admin/sources", "#admin/sources/feeds/greenhouse", "#admin/sources/feeds/site-startupjobs", "#admin/companies", "#admin/companies?q=ab", "#admin/companies/followed?q=ab", "#admin/companies/addresses"]) expect(hashOf(parseRoute(h)), h).toBe(h);
   });
 });
 

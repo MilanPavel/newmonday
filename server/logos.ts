@@ -151,7 +151,12 @@ export class LogoFetcher {
     }
     const next = this.queue.shift();
     if (!next) return "idle";
-    const got = await this.find(next.key);
+    return this.fillOne(next.key);
+  }
+
+  /** Look for one company's picture now (the slow request gap still holds) and keep what is found, or when none was. */
+  async fillOne(key: string): Promise<"found" | "none"> {
+    const got = await this.find(key);
     const at = this.now().toISOString();
     if (got) {
       this.o.db
@@ -159,10 +164,10 @@ export class LogoFetcher {
           `INSERT INTO company_logos (company_key, mime, image, tried_at, fetched_at) VALUES (?, ?, ?, ?, ?)
            ON CONFLICT (company_key) DO UPDATE SET mime = excluded.mime, image = excluded.image, tried_at = excluded.tried_at, fetched_at = excluded.fetched_at`,
         )
-        .run(next.key, got.mime, got.image, at, at);
+        .run(key, got.mime, got.image, at, at);
       return "found";
     }
-    this.o.db.query("INSERT INTO company_logos (company_key, tried_at) VALUES (?, ?) ON CONFLICT (company_key) DO UPDATE SET tried_at = excluded.tried_at").run(next.key, at);
+    this.o.db.query("INSERT INTO company_logos (company_key, tried_at) VALUES (?, ?) ON CONFLICT (company_key) DO UPDATE SET tried_at = excluded.tried_at").run(key, at);
     return "none";
   }
 
