@@ -30,6 +30,7 @@ import { DEFAULT_HOUR, ensurePerson, profileView, saveProfile } from "./profile.
 import { answerPreparation, cancelPreparation, preparation, relayPreparation, startPreparation, studioOf, waitingCount } from "./studio.ts";
 import { countryName, searchPlaces } from "./feeds/places.ts";
 import { resolveHome, scopeSql } from "./feeds/home.ts";
+import { isAdminPath, listPeople, roleOf, setRole, type Role } from "./people.ts";
 import { KIND_MIN } from "./feeds/prescore.ts";
 import { companies, postings, scopeOf, sources } from "./feeds/queries.ts";
 import { companyRows, feedDetail, feedRows, overview, placesNotRead, postingReasoning, sourcePostings } from "./feeds/pipeline.ts";
@@ -89,6 +90,8 @@ export function stats(db: Database, now: Date = new Date()): Stats {
 const json = (body: unknown, status = 200): Response => Response.json(body, { status });
 
 export type AppDeps = {
+  /** The id of the person using this server, when it is not the first one (`NEWMONDAY_PERSON`): how a member is tried. */
+  person?: number;
   /** What "follow a company" uses to ask the feeds. Tests pass fixtures; the server passes the polite one. */
   http?: Http;
   /** The clock; tests pass a fixed one. */
@@ -594,6 +597,20 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
   const api = async (req: Request, url: URL): Promise<Response> => {
     const path = url.pathname;
     const q = url.searchParams;
+    // The Admin part is for an admin only: a member is refused here, before any of its routes.
+    if (isAdminPath(path, req.method) && roleOf(db, deps.person) !== "admin") return json({ error: "only an admin can use this", role: "member" satisfies Role }, 403);
+    if (path === "/api/people" && req.method === "GET") return json({ people: listPeople(db, deps.person) });
+    const who = /^\/api\/people\/(\d{1,9})$/.exec(path);
+    if (who && (req.method === "PUT" || req.method === "PATCH")) {
+      try {
+        const b = (await body(req)) as { role?: unknown } | null;
+        setRole(db, Number(who[1]), b?.role);
+        return json({ people: listPeople(db, deps.person) });
+      } catch (err) {
+        if (err instanceof Refused) return json({ error: err.message }, err.status);
+        throw err;
+      }
+    }
     const mine = await applications(req, path);
     if (mine) return mine;
     const own = await profile(req, path, q);
@@ -704,9 +721,9 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (path === "/api/health") return json({ ok: true, researcher: researcherState(db) });
     if (path === "/api/me") {
       const me = db.query("SELECT id, name, home_place AS homePlace, scope FROM people ORDER BY id LIMIT 1").get();
-      return json({ me: me ?? null });
+      return json({ me: me ?? null, role: roleOf(db, deps.person) });
     }
-    if (path === "/api/stats") return json(stats(db, now()));
+    if (path === "/api/stats") return json({ ...stats(db, now()), role: roleOf(db, deps.person) });
     const logo = /^\/api\/logo\/([^/]+)$/.exec(path);
     if (logo) return serveLogo(db, logo[1]!);
     if (path === "/api/map") return json(mapInfo(db, deps.tilesFile));

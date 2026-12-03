@@ -107,11 +107,11 @@ export function StartScreen({ view, onSaved, onLast }: { view: ProfileView | nul
       const first = await saveAndStart({ home: place || proposed, scope, profile: shown, ...(experience.entries.length || experience.skills.length ? { experience } : {}) }, start);
       onSaved();
       if (start && first && !first.started) {
-        setProblem(`Your profile is saved. The first search did not start: ${first.why || "the server did not say why"}. You can start it from Sources, Run.`);
+        setProblem(`Your profile is saved. The first search did not start: ${first.why || "the server did not say why"}. You can start it from Admin, Runs and log.`);
         setSaving(false);
         return;
       }
-      window.location.hash = start ? "#sources" : "#today";
+      window.location.hash = start ? "#admin/run" : "#today";
     } catch (err) {
       setProblem(err instanceof Error ? err.message : String(err));
     }

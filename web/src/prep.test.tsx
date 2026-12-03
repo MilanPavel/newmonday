@@ -68,7 +68,7 @@ beforeEach(() => {
     if (url === "/api/applications" && method === "PATCH") return Response.json({});
     if ((m = /^\/api\/applications\/(\d+)$/.exec(url)) && method === "PATCH") return Response.json({ today: "2026-11-30", applications: [] });
     if (url === "/api/applications") return Response.json({ today: "2026-11-30", applications: [] });
-    return Response.json({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", feedsList: [] });
+    return Response.json({ role: "admin", read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", feedsList: [] });
   }));
   window.location.hash = "";
 });

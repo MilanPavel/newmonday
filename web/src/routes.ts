@@ -5,11 +5,11 @@ export const NAV = [
   { key: "prep", label: "Interview prep", title: "Interview prep" },
 ] as const;
 
-/** Sources and Profile sit at the right of the header: always one click away, out of the morning's path. */
-export const SIDE = [
-  { key: "sources", label: "Sources", title: "Sources" },
-  { key: "profile", label: "Profile", title: "Profile" },
-] as const;
+/** Profile sits at the right of the header: always one click away, out of the morning's path. */
+export const SIDE = [{ key: "profile", label: "Profile", title: "Profile" }] as const;
+
+/** The Admin part (Health, Sources, Companies, Runs and log, People). An admin reaches it from the pill in the header; the old `#sources…` links lead into it. */
+export const ADMIN = { key: "admin", label: "Admin", title: "Admin" } as const;
 
 export const ROUTES = [...NAV, ...SIDE] as const;
 
@@ -19,7 +19,7 @@ export const START = { key: "start", label: "Start", title: "Start with your CV.
 /** The application studio of one posting, `#studio/12`. It is not in the nav: a match or a card leads to it. */
 export const STUDIO = { key: "studio", label: "Application studio", title: "Application studio" } as const;
 
-export type RouteKey = (typeof ROUTES)[number]["key"] | typeof START.key | typeof STUDIO.key;
+export type RouteKey = (typeof ROUTES)[number]["key"] | typeof START.key | typeof STUDIO.key | typeof ADMIN.key;
 
 export const DEFAULT_ROUTE: RouteKey = "today";
 
@@ -29,7 +29,7 @@ export function routeOf(hash: string): RouteKey {
   if (key === START.key) return START.key;
   if (prepRouteOf(hash).kind !== "list") return "prep";
   if (studioOf(hash) !== null) return STUDIO.key;
-  if (/^sources[/?]/.test(key)) return "sources";
+  if (/^(sources|admin)([/?]|$)/.test(key)) return ADMIN.key;
   if (matchOf(hash) !== null) return "today";
   return ROUTES.find((r) => r.key === key)?.key ?? DEFAULT_ROUTE;
 }
@@ -99,4 +99,4 @@ export const packHash = (r: { kind: "card"; application: number } | { kind: "usu
 export const drillHash = (r: { kind: "card"; application: number } | { kind: "usual" }, ask: "" | "/new" | `/q/${number}` = ""): string => `${packHash(r)}/drill${ask}`;
 
 /** The nav item a route lights up: the studio belongs to Today. */
-export const NAV_OF: Record<RouteKey, RouteKey | null> = { today: "today", pipeline: "pipeline", prep: "prep", sources: "sources", profile: "profile", studio: "today", start: null };
+export const NAV_OF: Record<RouteKey, RouteKey | null> = { today: "today", pipeline: "pipeline", prep: "prep", profile: "profile", studio: "today", start: null, admin: "admin" };

@@ -1,11 +1,11 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { fetchMatch, fetchToday, followNight, type Night, type Stats, type Today, type TodayMatch } from "./api.ts";
-import { BriefCard, NeedsYou, Problems } from "./brief-card.tsx";
+import { BriefCard, NeedsYou } from "./brief-card.tsx";
 import { fetchRunBrief } from "./first-api.ts";
 import { MatchesPane, type Opened } from "./matches-pane.tsx";
 import { NightLine } from "./night-line.tsx";
 import { matchOf } from "./routes.ts";
-import { dateLine, dayWords, hourText, message, nightWhen, plural, problems, stageProblems } from "./words.ts";
+import { dateLine, dayWords, hourText, message, nightWhen, plural } from "./words.ts";
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -158,7 +158,6 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
   const first = today.log.length === 0 && !running;
   const brief = today.brief;
   const staleBrief = today.brief && new Date(today.brief.at).toDateString() !== now.toDateString();
-  const troubles = last ? (stageProblems(last) ?? problems(last)).filter((p) => !(p.golem && !today.golem.available)) : [];
   const openMatch = (m: TodayMatch, from: HTMLElement | null) => setOpened({ id: m.posting, hint: `${m.title}, ${m.company}`, from });
   // The server says how old the data is in one line; only a warning belongs on the page (older than, or sources that need a look).
   const fresh = today.fresh ?? "";
@@ -184,7 +183,7 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
     body = brief.text ? <Linked text={brief.text} top={today.top} onOpen={openMatch} /> : null;
   } else {
     headline = "No brief this morning.";
-    body = last && last.status === "failed" ? "The last night failed before golem could write one. What went wrong is below." : last ? "The last night scored nothing, so golem had nothing to write about." : "No night has scored anything yet.";
+    body = last && last.status === "failed" ? "The last night failed before golem could write one." : last ? "The last night scored nothing, so golem had nothing to write about." : "No night has scored anything yet.";
   }
 
   const card = (heading: "h1" | "p", fold = false): ReactNode => (
@@ -196,12 +195,7 @@ export function TodayScreen({ stats, onChange }: { stats: Stats; onChange: () =>
         stale={staleBrief && today.brief ? `brief of ${dayWords(today.brief.at)}` : null}
         body={body}
         fold={fold && !first && !!brief}
-        night={
-          <>
-            <NightLine live={live} last={last} hour={today.hour} first={first} now={now} problems={troubles.length} missed={running ? null : missed} />
-            {!running && last ? <Problems list={troubles} /> : null}
-          </>
-        }
+        night={<NightLine live={live} last={last} hour={today.hour} first={first} now={now} missed={running ? null : missed} />}
         notes={
           <>
             {missing !== null ? (

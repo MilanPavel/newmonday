@@ -2,7 +2,7 @@
 import { vi } from "vitest";
 import type { Area, AreaPosting, Bounds, BatchView, McpState, MatchDetail, MatchRow, Night, SearchView, Today, TodayMatch } from "./api.ts";
 
-export const STATS = { read: 900, inArea: 120, yourKind: 40, matches: 3, needsYou: 2, applications: 0, feeds: 9, snapshot: "2026-11-30T10:00:00Z", scope: "europe", home: "Gent, Belgium", nightHour: 5, nextNight: new Date(Date.now() + 3 * 3600_000 + 30_000).toISOString() };
+export const STATS = { role: "admin", read: 900, inArea: 120, yourKind: 40, matches: 3, needsYou: 2, applications: 0, feeds: 9, snapshot: "2026-11-30T10:00:00Z", scope: "europe", home: "Gent, Belgium", nightHour: 5, nextNight: new Date(Date.now() + 3 * 3600_000 + 30_000).toISOString() };
 export const ONBOARDED = { onboarded: true, home: { place: "Gent, Belgium", scope: "europe", radiusKm: 30, readable: true }, profile: { roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [] }, cv: null, wishes: "", night: { budget: 20, hour: 2 } };
 
 export const match = (posting: number, o: Partial<TodayMatch> = {}): TodayMatch => ({ posting, title: `Data Engineer ${posting}`, company: `Acme ${posting}`, place: "Gent", score: 91 - posting, verdict: "strong", state: "new", ...o });

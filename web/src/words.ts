@@ -67,6 +67,17 @@ export function nightWhen(iso: string, now: Date): string {
   return when(iso);
 }
 
+/** When the data was last read, for the header: "today 12:52", "yesterday 12:52", else the date; "not read yet" when it never was. */
+export function updatedWhen(iso: string | null, now: Date): string {
+  if (!iso) return "not read yet";
+  const d = new Date(iso);
+  if (Number.isNaN(+d)) return "not read yet";
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const k = dayKey(d);
+  return k === dayKey(now) ? `today ${clock(d)}` : k === dayKey(yesterday) ? `yesterday ${clock(d)}` : when(iso);
+}
+
 /** The country of a home place ("Brno, Czechia" gives "Czechia"), else null. */
 export const countryOf = (home: string): string | null => {
   const parts = home.split(",").map((s) => s.trim()).filter(Boolean);

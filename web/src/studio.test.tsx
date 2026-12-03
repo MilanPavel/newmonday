@@ -6,7 +6,7 @@ import { STAGES, type Application, type PrepStatus, type PrepView, type StudioIn
 import { App } from "./app.tsx";
 import { safeHref } from "./studio.tsx";
 
-const STATS = { read: 900, inArea: 120, yourKind: 40, matches: 3, needsYou: 1, applications: 1, feeds: 9, snapshot: "2026-11-30T10:00:00Z", scope: "near", home: "Brno, Czechia" };
+const STATS = { role: "admin", read: 900, inArea: 120, yourKind: 40, matches: 3, needsYou: 1, applications: 1, feeds: 9, snapshot: "2026-11-30T10:00:00Z", scope: "near", home: "Brno, Czechia" };
 const ONBOARDED = { onboarded: true, home: { place: "Brno, Czechia", scope: "near", radiusKm: 30, readable: true }, profile: { roles: [], skills: [], years: 0, languages: [], wishes: [], avoid: [] }, cv: { name: "cv.txt", chars: 400 }, wishes: "" };
 
 const DRAFT = {

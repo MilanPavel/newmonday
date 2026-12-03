@@ -57,7 +57,7 @@ beforeEach(() => {
         else if (method === "DELETE") apps = apps.filter((a) => a.id !== id);
         return board();
       }
-      return Response.json({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 2, applications: apps.length, feeds: 0, snapshot: null, scope: "near" });
+      return Response.json({ role: "admin", read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 2, applications: apps.length, feeds: 0, snapshot: null, scope: "near" });
     }),
   );
   window.location.hash = "#pipeline";

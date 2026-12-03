@@ -851,7 +851,7 @@ describe("the line under the list: search", () => {
     fake.mcp = { mcp: mcpState({ sites: [{ id: "startupjobs", name: "StartupJobs.cz", enabled: false, remainingToday: 6, searchedToday: 0 }, { id: "hitprace", name: "Hitprace.cz", enabled: false, remainingToday: 6, searchedToday: 0 }] }), search: null };
     await shown();
     const note = await screen.findByText(/Every job site is switched off/);
-    expect(within(note.closest("p")!).getByRole("link", { name: "Open Sources" }).getAttribute("href")).toBe("#sources");
+    expect(within(note.closest("p")!).getByRole("link", { name: "Open Sources" }).getAttribute("href")).toBe("#admin/sources/sites");
   });
 
   test("a refused search says why", async () => {

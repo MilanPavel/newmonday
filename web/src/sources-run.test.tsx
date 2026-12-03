@@ -45,7 +45,7 @@ beforeEach(() => {
       if (key === "POST /api/run/stop") return Response.json({ ok: true, note: "the run stops after this step" });
       if (key.startsWith("POST /api/run")) return Response.json({ run: state.run }, { status: 202 });
       if (url.pathname.startsWith("/api/sources")) return Response.json({ error: "not in this test" }, { status: 500 });
-      return Response.json({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near" });
+      return Response.json({ role: "admin", read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near" });
     }),
   );
 });
@@ -76,14 +76,11 @@ const nothingBroken = () => {
 };
 
 describe("Sources, the Run tab", () => {
-  test("is the first tab and the one a bare #sources opens", async () => {
+  test("Runs and log is the page the old bare #sources opens; it has no tabs, and the side list lights it", async () => {
     open("#sources", NOTHING);
-    const tabs = await screen.findByRole("navigation", { name: "Sources sections" });
-    const links = within(tabs).getAllByRole("link");
-    expect(links[0]?.textContent).toBe("Run");
-    expect(links[0]?.getAttribute("aria-current")).toBe("true");
-    expect(links[1]?.textContent).toBe("Places");
-    expect(links[2]?.textContent).toContain("Overview");
+    expect((await screen.findByRole("heading", { level: 1, name: "Runs and log" })).textContent).toBe("Runs and log");
+    expect(screen.queryByRole("navigation", { name: /sections/ })).toBeNull();
+    expect(within(screen.getByRole("navigation", { name: "Admin" })).getByRole("link", { name: "Runs and log" }).getAttribute("aria-current")).toBe("page");
     expect(await screen.findByRole("heading", { name: /Next run/ })).toBeTruthy();
   });
 
@@ -328,13 +325,13 @@ describe("Sources, the Run tab", () => {
     expect(within(table).getByText("refused")).toBeTruthy();
     expect(within(table).getByText(/✗ scoring failed/)).toBeTruthy();
     const link = within(table).getAllByRole("link", { name: /^(today|yesterday|\d)/ })[1]!;
-    expect(link.getAttribute("href")).toBe("#sources/run/7");
+    expect(link.getAttribute("href")).toBe("#admin/run/7");
     window.location.hash = "#sources/run/7";
     act(() => void window.dispatchEvent(new HashChangeEvent("hashchange")));
     expect(await screen.findByRole("heading", { name: /^Run of / })).toBeTruthy();
     expect(within(row(4)).getByText("Scoring failed: golem did not answer.")).toBeTruthy();
     expect(span(1, "4 of 5 read")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to the run" }).getAttribute("href")).toBe("#sources");
+    expect(screen.getByRole("link", { name: "Back to the run" }).getAttribute("href")).toBe("#admin/run");
     expect(within(row(4)).queryByRole("button", { name: /again/ })).toBeNull();
     await audit(container);
   });
@@ -432,17 +429,17 @@ describe("what is happening", () => {
     expect(within(screen.getByRole("log", { name: "What is happening" })).getByText("Greenhouse boards: 9120 open, 61 new")).toBeTruthy();
   });
 
-  test("the header pill says what runs, on any page, and a click opens Sources, Run; idle it keeps the next sweep", async () => {
+  test("the header pill says what runs, on any page, and a click opens Admin, Runs and log; idle it says when the data was updated", async () => {
     state = LIVE;
     window.location.hash = "#profile";
     const { unmount } = render(<App />);
     const pill = await screen.findByText("running · scoring · 2/20");
-    expect(pill.closest("a")?.getAttribute("href")).toBe("#sources");
-    expect(screen.queryByText(/next sweep/)).toBeNull();
+    expect(pill.closest("a")?.getAttribute("href")).toBe("#admin/run");
+    expect(screen.queryByText(/^updated/)).toBeNull();
     unmount();
     state = NOTHING;
     render(<App />);
-    expect(await screen.findByText(/next sweep/)).toBeTruthy();
+    expect(await screen.findByText(/^updated/)).toBeTruthy();
     expect(screen.queryByText(/^running/)).toBeNull();
   });
 });

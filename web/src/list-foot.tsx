@@ -1,4 +1,5 @@
 import type { BatchItem, BatchView, McpState, SearchView, SiteRun } from "./api.ts";
+import { useIsAdmin } from "./role.ts";
 import { fmt, plural } from "./words.ts";
 
 const ITEM_MARK: Record<BatchItem["status"], string> = { queued: "·", text: "…", scoring: "…", done: "✓", failed: "✗", canceled: "–" };
@@ -115,6 +116,7 @@ type Props = {
  * profile, golem not available, a search under way, the day's cap of searches reached. The button is never disabled.
  */
 export function ListFoot(p: Props) {
+  const admin = useIsAdmin();
   const searching = p.search?.state === "running";
   const sites = p.mcp?.sites ?? [];
   const on = sites.filter((s) => s.enabled);
@@ -145,9 +147,11 @@ export function ListFoot(p: Props) {
           </p>
         ) : null}
         {sites.length > 0 && on.length === 0 ? (
-          <p className="t-fnote">
-            Every job site is switched off. <a href="#sources">Open Sources</a>.
-          </p>
+          admin ? (
+            <p className="t-fnote">
+              Every job site is switched off. <a href="#admin/sources/sites">Open Sources</a>.
+            </p>
+          ) : null
         ) : capped && !p.search ? (
           <p className="t-fnote">Today&apos;s searches are used up on every job site ({p.mcp!.cap} a site). They start again tomorrow.</p>
         ) : null}

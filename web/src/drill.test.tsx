@@ -106,7 +106,7 @@ beforeEach(() => {
     if (url === "/api/prep/drills/5/stop") return Response.json({ stopped: true });
     if (url === "/api/stories") return Response.json({ stories: [], draft: { state: "idle", error: null, added: 0, startedAt: null }, golem });
     if (url === "/api/applications") return Response.json({ today: "2026-11-30", applications: [{ id: 10, posting: 7, pack: { id: 1 } }] });
-    return Response.json({ read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", feedsList: [] });
+    return Response.json({ role: "admin", read: 0, inArea: 0, yourKind: 0, matches: 0, needsYou: 0, applications: 0, feeds: 0, snapshot: null, scope: "near", feedsList: [] });
   }));
   window.location.hash = "";
 });
