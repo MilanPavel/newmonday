@@ -3,6 +3,7 @@ import { BgLoop, realClock, Stopped, type Clock } from "./bgLoop.ts";
 import type { Activity } from "./activity.ts";
 import { countryName, km } from "./feeds/places.ts";
 import { cached, geocode, GeoError, geocoderSetting, type Geocoder } from "./geocode.ts";
+import { shippedSite } from "./directory.ts";
 import { lookupOsm, osmKnown } from "./osm.ts";
 import { rankPairs, type RankedPair } from "./placeRank.ts";
 import { addressQuery, CITY_KM, cityKey, mergeOffices, officesIn, placePostings } from "./placing.ts";
@@ -175,7 +176,9 @@ export class PlacesBackground extends BgLoop {
   }
 
   private website(c: string): string {
-    return (this.d.db.query("SELECT website FROM company_facts WHERE company_key = ?").get(c) as { website: string } | null)?.website ?? "";
+    const own = (this.d.db.query("SELECT website FROM company_facts WHERE company_key = ?").get(c) as { website: string } | null)?.website ?? "";
+    // The site that came with the app is used until the app has found one itself.
+    return own || shippedSite(this.d.db, c);
   }
 
   /** Has the company an office in this city already (from any source)? */

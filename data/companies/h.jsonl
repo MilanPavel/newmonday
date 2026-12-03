@@ -1,0 +1,3 @@
+{"id":"harvey","name":"Harvey","aliases":[],"site":"","jobs":{"system":"ashby","slug":"harvey"},"offices":[],"logo":null}
+{"id":"hellofresh","name":"HelloFresh","aliases":[],"site":"hellofresh.com","jobs":{"system":"greenhouse","slug":"hellofresh"},"offices":[{"city":"Berlin","cc":"DE","street":"","lat":52.52843,"lon":13.41556,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"hugging-face","name":"Hugging Face","aliases":[],"site":"huggingface.co","jobs":{"system":"workable","slug":"huggingface"},"offices":[{"city":"Paris","cc":"FR","street":"","lat":48.85667,"lon":2.35222,"from":"wikidata","checked":"2026-12-03"}],"logo":null}

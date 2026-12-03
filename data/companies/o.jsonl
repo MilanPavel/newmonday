@@ -1,0 +1,6 @@
+{"id":"octopus-energy","name":"Octopus Energy","aliases":[],"site":"octopusenergy.group","jobs":{"system":"lever","slug":"octoenergy"},"offices":[{"city":"London","cc":"GB","street":"","lat":51.50722,"lon":-0.1275,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"okta","name":"Okta","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"okta"},"offices":[],"logo":null}
+{"id":"openai","name":"OpenAI","aliases":[],"site":"openai.com","jobs":{"system":"ashby","slug":"openai"},"offices":[{"city":"San Francisco","cc":"US","street":"","lat":37.76222,"lon":-122.41472,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"oura","name":"Oura","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"oura"},"offices":[],"logo":null}
+{"id":"outreach","name":"Outreach","aliases":[],"site":"","jobs":{"system":"lever","slug":"outreach"},"offices":[],"logo":null}
+{"id":"oyster","name":"Oyster","aliases":[],"site":"","jobs":{"system":"ashby","slug":"oyster"},"offices":[],"logo":null}

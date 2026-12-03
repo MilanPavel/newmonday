@@ -912,6 +912,33 @@ ALTER TABLE people ADD COLUMN work_end INTEGER NOT NULL DEFAULT 1050;
 ALTER TABLE people ADD COLUMN work_zone TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    // The company directory that ships with the app (22.31.6): the facts of the files in data/companies, kept apart from what the app found itself.
+    id: 33,
+    sql: `
+CREATE TABLE company_directory (
+  company_key TEXT PRIMARY KEY,
+  id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  aliases TEXT NOT NULL DEFAULT '[]',
+  site TEXT NOT NULL DEFAULT '',
+  jobs_system TEXT NOT NULL DEFAULT '',
+  jobs_slug TEXT NOT NULL DEFAULT '',
+  logo_url TEXT NOT NULL DEFAULT '',
+  logo_sha TEXT NOT NULL DEFAULT '',
+  line_sha TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE directory_files (
+  file TEXT PRIMARY KEY,
+  sha TEXT NOT NULL,
+  loaded_at TEXT NOT NULL,
+  lines INTEGER NOT NULL DEFAULT 0,
+  skipped INTEGER NOT NULL DEFAULT 0
+);
+-- An office that came with the app has source 'shipped'; shipped_from keeps where the file said it came from (the licence).
+ALTER TABLE company_offices ADD COLUMN shipped_from TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */

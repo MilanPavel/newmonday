@@ -1,0 +1,10 @@
+{"id":"pagerduty","name":"PagerDuty","aliases":[],"site":"pagerduty.com","jobs":{"system":"greenhouse","slug":"pagerduty"},"offices":[{"city":"San Francisco","cc":"US","street":"","lat":37.775,"lon":-122.41944,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"palantir","name":"Palantir","aliases":[],"site":"","jobs":{"system":"lever","slug":"palantir"},"offices":[],"logo":null}
+{"id":"perplexity","name":"Perplexity","aliases":[],"site":"","jobs":{"system":"ashby","slug":"perplexity"},"offices":[],"logo":null}
+{"id":"pinecone","name":"Pinecone","aliases":[],"site":"","jobs":{"system":"ashby","slug":"pinecone"},"offices":[],"logo":null}
+{"id":"pinterest","name":"Pinterest","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"pinterest"},"offices":[],"logo":null}
+{"id":"planetscale","name":"PlanetScale","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"planetscale"},"offices":[],"logo":null}
+{"id":"pleo","name":"Pleo","aliases":[],"site":"","jobs":{"system":"ashby","slug":"pleo"},"offices":[],"logo":null}
+{"id":"posthog","name":"PostHog","aliases":[],"site":"","jobs":{"system":"ashby","slug":"posthog"},"offices":[],"logo":null}
+{"id":"prefect","name":"Prefect","aliases":[],"site":"","jobs":{"system":"ashby","slug":"prefect"},"offices":[],"logo":null}
+{"id":"pure-storage","name":"Pure Storage","aliases":[],"site":"purestorage.com","jobs":{"system":"greenhouse","slug":"purestorage"},"offices":[{"city":"Mountain View","cc":"US","street":"","lat":37.39278,"lon":-122.04194,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
