@@ -6,6 +6,7 @@ import { classifyVia, readPlaces, readText, stepOf, type Place, type PlaceStep, 
 import { streetAddressIn } from "../placing.ts";
 import { noteFeedLogo } from "../logos.ts";
 import { prescore } from "./prescore.ts";
+import { settleRemote } from "./remoteWording.ts";
 import type { FeedPosting, Followed } from "./types.ts";
 import type { ValidatorStore } from "./http.ts";
 
@@ -43,10 +44,12 @@ export const dedupKey = (company: string, title: string, place: string): string 
 /** The key's company and title part, for a `LIKE` over every place: a search may spell the place another way than the feed. It holds only letters, digits, spaces and "|", so nothing in it is a wildcard. */
 export const dedupPrefix = (company: string, title: string): string => `${norm(company)}|${norm(title)}|%`;
 
-export const stored = (p: Pick<FeedPosting, "place"> & { title?: string }): { sp: StoredPlace; unread: string[]; fromFeed: boolean } => {
+export const stored = (p: Pick<FeedPosting, "place"> & { title?: string; text?: string }): { sp: StoredPlace; unread: string[]; fromFeed: boolean } => {
   const read = readPlaces(p.place);
+  // Remote means fully remote (remoteWording.ts): a posting that asks for office days is stored as not remote.
+  const remote = settleRemote({ flag: p.place.remote, place: p.place.text, title: p.title ?? "", text: p.text ?? "", hasCity: read.places.some((x) => x.city) });
   return {
-    sp: { text: p.place.text, places: read.places, remote: p.place.remote, scopeHint: scopeHintOf(p.place), ccHint: p.place.ccHint ?? null, title: p.title },
+    sp: { text: p.place.text, places: read.places, remote, scopeHint: scopeHintOf(p.place), ccHint: p.place.ccHint ?? null, title: p.title },
     unread: read.unread,
     fromFeed: read.fromFeed === true,
   };
@@ -65,20 +68,23 @@ export type UpsertResult = "added" | "seen" | "duplicate";
  * A posting seen again gets its last_seen and run, and opens again if it had been closed.
  */
 export function upsertPosting(db: Database, p: FeedPosting, source: string, run: number, now: string, person: Person): UpsertResult {
-  const { sp, unread, fromFeed } = stored(p);
+  const known = db.query("SELECT id, text FROM postings WHERE feed = ? AND feed_id = ?").get(p.feed, p.feedId) as { id: number; text: string } | null;
+  // The description may have come from an earlier read or a detail call: it counts for the remote reading even when this list call has none.
+  const { sp, unread, fromFeed } = stored({ ...p, text: p.text || known?.text || "" });
   const { cls, label, step } = classified(sp, person, fromFeed);
   const key = dedupKey(p.company, p.title, p.place.text);
   const address = (p.place.address?.trim() || streetAddressIn(p.place.text)).slice(0, 200);
   const refresh = { now, run };
   if (p.logo) noteFeedLogo(db, p.company, p.logo);
 
-  const byId = db.query("SELECT id FROM postings WHERE feed = ? AND feed_id = ?").get(p.feed, p.feedId) as { id: number } | null;
+  const byId = known;
   if (byId) {
     db.query(
       `UPDATE postings SET title = ?, url = ?, posted_at = ?, place_raw = ?, places = ?, remote = ?, scope_hint = ?, cc_hint = ?, unread = ?,
          place_label = ?, scope_class = ?, place_step = ?, place_address = ?, prescore = ?, dedup_key = ?, last_seen = ?, last_run = ?, closed_at = NULL, missed = 0,
+         remote_v = CASE WHEN title <> ? OR place_raw <> ? OR (? <> '' AND text <> ?) THEN 0 ELSE remote_v END,
          text = CASE WHEN ? <> '' THEN ? ELSE text END, text_from = CASE WHEN ? <> '' THEN 'list' ELSE text_from END WHERE id = ?`,
-    ).run(p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, step, address, prescore(p.title, person.roles), key, refresh.now, refresh.run, p.text ?? "", p.text ?? "", p.text ?? "", byId.id);
+    ).run(p.title, p.url, p.postedAt, sp.text, JSON.stringify(sp.places), flag(sp.remote), JSON.stringify(sp.scopeHint), sp.ccHint, JSON.stringify(unread), label, cls, step, address, prescore(p.title, person.roles), key, refresh.now, refresh.run, p.title, sp.text, p.text ?? "", p.text ?? "", p.text ?? "", p.text ?? "", p.text ?? "", byId.id);
     return "seen";
   }
   const twin = db.query("SELECT id FROM postings WHERE dedup_key = ? AND feed <> ? AND owner IS NULL LIMIT 1").get(key, p.feed) as { id: number } | null;
@@ -133,13 +139,14 @@ export function markMissing(db: Database, feed: string, source: string | null, r
   })();
 }
 
-/** `L2` is the version of the label wording: change it and every label is made again. */
-const signature = (p: Person) => `L3|${p.cc}|${p.lat}|${p.lon}|${p.roles.join(",")}|${p.radiusKm ?? ""}`;
+/** `L4` is the version of the label wording (4: remote means fully remote): change it and every label is made again. */
+const signature = (p: Person) => `L4|${p.cc}|${p.lat}|${p.lon}|${p.roles.join(",")}|${p.radiusKm ?? ""}`;
 
 /** Classify every posting again (class, label, pre-score) for the person's home and roles. Cheap: nothing is fetched. */
-export function reclassifyAll(db: Database, person: Person): number {
+export function reclassifyAll(db: Database, person: Person, ids?: number[]): number {
   type Row = { id: number; title: string; place_raw: string; places: string; remote: number | null; scope_hint: string; cc_hint: string | null };
-  const rows = db.query("SELECT id, title, place_raw, places, remote, scope_hint, cc_hint FROM postings").all() as Row[];
+  const cols = "SELECT id, title, place_raw, places, remote, scope_hint, cc_hint FROM postings";
+  const rows = (ids ? db.query(`${cols} WHERE id IN (${ids.map(() => "?").join(",")})`).all(...ids) : db.query(cols).all()) as Row[];
   const upd = db.query("UPDATE postings SET place_label = ?, scope_class = ?, place_step = ?, prescore = ? WHERE id = ?");
   db.transaction(() => {
     for (const r of rows) {

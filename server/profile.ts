@@ -5,6 +5,7 @@ import { isScope, resolveHome, SCOPES } from "./feeds/home.ts";
 import { gazetteer, NEAR_KM, readText } from "./feeds/places.ts";
 import { syncHome } from "./feeds/store.ts";
 import { DEFAULT_SEARCHES, MAX_SEARCHES } from "./mcp.ts";
+import { workingDaySets, workingDayView } from "./workingDay.ts";
 
 /** What golem's `intake` returns and what the person confirms: the lists are free text, one short phrase each. */
 export type Profile = {
@@ -119,6 +120,8 @@ export type ProfileView = {
   experience: CvEvidence;
   /** Privacy: true keeps the employers' names in what golem gets of the experience; the default removes them. */
   sendEmployers: boolean;
+  /** The person's working day, for the hours a remote team shares with it: "09:00" to "17:30" in a time zone (the home's until they choose one). */
+  workingDay: { start: string; end: string; timeZone: string; timeZoneIsDefault: boolean };
 };
 
 const readEvidence = (json: string): CvEvidence => {
@@ -131,7 +134,7 @@ const readEvidence = (json: string): CvEvidence => {
 
 export function profileView(db: Database): ProfileView {
   const row = stored(db);
-  if (!row) return { onboarded: false, home: { place: "", scope: "near", radiusKm: NEAR_KM, readable: false, lat: null, lon: null }, profile: EMPTY_PROFILE, version: { n: 0, savedAt: null, old: 0 }, cv: null, wishes: "", night: { budget: DEFAULT_BUDGET, hour: DEFAULT_HOUR, mcpSearches: DEFAULT_SEARCHES }, experience: EMPTY_CV, sendEmployers: false };
+  if (!row) return { onboarded: false, home: { place: "", scope: "near", radiusKm: NEAR_KM, readable: false, lat: null, lon: null }, profile: EMPTY_PROFILE, version: { n: 0, savedAt: null, old: 0 }, cv: null, wishes: "", night: { budget: DEFAULT_BUDGET, hour: DEFAULT_HOUR, mcpSearches: DEFAULT_SEARCHES }, experience: EMPTY_CV, sendEmployers: false, workingDay: workingDayView(db) };
   const at = readText(row.place, gazetteer()).places.find((p) => p.lat !== null && p.lon !== null);
   const old = (db.query("SELECT COUNT(*) AS n FROM matches m JOIN postings p ON p.id = m.posting WHERE m.person = ? AND m.state = 'new' AND p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = m.person) AND m.profile_version <> ?").get(PERSON, row.version) as { n: number }).n;
   // One place for skills: the rows are shown, and the plain list is their names (a list-only skill is a "basics" row).
@@ -146,6 +149,7 @@ export function profileView(db: Database): ProfileView {
     night: { budget: row.nightBudget, hour: row.nightHour, mcpSearches: row.mcpSearches },
     experience: one.cv,
     sendEmployers: row.sendEmployers === 1,
+    workingDay: workingDayView(db),
   };
 }
 
@@ -205,6 +209,9 @@ export function saveProfile(db: Database, body: unknown, now: Date): Saved {
     sets.push("send_employers = ?");
     args.push(body["sendEmployers"] ? 1 : 0);
   }
+  const day = workingDaySets(db, body["workingDay"]);
+  sets.push(...day.sets);
+  args.push(...day.args);
   // The profile and the CV's skill rows are one list: the profile's `skills` are the rows' names, and a name without a row gets one.
   const given = body["profile"] !== undefined ? readProfile(body["profile"], true) : null;
   const givenCv = body["experience"] !== undefined ? readCv(body["experience"], true) : null;

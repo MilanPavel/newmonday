@@ -313,7 +313,7 @@ export async function postingText(db: Database, http: Http | undefined, row: Pic
   if (!adapter?.detail || !http || !row.feedId) return "";
   try {
     const text = toPlainText(await adapter.detail({ feedId: row.feedId, source: row.source, url: row.url }, http));
-    db.query("UPDATE postings SET text = ?, text_from = ? WHERE id = ?").run(text, text ? "detail" : "none", row.id);
+    db.query("UPDATE postings SET text = ?, text_from = ?, remote_v = 0 WHERE id = ?").run(text, text ? "detail" : "none", row.id);
     return text;
   } catch {
     db.query("UPDATE postings SET text_from = 'none' WHERE id = ?").run(row.id);

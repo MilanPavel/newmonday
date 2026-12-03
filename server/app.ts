@@ -26,6 +26,7 @@ import { golemInfo } from "./golem/state.ts";
 import { researcherState } from "./researcher.ts";
 import { cancelRun, relayRun, runRow, startIntake, type RunOut } from "./intake.ts";
 import { dismissedPostings, postingsInArea, readAreaQuery, refreshEstimates } from "./area.ts";
+import { readRemoteQuery, remoteFactsOf, remoteList } from "./remote.ts";
 import { DEFAULT_HOUR, ensurePerson, profileView, saveProfile } from "./profile.ts";
 import { answerPreparation, cancelPreparation, preparation, relayPreparation, startPreparation, studioOf, waitingCount } from "./studio.ts";
 import { countryName, searchPlaces } from "./feeds/places.ts";
@@ -708,6 +709,20 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
         if (err instanceof Refused) return json({ error: err.message }, err.status);
         throw err;
       }
+    }
+    // The Remote view: the fully remote postings with the facts each states, and the four filters (canHire, together, employee, pay).
+    if (path === "/api/remote") {
+      try {
+        return json(remoteList(db, readRemoteQuery(q), now()));
+      } catch (err) {
+        if (err instanceof Refused) return json({ error: err.message }, err.status);
+        throw err;
+      }
+    }
+    const remoteOne = /^\/api\/remote\/(\d{1,9})$/.exec(path);
+    if (remoteOne) {
+      const posting = remoteFactsOf(db, Number(remoteOne[1]), now());
+      return posting ? json({ posting }) : json({ error: "no such remote posting" }, 404);
     }
     const one = /^\/api\/postings\/(\d{1,9})$/.exec(path);
     if (one) {

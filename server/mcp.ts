@@ -126,11 +126,11 @@ export function storeFinds(db: Database, owner: number, person: Person, finds: F
           res.dropped++;
           continue;
         }
-        db.query("UPDATE postings SET last_seen = ?, closed_at = NULL, title = ?, company = ?, posted_at = ?, text = CASE WHEN ? <> '' THEN ? ELSE text END WHERE id = ?").run(at, f.title, f.company, f.posted, f.text, f.text, same.id);
+        db.query("UPDATE postings SET last_seen = ?, closed_at = NULL, title = ?, company = ?, posted_at = ?, text = CASE WHEN ? <> '' THEN ? ELSE text END, remote_v = CASE WHEN ? <> '' THEN 0 ELSE remote_v END WHERE id = ?").run(at, f.title, f.company, f.posted, f.text, f.text, f.text, same.id);
         res.seen++;
         continue;
       }
-      const { sp, unread, fromFeed } = stored({ title: f.title, place: { text: f.place, remote: MCP_SITES.find((x) => x.feed === f.source)?.remote ? true : null } });
+      const { sp, unread, fromFeed } = stored({ title: f.title, text: f.text, place: { text: f.place, remote: MCP_SITES.find((x) => x.feed === f.source)?.remote ? true : null } });
       const { cls, label, step } = classified(sp, person, fromFeed);
       const score = prescore(f.title, person.roles);
       if (!classes.includes(cls) || score < KIND_MIN) {
