@@ -1,11 +1,11 @@
 import { CompanyLogo } from "./company-logo.tsx";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { fetchArea, fetchDismissed, fetchDismissedPostings, type Area, type AreaPosting, type Bounds as Box, type BatchView, type Show } from "./api.ts";
+import { fetchArea, fetchDismissed, fetchDismissedPostings, type Area, type AreaPosting, type Bounds as Box, type BatchView } from "./api.ts";
 import { BriefStrip } from "./brief-card.tsx";
 import { useScoring, useSearch } from "./jobs.ts";
 import { ListFoot } from "./list-foot.tsx";
 import { fetchMapInfo, type MapInfo } from "./map-api.ts";
-import { boxAt, cityBox, estimateWord, fromMatch, jumpBounds, kmBetween, viewOf, type Jump, type Mark } from "./map-data.ts";
+import { boxAt, cityBox, CITY_ZOOM, estimateWord, fittedBox, fromMatch, jumpBounds, kmBetween, viewOf, type Jump, type Mark } from "./map-data.ts";
 import { takeGoto } from "./map-goto.ts";
 import { MapPane } from "./map-pane.tsx";
 import { MatchDrawer } from "./match-drawer.tsx";
@@ -43,18 +43,10 @@ function initialLayout(): Layout {
   return window.innerWidth < 1100 ? "list" : "split";
 }
 
-type Filter = Show | "dismissed";
-const FILTERS: [Filter, string][] = [
-  ["all", "all postings"],
-  ["scored", "scored"],
-  ["good", "strong + maybe"],
-  ["dismissed", "dismissed"],
-];
-
 /** The postings of the list: the best this many are drawn; the server's count says how many there are. */
 const SHOWN = 100;
-/** What the map is asked for: the most the server gives. */
-const FETCH = 500;
+/** The areas offered as buttons along the bottom of the map: the ones with the most jobs. */
+const AREA_BUTTONS = 8;
 const BEST = 10;
 
 /** The open match: its posting, what to call it while it loads, and what had focus when it opened (focus goes back there). */
@@ -85,6 +77,7 @@ const Row = memo(function Row({ p, on, working, onOpen, onScore }: { p: AreaPost
             {p.company}
             {where ? ` · ${where}` : ""}
             {!p.remote && !p.hasAddress ? <span className="tag">city only</span> : null}
+            {p.approx ? <span className="tag">place is approximate</span> : null}
           </span>
         </span>
       </button>
@@ -132,18 +125,20 @@ const inWork = (b: BatchView | null): Set<number> => new Set(b && b.state === "r
 const EUROPE_BOX: Box = { west: -10, south: 36, east: 30, north: 58 };
 
 /**
- * The jump chips and the filters, the list of the postings in the map area with its head, the map and the drawer: the lower part of
+ * The jump chips, the list of the postings in the map area with its head, the map and the drawer: the lower part of
  * Today. The list shows what the map shows; moving the map reads it again. The list keeps its scroll position while a posting is
  * open; the drawer never remounts it.
  */
 export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, onChange, reload: outer, card, strip }: Props) {
-  const [filter, setFilter] = useState<Filter>("all");
+  // The dismissed jobs are not on the map; one link in the list head shows them in the list.
+  const [showDismissed, setShowDismissed] = useState(false);
   const [remote, setRemote] = useState(false);
   const [follow, setFollowState] = useState(() => stored(FOLLOW_KEY) !== "0");
   const [layout, setLayoutState] = useState<Layout>(initialLayout);
   const [info, setInfo] = useState<MapInfo | "failed" | null>(null);
   const [target, setTarget] = useState<{ bounds: [[number, number], [number, number]]; n: number }>({ bounds: [[-10, 36], [30, 58]], n: 0 });
   const [view, setView] = useState<Box>(EUROPE_BOX);
+  const [zoom, setZoom] = useState(0);
   const [area, setArea] = useState<Area | null>(null);
   const [anywhere, setAnywhere] = useState<Area | null>(null);
   const [dismissed, setDismissed] = useState<AreaPosting[] | null>(null);
@@ -185,7 +180,7 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
         setInfo(i);
         // The Places tab may have sent the person to one city: the map opens there, else on the home's city.
         const goto = takeGoto();
-        const b = goto ? boxAt(goto.lat, goto.lon, goto.zoom) : jumpBounds("city", i.home);
+        const b = goto ? boxAt(goto.lat, goto.lon, goto.zoom) : (fittedBox(i.home) ?? jumpBounds("city", i.home));
         if (b) {
           setTarget((t) => ({ bounds: b, n: t.n + 1 }));
           setView(viewOf(b));
@@ -203,13 +198,14 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
   const progress = scoring.batch ? scoring.batch.done + scoring.batch.failed + scoring.batch.canceled : 0;
   const batchRunning = scoring.batch?.state === "running";
   // The postings of the map area: read again a moment after the map stops. The list keeps what it has while the answer is on its way.
-  const key = `${view.west}|${view.south}|${view.east}|${view.north}|${filter === "dismissed" ? "all" : filter}|${remote}|${reload}|${outer}|${progress}`;
+  // Close in, the read also holds every job of the box (a dot each); far out it holds the counts of the cities only.
+  const dots = zoom >= CITY_ZOOM;
+  const key = `${view.west}|${view.south}|${view.east}|${view.north}|${dots}|${remote}|${reload}|${outer}|${progress}`;
   useEffect(() => {
-    if (filter === "dismissed") return;
     const ctl = new AbortController();
     const t = setTimeout(() => {
       setPending((n) => n + 1);
-      fetchArea({ bounds: view, show: filter, remote, limit: FETCH }, ctl.signal).then(
+      fetchArea({ bounds: view, remote, limit: SHOWN, dots }, ctl.signal).then(
         (a) => {
           setFailed(null);
           setArea(a);
@@ -227,23 +223,20 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  // "Best anywhere": the list when it does not follow the map, and where the nearest cities come from when the area is empty.
-  const empty = area !== null && area.counts.total === 0;
-  const needAnywhere = !follow || empty;
+  // "Best anywhere": the list when it does not follow the map, the area buttons (the cities with the most jobs) and the nearest cities when the area is empty.
   useEffect(() => {
-    if (!needAnywhere || filter === "dismissed") return;
     let alive = true;
-    fetchArea({ bounds: null, show: filter, remote, limit: SHOWN }).then(
+    fetchArea({ bounds: null, remote, limit: SHOWN }).then(
       (a) => alive && (setAnywhere(a), setFailed(null)),
       (e: unknown) => alive && setFailed(message(e)),
     );
     return () => {
       alive = false;
     };
-  }, [needAnywhere, filter, remote, reload, outer, progress]);
+  }, [remote, reload, outer, progress]);
 
+  // The ones sent away: the link in the list head counts them, and shows them when it is clicked.
   useEffect(() => {
-    if (filter !== "dismissed") return;
     let alive = true;
     // The scored ones the person sent away, and the ones sent away before they had a score.
     Promise.all([fetchDismissed(), fetchDismissedPostings()]).then(
@@ -253,7 +246,7 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
     return () => {
       alive = false;
     };
-  }, [filter, reload, outer]);
+  }, [reload, outer]);
 
 
   useEffect(() => () => clearTimeout(toastTimer.current), []);
@@ -338,18 +331,20 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
     for (const r of host.querySelectorAll<HTMLElement>(".t-row")) r.classList.toggle("hov", hover.includes(Number(r.dataset["id"])));
   }, [hover, rowsKey, opened?.id]);
 
-  const jump = (to: Jump | { lat: number; lng: number }) => {
-    const b = typeof to === "object" ? cityBox(to.lat, to.lng) : jumpBounds(to, mapInfo?.home ?? null);
-    if (!b) return;
+  const frame = (b: [[number, number], [number, number]]) => {
     setNarrow(null);
     setTarget((t) => ({ bounds: b, n: t.n + 1 }));
     // With no map on screen (a phone's list) the list reads the box the jump frames.
     if (!mapShownRef.current) setView(viewOf(b));
     top();
   };
+  const jump = (to: Jump | { lat: number; lng: number }) => {
+    const b = typeof to === "object" ? cityBox(to.lat, to.lng) : jumpBounds(to, mapInfo?.home ?? null);
+    if (b) frame(b);
+  };
 
   const onMark = (m: Mark) => {
-    const rows = [...(area?.postings ?? [])].filter((p) => m.ids.includes(p.id));
+    const rows = (area?.dots ?? area?.postings ?? []).filter((p) => m.ids.includes(p.id));
     if (m.kind === "tag" && rows.length === 1) return open(rows[0]!, null);
     const near = m.key.startsWith("m|"); // tags that overlapped on the map and were drawn as one
     setNarrow({ ids: new Set(m.ids), head: (n) => (m.kind === "bubble" ? `${plural(n, "posting")} in ${m.city} without an address` : near ? `${plural(n, "posting")} close together on the map` : `${plural(n, "posting")} at this address`), chip: m.kind === "bubble" ? `${m.city}, no address` : near ? "close together" : "this address" });
@@ -360,19 +355,20 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
   const source: Area | null = follow ? area : anywhere;
   const counts = source?.counts ?? null;
   const narrowed = useMemo(() => {
-    const all: AreaPosting[] = filter === "dismissed" ? (dismissed ?? []) : (source?.postings ?? []);
+    // A tag or a stack of dots was clicked: the list shows those from every job of the box, not only the best.
+    const all: AreaPosting[] = showDismissed ? (dismissed ?? []) : narrow ? (source?.dots ?? source?.postings ?? []) : (source?.postings ?? []);
     return narrow ? all.filter((p) => narrow.ids.has(p.id)) : all;
-  }, [filter, dismissed, source, narrow]);
-  const cut = narrow || filter === "dismissed" ? narrowed : narrowed.slice(0, SHOWN);
+  }, [showDismissed, dismissed, source, narrow]);
+  const cut = narrow || showDismissed ? narrowed : narrowed.slice(0, SHOWN);
   const rows = cut;
   const scoredRows = rows.filter((p) => p.score !== null);
   const openRows = rows.filter((p) => p.score === null);
-  const remoteRows = filter === "dismissed" ? [] : (source?.remote ?? []);
-  const total = narrow || filter === "dismissed" ? narrowed.length : (counts?.shown ?? narrowed.length);
-  const notScored = filter === "all" && !narrow ? (counts?.notScored ?? 0) : openRows.length;
-  const scoredN = filter === "all" && !narrow ? (counts?.scored ?? scoredRows.length) : scoredRows.length;
-  const busy = pending > 0 || (filter === "dismissed" && dismissed === null);
-  const loadedAny = filter === "dismissed" ? dismissed !== null : source !== null;
+  const remoteRows = showDismissed ? [] : (source?.remote ?? []);
+  const total = narrow || showDismissed ? narrowed.length : (counts?.shown ?? narrowed.length);
+  const notScored = !narrow ? (counts?.notScored ?? 0) : openRows.length;
+  const scoredN = !narrow ? (counts?.scored ?? scoredRows.length) : scoredRows.length;
+  const busy = pending > 0 || (showDismissed && dismissed === null);
+  const loadedAny = showDismissed ? dismissed !== null : source !== null;
 
   const home1 = home.split(",")[0]?.trim() ?? "";
   const country = countryOf(home);
@@ -387,9 +383,17 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
     return [...(anywhere?.cities ?? [])].sort((a, b) => kmBetween(here.lat, here.lng, a.lat, a.lng) - kmBetween(here.lat, here.lng, b.lat, b.lng)).slice(0, 3);
   }, [anywhere, view]);
 
-  const headline = narrow ? narrow.head(total) : filter === "dismissed" ? `${plural(total, "dismissed posting")}` : follow ? `${plural(total, "posting")} in this map area` : `Best ${fmt(rows.length)} of ${fmt(counts?.shown ?? 0)} anywhere`;
-  const subline = filter === "dismissed" ? "sent away with “Not for me”" : `${fmt(scoredN)} scored · ${fmt(notScored)} not scored yet`;
-  const clipped = !narrow && filter !== "dismissed" && rows.length < total ? `showing the best ${fmt(rows.length)} of ${fmt(total)}` : null;
+  // Along the bottom of the map: around home (the jobs that can be reached), then the areas with the most jobs.
+  const around = fittedBox(mapInfo?.home ?? null) ?? jumpBounds("near", mapInfo?.home ?? null);
+  const areaButtons = [
+    ...(around ? [{ key: "home", text: "around home", onClick: () => frame(around) }] : []),
+    ...(anywhere?.cities ?? []).slice(0, AREA_BUTTONS).map((c) => ({ key: `${c.city}|${c.lat}|${c.lng}`, text: `${c.city} ${fmt(c.count)}`, onClick: () => jump({ lat: c.lat, lng: c.lng }) })),
+  ];
+
+  const headline = narrow ? narrow.head(total) : showDismissed ? `${plural(total, "dismissed posting")}` : follow ? `${plural(total, "posting")} in this map area` : `Best ${fmt(rows.length)} of ${fmt(counts?.shown ?? 0)} anywhere`;
+  const subline = showDismissed ? "sent away with “Not for me”" : `${fmt(scoredN)} scored · ${fmt(notScored)} not scored yet`;
+  const dismissedN = dismissed?.length ?? 0;
+  const clipped = !narrow && !showDismissed && rows.length < total ? `showing the best ${fmt(rows.length)} of ${fmt(total)}` : null;
 
   const todo = Math.min(BEST, Math.max(1, counts?.notScored ?? 0));
   const startScoring = () => {
@@ -439,26 +443,6 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
         <div className="t-seg" role="group" aria-label="Jump to">
           {chips.map(([text, to]) => (
             <button key={to} type="button" onClick={() => jump(to)}>
-              {text}
-            </button>
-          ))}
-        </div>
-        </div>
-        <div className="t-grp">
-        <span className="t-lbl">show</span>
-        <div className="t-seg" role="group" aria-label="Show">
-          {FILTERS.map(([k, text]) => (
-            <button
-              key={k}
-              type="button"
-              className={k === filter ? "on" : undefined}
-              aria-pressed={k === filter}
-              onClick={() => {
-                setFilter(k);
-                setNarrow(null);
-                top();
-              }}
-            >
               {text}
             </button>
           ))}
@@ -530,6 +514,21 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
                       </button>
                     </>
                   ) : null}
+                  {showDismissed ? (
+                    <>
+                      {" · "}
+                      <button type="button" className="t-tlink" onClick={() => (setShowDismissed(false), setNarrow(null), top())}>
+                        back to the jobs
+                      </button>
+                    </>
+                  ) : dismissedN > 0 ? (
+                    <>
+                      {" · "}
+                      <button type="button" className="t-tlink" aria-label={`Show the ${plural(dismissedN, "dismissed posting")}`} onClick={() => (setShowDismissed(true), setNarrow(null), top())}>
+                        {fmt(dismissedN)} dismissed
+                      </button>
+                    </>
+                  ) : null}
                 </p>
               ) : null}
               <div className="t-lact">
@@ -545,7 +544,7 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
             </div>
             {!loadedAny ? null : rows.length === 0 && remoteRows.length === 0 ? (
               <div className="t-empty">
-                {filter === "dismissed" ? (
+                {showDismissed ? (
                   <p>Nothing dismissed. A match you send away with “Not for me” waits here.</p>
                 ) : follow && counts && counts.total === 0 ? (
                   <>
@@ -565,14 +564,7 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
                     ) : null}
                   </>
                 ) : narrow ? (
-                  <p>Nothing of this place matches “{FILTERS.find(([k]) => k === filter)?.[1]}”.</p>
-                ) : counts && counts.total > 0 ? (
-                  <>
-                    <p>Nothing here is “{FILTERS.find(([k]) => k === filter)?.[1]}”.</p>
-                    <button type="button" className="t-tlink" onClick={() => setFilter("all")}>
-                      show all {fmt(counts.total)}
-                    </button>
-                  </>
+                  <p>Nothing is left of this place.</p>
                 ) : (
                   <p>No postings yet. After the night, or once the feeds are read, they land here.</p>
                 )}
@@ -581,8 +573,8 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
               <>
                 {scoredRows.length ? (
                   <>
-                    <h2 className="t-sect">{filter === "dismissed" ? "Dismissed · best first" : "Scored · best first"}</h2>
-                    {list(scoredRows, filter === "dismissed" ? "Dismissed matches" : "Scored postings, best score first")}
+                    <h2 className="t-sect">{showDismissed ? "Dismissed · best first" : "Scored · best first"}</h2>
+                    {list(scoredRows, showDismissed ? "Dismissed matches" : "Scored postings, best score first")}
                   </>
                 ) : null}
                 {openRows.length ? (
@@ -626,13 +618,13 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
           only={layout === "map"}
           info={info}
           area={area}
-          show={filter === "dismissed" ? "all" : filter}
+          areas={areaButtons}
           opened={opened?.id ?? null}
           drawer={opened !== null}
           hover={hover}
           target={target}
           onList={() => setLayout("list")}
-          onView={(v) => setView((old) => (old.west === v.box.west && old.east === v.box.east && old.south === v.box.south && old.north === v.box.north ? old : v.box))}
+          onView={(v) => (setZoom(v.zoom), setView((old) => (old.west === v.box.west && old.east === v.box.east && old.south === v.box.south && old.north === v.box.north ? old : v.box)))}
           onMark={onMark}
           onHover={(ids) => setHover(ids ?? [])}
         />
@@ -640,7 +632,7 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
           openedRow && openedRow.score === null ? (
             <UnscoredDrawer key={opened.id} ref={drawerRef} row={openedRow} working={working.has(opened.id)} onClose={() => close()} onScore={scoreOne}
               onActed={(what) => {
-                say(what === "pipeline" ? "On the pipeline at “saved”." : what === "dismissed" ? "Hidden. The “dismissed” filter brings it back." : "Back in the list.");
+                say(what === "pipeline" ? "On the pipeline at “saved”." : what === "dismissed" ? "Hidden. The “dismissed” link above the list brings it back." : "Back in the list.");
                 close(true);
                 refresh();
               }}
@@ -654,7 +646,7 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
               onClose={() => close()}
               onSeen={() => undefined}
               onActed={(what) => {
-                say(what === "pipeline" ? "On the pipeline at “saved”." : what === "dismissed" ? "Hidden. The “dismissed” filter brings it back." : "Back in the list.");
+                say(what === "pipeline" ? "On the pipeline at “saved”." : what === "dismissed" ? "Hidden. The “dismissed” link above the list brings it back." : "Back in the list.");
                 close(true);
                 refresh();
               }}

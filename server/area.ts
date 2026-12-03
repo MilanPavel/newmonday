@@ -149,6 +149,8 @@ export type AreaPosting = {
   placeHow: PlaceHow | "none";
   /** True when the point is a street address or a company office; false when it is the city only (draw it in the city's bubble, not as a pin). */
   hasAddress: boolean;
+  /** True when the point is only near the job: the company's office or seat in the posting's city (the posting named no address), or a district. The map draws it dashed and the card says "place is approximate". */
+  approx: boolean;
   remote: boolean;
   /** The score golem gave, or null when not scored. */
   score: number | null;
@@ -165,9 +167,22 @@ export type AreaPosting = {
 
 export type CityBubble = { city: string; lat: number; lng: number; count: number; scored: number; /** Strong or maybe. */ good: number; bestScore: number | null; bestEstimate: number };
 export type AreaCounts = { total: number; scored: number; notScored: number; withoutAddress: number; remote: number; /** Postings the `show` filter lets through, before the limit. */ shown: number };
-export type AreaResult = { mode: "area" | "anywhere"; bounds: Bounds | null; show: Show; counts: AreaCounts; postings: AreaPosting[]; cities: CityBubble[]; remote: AreaPosting[] };
+export type AreaResult = {
+  mode: "area" | "anywhere";
+  bounds: Bounds | null;
+  show: Show;
+  counts: AreaCounts;
+  /** The best `limit` postings of the area, for the list. */
+  postings: AreaPosting[];
+  /** Every on-site posting of the area with a point, best first, at most `MAX_DOTS`: what the map draws as dots and tags. Only when asked for (`dots`), and only with bounds. */
+  dots: AreaPosting[];
+  cities: CityBubble[];
+  remote: AreaPosting[];
+};
 
-export type AreaQuery = { bounds: Bounds | null; show: Show; remote: boolean; limit: number };
+export type AreaQuery = { bounds: Bounds | null; show: Show; remote: boolean; limit: number; /** Also answer `dots` (the map is close enough to draw every job). */ dots?: boolean };
+/** The most dots one answer holds: a view with more shows the best of them, and zooming in shows the rest. */
+export const MAX_DOTS = 2000;
 export const DEFAULT_AREA_LIMIT = 100;
 export const MAX_AREA_LIMIT = 500;
 const MAX_CITIES = 300;
@@ -188,7 +203,7 @@ export function readBounds(q: URLSearchParams | Record<string, unknown>): Bounds
 
 const inside = (b: Bounds, lat: number, lon: number): boolean => lat >= b.south && lat <= b.north && (b.west <= b.east ? lon >= b.west && lon <= b.east : lon >= b.west || lon <= b.east);
 
-type Row = { id: number; title: string; company: string; label: string; remote: number | null; lat: number | null; lon: number | null; how: string; places: string; estimate: number | null; cls: string; score: number | null; verdict: string | null; old: number | null };
+type Row = { id: number; title: string; company: string; label: string; remote: number | null; lat: number | null; lon: number | null; how: string; src: string; places: string; estimate: number | null; cls: string; score: number | null; verdict: string | null; old: number | null };
 
 const parsePlaces = (s: string): Place[] => {
   try {
@@ -200,7 +215,7 @@ const parsePlaces = (s: string): Place[] => {
 };
 
 /** The open postings a person may see, with their match (not the ones sent away). Own finds only; never another person's. */
-const LOAD = `SELECT p.id, p.title, p.company, p.place_label AS label, p.remote, p.lat, p.lon, p.place_how AS how, p.places, p.estimate, p.scope_class AS cls,
+const LOAD = `SELECT p.id, p.title, p.company, p.place_label AS label, p.remote, p.lat, p.lon, p.place_how AS how, p.place_source AS src, p.places, p.estimate, p.scope_class AS cls,
     m.score, m.verdict, m.profile_version <> (SELECT profile_version FROM people WHERE id = ${PERSON}) AS old
   FROM postings p LEFT JOIN matches m ON m.posting = p.id AND m.person = ${PERSON}
   WHERE p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = ${PERSON}) AND (m.id IS NULL OR m.state <> 'dismissed')
@@ -231,6 +246,8 @@ function place(r: Row, home: { lat: number; lon: number } | null, cc: string, lo
     lng,
     placeHow: how || (cityPoint ? "city" : "none"),
     hasAddress: own && (how === "address" || how === "office"),
+    // The job's own words gave no address: the point is the company's office or seat in its city (not one the person typed), or a district.
+    approx: own && ((how === "office" && r.src !== "hand") || how === "district"),
     remote: r.remote === 1,
     score,
     verdict: score === null ? null : ((r.verdict as Verdict | null) ?? verdictOf(score)),
@@ -292,6 +309,7 @@ export function postingsInArea(db: Database, q: AreaQuery): AreaResult {
     show: q.show,
     counts: { total: inArea.length, scored, notScored: inArea.length - scored, withoutAddress: inArea.filter((p) => !p.hasAddress).length, remote: remoteCount, shown: listed.length },
     postings: listed.slice(0, q.limit),
+    dots: q.dots && q.bounds ? inArea.filter((p) => p.lat !== null && p.lng !== null).sort(byRank).slice(0, MAX_DOTS) : [],
     cities: [...bubbles.values()].sort((a, b) => b.count - a.count || a.city.localeCompare(b.city)).slice(0, MAX_CITIES),
     remote: remote.filter(shows).sort(byRank).slice(0, q.limit),
   };
@@ -304,7 +322,7 @@ export function dismissedPostings(db: Database): AreaPosting[] {
   const home = person.isDefault ? null : { lat: person.lat, lon: person.lon };
   const rows = db
     .query(
-      `SELECT p.id, p.title, p.company, p.place_label AS label, p.remote, p.lat, p.lon, p.place_how AS how, p.places, p.estimate, p.scope_class AS cls,
+      `SELECT p.id, p.title, p.company, p.place_label AS label, p.remote, p.lat, p.lon, p.place_how AS how, p.place_source AS src, p.places, p.estimate, p.scope_class AS cls,
          NULL AS score, NULL AS verdict, 0 AS old
        FROM postings p JOIN posting_dismissals d ON d.posting = p.id AND d.person = ${PERSON}
        WHERE p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = ${PERSON}) AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.posting = p.id AND m.person = ${PERSON})`,
@@ -321,7 +339,7 @@ export function readAreaQuery(q: URLSearchParams): AreaQuery {
   const raw = q.get("limit");
   const limit = raw === null || raw === "" ? DEFAULT_AREA_LIMIT : Number(raw);
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_AREA_LIMIT) throw new Refused(`limit is a whole number from 1 to ${MAX_AREA_LIMIT}`);
-  return { bounds: readBounds(q), show: show as Show, remote: q.get("remote") === "1", limit };
+  return { bounds: readBounds(q), show: show as Show, remote: q.get("remote") === "1", limit, dots: q.get("dots") === "1" };
 }
 
 /** The ids of the best `limit` postings in the bounds that have no score, best estimate first: what "Score the best 10 here" sends to scoring. */

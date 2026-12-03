@@ -18,7 +18,7 @@ type Props = {
 };
 
 /** The place of a posting in words: its address kind, or "city only". Anything the page does not know reads as city only. */
-export const placeWords = (p: AreaPosting): string => (p.remote ? "Remote" : p.hasAddress ? `${p.city} (address known)` : p.placeHow === "district" ? `${p.city} (district)` : `${p.city} (city only)`);
+export const placeWords = (p: AreaPosting): string => (p.remote ? "Remote" : p.approx ? `${p.city} (place is approximate)` : p.hasAddress ? `${p.city} (address known)` : p.placeHow === "district" ? `${p.city} (district)` : `${p.city} (city only)`);
 
 /** A posting that has no score yet: what the quick estimate says, and one button to have golem score it. */
 export const UnscoredDrawer = forwardRef<HTMLDivElement, Props>(function UnscoredDrawer({ row, working, onClose, onScore, onActed }, ref) {

@@ -33,8 +33,10 @@ export class FakeMap {
     state.map = this;
     queueMicrotask(() => this.fire("style.load"));
   }
-  on(ev: string, cb: Cb) {
-    this.handlers.set(ev, [...(this.handlers.get(ev) ?? []), cb]);
+  /** `on("click", cb)` or, like the real one, `on("click", "layer", cb)`: a layer's events are kept under "click:layer". */
+  on(ev: string, a: string | Cb, b?: Cb) {
+    const [name, cb] = typeof a === "string" ? [`${ev}:${a}`, b as Cb] : [ev, a];
+    this.handlers.set(name, [...(this.handlers.get(name) ?? []), cb]);
     return this;
   }
   once(ev: string, cb: Cb) {
@@ -56,6 +58,13 @@ export class FakeMap {
   }
   addLayer(l: Record<string, unknown>) {
     this.layers.push(l);
+  }
+  filters: Record<string, unknown> = {};
+  setFilter(id: string, f: unknown) {
+    this.filters[id] = f;
+  }
+  getCanvas() {
+    return { style: {} as Record<string, string> };
   }
   getLayer(id: string) {
     return this.layers.find((l) => l["id"] === id);

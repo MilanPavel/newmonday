@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
 import type { Area } from "./api.ts";
 import { mapTilesText, type MapInfo } from "./map-api.ts";
-import { circlePolygon, CITY_ZOOM, clampBox, clusterTags, estimateWord, fromMatch, jumpBounds, marksFor, mergeMarks, nameMax, tagWidth, scopeBounds, viewOf } from "./map-data.ts";
+import { circlePolygon, CITY_ZOOM, clampBox, estimateWord, fittedBox, fromMatch, jumpBounds, marksFor, nameMax, placeTags, tagWidth, scopeBounds, viewOf } from "./map-data.ts";
 import { state } from "./map-fake.ts";
 import { offlineStyle, paperize, type Style } from "./map-style.ts";
 import { areaOf, cityOnly, GENT, post, row, serve } from "./test-server.ts";
@@ -12,26 +12,20 @@ import { areaOf, cityOnly, GENT, post, row, serve } from "./test-server.ts";
 const HOME: NonNullable<MapInfo["home"]> = { lat: 51.0543, lon: 3.7174, radiusKm: 30, countryBounds: [2.5, 49.5, 6.4, 51.5] };
 const ONLINE: MapInfo = { tiles: "online", file: null, bytes: null, home: HOME };
 
-const area = (postings = [post(1, { score: 91, verdict: "strong" as const }), post(2, { score: 55, verdict: "maybe" as const, lat: GENT.lat + 0.0005, lng: GENT.lng + 0.0005 }), cityOnly(3), cityOnly(4)]): Area => areaOf(postings, [], { bounds: null, show: "all", remote: false, limit: 100 });
+const area = (postings = [post(1, { score: 91, verdict: "strong" as const }), post(2, { score: 55, verdict: "maybe" as const, lat: GENT.lat + 0.0005, lng: GENT.lng + 0.0005 }), cityOnly(3), cityOnly(4)]): Area => ({ ...areaOf(postings, [], { bounds: null, show: "all", remote: false, limit: 100 }), dots: postings });
 
 describe("what the map draws", () => {
-  test("zoomed out: one circle per city, counted by the server, with its best score", () => {
-    const marks = marksFor(area(), CITY_ZOOM - 1, "all");
+  test("zoomed out: one circle per city, counted by the server: how many jobs and the best score", () => {
+    const marks = marksFor(area(), CITY_ZOOM - 1);
     expect(marks).toHaveLength(1);
-    expect(marks[0]).toMatchObject({ kind: "circle", text: "4", sub: "best 91", city: "Gent" });
-    expect(marks[0]!.size).toBeGreaterThan(34);
-  });
-
-  test("zoomed out, the show filter narrows the circles the way it narrows the list", () => {
-    expect(marksFor(area(), 5, "scored")[0]).toMatchObject({ text: "2" });
-    expect(marksFor(area(), 5, "good")[0]).toMatchObject({ text: "2" });
-    expect(marksFor(area([cityOnly(3)]), 5, "scored")).toEqual([]);
-    expect(marksFor(area([cityOnly(3)]), 5, "all")[0]).toMatchObject({ sub: "no score" });
+    expect(marks[0]).toMatchObject({ kind: "circle", text: "4", sub: "jobs · best 91", city: "Gent" });
+    expect(marks[0]!.size).toBeGreaterThan(60);
+    expect(marksFor(area([cityOnly(3)]), 5)[0]).toMatchObject({ text: "1", sub: "job · no score" });
   });
 
   test("zoomed in: a tag per address with the best score, +N when several, and one dashed bubble per city for the rest", () => {
     const same = [post(1, { score: 91, verdict: "strong" as const }), post(2, { score: 40, verdict: "maybe" as const, lat: post(1).lat, lng: post(1).lng }), post(5, { estimate: 70 }), cityOnly(3), cityOnly(4)];
-    const marks = marksFor(area(same), CITY_ZOOM + 1, "all");
+    const marks = marksFor(area(same), CITY_ZOOM + 1);
     const tags = marks.filter((m) => m.kind === "tag");
     expect(tags.map((t) => `${t.text}${t.sub}`)).toEqual(["91+1", "–"]);
     expect(tags[0]).toMatchObject({ verdict: "strong", more: 1, ids: [1, 2] });
@@ -40,38 +34,43 @@ describe("what the map draws", () => {
     expect(bubble).toMatchObject({ text: "Gent · 2 without address", ids: [4, 3] });
   });
 
-  test("tags that would overlap on screen are grouped around the best score; far ones stay alone", () => {
-    const spot = (key: string, x: number, y: number, best: number) => ({ key, x, y, w: 46, h: 26, best });
-    const groups = clusterTags([spot("a", 100, 100, 40), spot("b", 120, 110, 90), spot("c", 400, 100, 70), spot("d", 130, 300, -1)]);
-    expect(groups.map((g) => g.map((s) => s.key))).toEqual([["b", "a"], ["c"], ["d"]]);
-    const marks = marksFor(area([post(1, { score: 40, verdict: "maybe" as const }), post(2, { score: 91, verdict: "strong" as const, lat: post(1).lat! + 0.01 }), post(3, { estimate: 20, lat: post(1).lat! + 0.02 })]), CITY_ZOOM + 1, "all").filter((m) => m.kind === "tag");
-    const one = mergeMarks(marks);
-    expect(one).toMatchObject({ text: "91", sub: "+2", more: 2 });
-    expect(one.ids.sort()).toEqual([1, 2, 3]);
-    expect(one.label).toContain("3 postings close together, best 91");
+  test("close in, every job of the box is drawn, not only the best of the list", () => {
+    const many = Array.from({ length: 40 }, (_, i) => post(100 + i, { estimate: 10 + i }));
+    const a = { ...area(many), postings: many.slice(0, 5) };
+    expect(marksFor(a, CITY_ZOOM + 2).filter((m) => m.kind === "tag")).toHaveLength(40);
+    // an answer without dots (an older server) draws what it has
+    expect(marksFor({ ...a, dots: undefined }, CITY_ZOOM + 2).filter((m) => m.kind === "tag")).toHaveLength(5);
+  });
+
+  test("the best scores take room first; a tag that would overlap stays a dot; far ones all get room", () => {
+    const spot = (key: string, x: number, y: number, rank: number) => ({ key, x, y, w: 80, h: 26, rank });
+    // b (90) is placed first; a (40) is 20 px away and would sit on it; c is far; d (not scored) is under b's neighbour c? no: far
+    const room = placeTags([spot("a", 100, 100, 40), spot("b", 120, 110, 90), spot("c", 400, 100, 70), spot("d", 130, 300, -1)]);
+    expect([...room].sort()).toEqual(["b", "c", "d"]);
+    // the order of the list does not matter: the scores decide
+    expect([...placeTags([spot("b", 120, 110, 90), spot("a", 100, 100, 40)])]).toEqual(["b"]);
+    // a tag stands above its point: another point straight below it is not under it
+    expect(placeTags([spot("a", 100, 100, 50), spot("b", 100, 140, 40)]).size).toBe(2);
+    expect(placeTags([spot("a", 100, 100, 50), spot("b", 100, 120, 40)]).size).toBe(1);
+    // a cap on how many are drawn keeps the best
+    expect([...placeTags([spot("a", 0, 100, 1), spot("b", 300, 100, 3), spot("c", 600, 100, 2)], 2)].sort()).toEqual(["b", "c"]);
   });
 
   test("every address tag names its company: score, name, and +N for the others", () => {
     const at = { lat: post(1).lat, lng: post(1).lng };
     const one = area([post(1, { score: 80, verdict: "strong" as const, company: "Harbor Labs" })]);
-    expect(marksFor(one, 10, "all")[0]).toMatchObject({ text: "80", name: "Harbor Labs", sub: "", logoKey: "harbor labs" });
+    expect(marksFor(one, 10)[0]).toMatchObject({ text: "80", name: "Harbor Labs", sub: "", logoKey: "harbor labs" });
     // several postings of one company at one address: its name and +N
     const same = area([post(1, { score: 86, verdict: "strong" as const, company: "Apify" }), post(2, { score: 40, company: "Apify", ...at }), post(3, { company: "Apify", ...at })]);
-    expect(marksFor(same, 12, "all")[0]).toMatchObject({ text: "86", name: "Apify", sub: "+2" });
+    expect(marksFor(same, 12)[0]).toMatchObject({ text: "86", name: "Apify", sub: "+2" });
     // several companies at one address: the best posting's company
     const mixed = area([post(1, { score: 30, company: "Low Co" }), post(2, { score: 77, verdict: "strong" as const, company: "Top Co", ...at })]);
-    expect(marksFor(mixed, 12, "all")[0]).toMatchObject({ text: "77", name: "Top Co", sub: "+1" });
+    expect(marksFor(mixed, 12)[0]).toMatchObject({ text: "77", name: "Top Co", sub: "+1" });
     // not scored: a dash and the name
-    expect(marksFor(area([post(1, { company: "Quiet Co" })]), 12, "all")[0]).toMatchObject({ text: "–", name: "Quiet Co" });
+    expect(marksFor(area([post(1, { company: "Quiet Co" })]), 12)[0]).toMatchObject({ text: "–", name: "Quiet Co" });
     // the server's word on logos decides what the page asks for
-    expect(marksFor(area([post(1, { company: "A", hasLogo: false })]), 12, "all")[0]!.hasLogo).toBe(false);
-    expect(marksFor(area([post(1, { company: "A", hasLogo: true })]), 12, "all")[0]!.hasLogo).toBe(true);
-  });
-
-  test("a merged tag keeps the best posting's company; the dashed bubble has no name", () => {
-    const marks = marksFor(area([post(1, { score: 40, verdict: "maybe" as const, company: "Low Co" }), post(2, { score: 91, verdict: "strong" as const, company: "Top Co", lat: post(1).lat! + 0.01 }), cityOnly(3)]), CITY_ZOOM + 1, "all");
-    expect(mergeMarks(marks.filter((m) => m.kind === "tag"))).toMatchObject({ text: "91", name: "Top Co", sub: "+1" });
-    expect(marks.find((m) => m.kind === "bubble")).toMatchObject({ name: "", hasLogo: false });
+    expect(marksFor(area([post(1, { company: "A", hasLogo: false })]), 12)[0]!.hasLogo).toBe(false);
+    expect(marksFor(area([post(1, { company: "A", hasLogo: true })]), 12)[0]!.hasLogo).toBe(true);
   });
 
   test("names are cut shorter when zoomed out, and the tag width follows what is shown", () => {
@@ -81,18 +80,30 @@ describe("what the map draws", () => {
     expect(tagWidth(long, 9)).toBeLessThan(tagWidth(long, 15));
     expect(tagWidth({ ...long, name: "Ab" }, 15)).toBeLessThan(tagWidth(long, 15));
     expect(tagWidth(long, 12)).toBeGreaterThan(tagWidth({ text: "86", name: "", sub: "" }, 12));
-    // a long name and a short one at 40 px apart: the long tag reaches the short one, so they merge
-    const spot = (key: string, x: number, w: number) => ({ key, x, y: 100, w, h: 26, best: 50 });
-    expect(clusterTags([spot("a", 100, tagWidth(long, 13)), spot("b", 190, tagWidth({ text: "50", name: "Ab", sub: "" }, 13))])).toHaveLength(1);
-    expect(clusterTags([spot("a", 100, tagWidth({ text: "50", name: "Ab", sub: "" }, 13)), spot("b", 190, tagWidth({ text: "50", name: "Ab", sub: "" }, 13))])).toHaveLength(2);
+    // a long name and a short one at 90 px apart: the long tag reaches the short one, so only the better one is drawn
+    const spot = (key: string, x: number, w: number, rank: number) => ({ key, x, y: 100, w, h: 26, rank });
+    expect(placeTags([spot("a", 100, tagWidth(long, 13), 50), spot("b", 190, tagWidth({ text: "50", name: "Ab", sub: "" }, 13), 40)]).size).toBe(1);
+    expect(placeTags([spot("a", 100, tagWidth({ text: "50", name: "Ab", sub: "" }, 13), 50), spot("b", 190, tagWidth({ text: "50", name: "Ab", sub: "" }, 13), 40)]).size).toBe(2);
   });
 
-  test("a district is a tag of its own, drawn lighter; a place kind nobody knows is the city's bubble; remote postings are not drawn", () => {
-    const a = area([post(1, { placeHow: "district", hasAddress: false, score: 60, verdict: "maybe" as const }), cityOnly(2, { placeHow: "parcel" }), post(3, { remote: true })]);
-    const marks = marksFor(a, 12, "all");
-    expect(marks.find((m) => m.kind === "tag")).toMatchObject({ rough: true, ids: [1] });
+  test("a district or an office or seat is drawn dashed (place is approximate); a place kind nobody knows is the city's bubble; remote postings are not drawn", () => {
+    const a = area([post(1, { placeHow: "district", hasAddress: false, approx: true, score: 60, verdict: "maybe" as const }), post(4, { placeHow: "office", approx: true, lat: GENT.lat + 0.5 }), post(5, { lat: GENT.lat + 1 }), cityOnly(2, { placeHow: "parcel" }), post(3, { remote: true })]);
+    const marks = marksFor(a, 12);
+    expect(marks.filter((m) => m.kind === "tag").map((m) => [m.ids[0], m.approx])).toEqual([[1, true], [4, true], [5, false]]);
     expect(marks.find((m) => m.kind === "bubble")).toMatchObject({ ids: [2] });
-    expect(marks).toHaveLength(2);
+    expect(marks).toHaveLength(4);
+    // a server that does not say "approx" still draws a district dashed
+    expect(marksFor(area([post(1, { placeHow: "district", hasAddress: false })]), 12)[0]!.approx).toBe(true);
+  });
+
+  test("the map starts fitted to the jobs around home, never tighter than a few kilometres; with none it has no box", () => {
+    expect(fittedBox(HOME)).toBeNull();
+    expect(fittedBox({ ...HOME, jobsBox: null })).toBeNull();
+    const wide = fittedBox({ ...HOME, jobsBox: [3.4, 50.9, 4.2, 51.3] })!;
+    expect(wide).toEqual([[3.4, 50.9], [4.2, 51.3]]);
+    const one = fittedBox({ ...HOME, jobsBox: [3.7, 51.05, 3.7, 51.05] })!;
+    expect(one[1][0] - one[0][0]).toBeCloseTo(0.08, 5);
+    expect(one[1][1] - one[0][1]).toBeCloseTo(0.05, 5);
   });
 
   test("a dismissed match reads as a posting; an estimate is a word", () => {
@@ -203,9 +214,51 @@ const open = async () => {
 describe("the map on the Today page", () => {
   test("the map has the ring around home and a HOME marker, drawn from the server's own data, and opens on the home's city", async () => {
     const m = await open();
-    expect(m.layers.map((l) => l["id"])).toEqual(["ring-fill", "ring-line"]);
+    expect(m.layers.map((l) => l["id"])).toEqual(["ring-fill", "ring-line", "dots", "dots-hi"]);
     expect(state.markers.some((k) => k.opts.element.className === "mp-home" && k.at?.[0] === HOME.lon && k.at?.[1] === HOME.lat)).toBe(true);
+    // no jobs known around home: the home's city
     expect(m.opts["bounds"]).toEqual(jumpBounds("city", HOME));
+  });
+
+  test("with jobs around home the map starts fitted to them, and \"around home\" goes back to that box", async () => {
+    info = { ...ONLINE, home: { ...HOME, jobsBox: [3.5, 50.95, 3.95, 51.15] } };
+    const m = await open();
+    expect(m.opts["bounds"]).toEqual([[3.5, 50.95], [3.95, 51.15]]);
+    const pane = screen.getByRole("region", { name: "Map of the postings" });
+    const areas = await within(pane).findByRole("group", { name: "Areas" });
+    expect(within(areas).getAllByRole("button").map((b) => b.textContent)).toEqual(["around home", "Gent 5", "Antwerp 1"]);
+    m.camera.length = 0;
+    fireEvent.click(within(areas).getByRole("button", { name: "Gent 5" }));
+    await waitFor(() => expect(m.calls.at(-1)).toContain("cameraForBounds"));
+    expect(m.calls.at(-1)).not.toContain(JSON.stringify([[3.5, 50.95], [3.95, 51.15]]));
+    fireEvent.click(within(areas).getByRole("button", { name: "around home" }));
+    await waitFor(() => expect(m.calls.at(-1)).toContain(JSON.stringify([[3.5, 50.95], [3.95, 51.15]])));
+  });
+
+  test("every job is a dot on the map, a name tag only where there is room, and a click on a dot opens the job", async () => {
+    const m = await open();
+    m.zoom = 12;
+    state.scale = 60_000; // far apart: every tag has room
+    await act(async () => m.fire("moveend"));
+    await waitFor(() => expect(((m.getSource("dots")!.data as { features: unknown[] }).features).length).toBeGreaterThan(0));
+    const dots = (m.getSource("dots")!.data as { features: { properties: { key: string; k: string; approx: boolean } }[] }).features;
+    // the city-only postings (Antwerp, two in Gent) are bubbles, not dots
+    expect(dots.map((d) => d.properties.k).sort()).toEqual(["maybe", "none", "strong"]);
+    const strong = dots.find((d) => d.properties.k === "strong")!;
+    await act(async () => m.fire("click:dots", { features: [{ properties: strong.properties }] }));
+    await screen.findByRole("dialog", { name: "Senior Data Engineer, Acme" });
+    // the ring round its dot marks the open job
+    await waitFor(() => expect(JSON.stringify(m.filters["dots-hi"])).toContain(strong.properties.key));
+  });
+
+  test("tags that overlap are not all drawn: the best score keeps its room, the other stays a dot", async () => {
+    const m = await open();
+    m.zoom = 12;
+    state.scale = 1; // everything is on one spot
+    await act(async () => m.fire("moveend"));
+    await waitFor(() => expect(((m.getSource("dots")!.data as { features: unknown[] }).features).length).toBeGreaterThan(1));
+    const tags = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")];
+    expect(tags.map((t) => t.querySelector(".sc")?.textContent)).toEqual(["91"]);
   });
 
   test("the zoom buttons are real buttons and the map has a name", async () => {

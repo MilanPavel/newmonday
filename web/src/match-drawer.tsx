@@ -206,6 +206,7 @@ export const MatchDrawer = forwardRef<HTMLDivElement, Props>(function MatchDrawe
                 <b>{m!.place || "no place given"}</b>
               </span>
               <span>{CLASS_WORDS[m!.cls] ?? m!.cls}</span>
+              {m!.approx ? <span>place is approximate</span> : null}
               <span>
                 from <b>{m!.sourceName}</b>
                 {m!.alsoOn.length ? `, also on ${m!.alsoOn.map((a) => a.name).join(", ")}` : ""}

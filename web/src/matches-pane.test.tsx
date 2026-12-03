@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
@@ -37,6 +37,8 @@ const rowOf = (_list: HTMLElement, title: RegExp): HTMLElement => {
 };
 const titles = (list: HTMLElement) => within(list).getAllByRole("button").map((r) => r.querySelector(".tt")?.textContent);
 const split = () => document.querySelector(".t-split") as HTMLElement;
+/** The link in the list head that shows the dismissed postings. */
+const dismissedLink = () => screen.findByRole("button", { name: /^Show the \d+ dismissed posting/ });
 const group = (name: string) => within(screen.getByRole("group", { name }));
 /** The view switch's button for a layout. */
 const view = (layout: "list" | "split" | "map") => document.querySelector(`[data-layout=${layout}]`) as HTMLButtonElement;
@@ -59,7 +61,7 @@ describe("the list follows the map", () => {
   test("the head says how many, how many are scored and how many wait", async () => {
     await shown();
     expect(screen.getByText("5 postings in this map area")).toBeTruthy();
-    expect(screen.getByText("2 scored · 3 not scored yet")).toBeTruthy();
+    expect(screen.getByText(/^2 scored · 3 not scored yet/)).toBeTruthy();
   });
 
   test("a row with a score shows the box; one without shows a dash and the quick estimate in words", async () => {
@@ -85,7 +87,7 @@ describe("the list follows the map", () => {
     await waitFor(() => expect(reads().some((r) => r.get("west") === "3.6")).toBe(true));
     const first = reads().find((r) => r.get("west") === "3.6")!;
     expect(first.get("north")).toBe("51.12");
-    expect(first.get("show")).toBe("all");
+    expect(first.get("show")).toBeNull(); // the page filters nothing: the server's default is all
     await waitFor(() => expect(state.map).not.toBeNull());
     state.box = { west: 4.3, south: 50.8, east: 4.5, north: 50.9 };
     await act(async () => state.map!.fire("moveend"));
@@ -145,23 +147,27 @@ describe("the list follows the map", () => {
     expect(all()).toHaveLength(100);
   });
 
-  test("show: scored, and strong + maybe, ask the server and narrow the list", async () => {
+  test("far out the page asks for counts only; close in it also asks for every job of the box", async () => {
     await shown();
-    fireEvent.click(group("Show").getByRole("button", { name: "scored" }));
-    await waitFor(() => expect(reads().at(-1)!.get("show")).toBe("scored"));
-    await waitFor(() => expect(all()).toEqual(["Senior Data Engineer", "Analytics Engineer"]));
-    fireEvent.click(group("Show").getByRole("button", { name: "strong + maybe" }));
-    await waitFor(() => expect(reads().at(-1)!.get("show")).toBe("good"));
+    await waitFor(() => expect(state.map).not.toBeNull());
+    // the map starts at zoom 4: the cities' counts, no dots
+    await waitFor(() => expect(reads().some((r) => r.get("west") === "3.6")).toBe(true));
+    expect(reads().filter((r) => r.get("west") !== null).every((r) => r.get("dots") === null)).toBe(true);
+    state.map!.zoom = 12;
+    state.box = { west: 3.6, south: 50.98, east: 3.8, north: 51.1 };
+    await act(async () => state.map!.fire("moveend"));
+    await waitFor(() => expect(reads().at(-1)!.get("dots")).toBe("1"));
+    expect(reads().at(-1)!.get("limit")).toBe("100");
+    // the whole-country read for the area buttons never asks for dots
+    expect(reads().filter((r) => r.get("west") === null).every((r) => r.get("dots") === null)).toBe(true);
   });
 
-  test("when the filter leaves nothing it says so and offers all", async () => {
-    fake.postings = fake.postings.filter((p) => p.score === null);
-    render(<App />);
-    await screen.findByText("3 postings in this map area");
-    fireEvent.click(group("Show").getByRole("button", { name: "scored" }));
-    expect(await screen.findByText(/Nothing here is “scored”/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "show all 3" }));
-    await screen.findByText("3 postings in this map area");
+  test("there is no all / strong + maybe switch: the list and the map show every posting", async () => {
+    await shown();
+    expect(screen.queryByRole("group", { name: "Show" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "strong + maybe" })).toBeNull();
+    expect(reads().every((r) => r.get("show") === null)).toBe(true);
+    expect(all()).toHaveLength(5);
   });
 
   test("remote too adds a section that is not on the map", async () => {
@@ -230,24 +236,22 @@ describe("the list follows the map", () => {
     expect(await screen.findByText("6 postings in this map area")).toBeTruthy();
   });
 
-  test("tags that overlap on the map merge into one with the best score and +N; a click lists them; zooming in splits them", async () => {
+  test("tags that overlap on the map: the best score keeps its room, the others stay dots; zooming in gives each its tag", async () => {
     render(<App />);
     await screen.findByRole("list", { name: "Scored postings, best score first" });
     await waitFor(() => expect(state.map).not.toBeNull());
     state.map!.zoom = 12;
     await act(async () => state.map!.fire("moveend"));
-    const visible = () => [...document.querySelectorAll<HTMLElement>(".mp-wrap")].filter((w) => w.style.display !== "none" && w.querySelector(".mp.tg")).map((w) => w.querySelector(".mp.tg .sc")!.textContent! + (w.querySelector(".mp.tg .x")?.textContent ?? ""));
-    // the fixtures lie a few pixels apart: one tag, the 91 and the two others
-    await waitFor(() => expect(visible()).toEqual(["91+2"]));
-    const merged = [...document.querySelectorAll<HTMLButtonElement>(".mp.tg")].find((b) => b.querySelector(".sc")?.textContent === "91" && b.querySelector(".x")?.textContent === "+2")!;
-    expect(merged.getAttribute("aria-label")).toContain("3 postings close together, best 91");
-    fireEvent.click(merged);
-    await screen.findByText("3 postings close together on the map");
-    expect(all()).toEqual(["Senior Data Engineer", "Analytics Engineer", "Platform Engineer"]);
-    // zoomed in the points are far apart on screen: each is a tag again
+    const visible = () => [...document.querySelectorAll<HTMLElement>(".mp-wrap")].filter((w) => w.querySelector(".mp.tg")).map((w) => w.querySelector(".mp.tg .sc")!.textContent! + (w.querySelector(".mp.tg .x")?.textContent ?? ""));
+    // the fixtures lie a few pixels apart: the 91 has the room, the rest are dots
+    await waitFor(() => expect(visible()).toEqual(["91"]));
+    const dots = () => (state.map!.getSource("dots")!.data as { features: unknown[] }).features.length;
+    expect(dots()).toBe(3);
+    // zoomed in the points are far apart on screen: each has a tag
     state.scale = 60_000;
     await act(async () => state.map!.fire("zoomend"));
     expect(visible().sort()).toEqual(["55", "91", "–"]);
+    expect(dots()).toBe(3);
   });
 
   test("the dashed bubble of a city's postings without an address filters the list to them", async () => {
@@ -304,7 +308,7 @@ describe("the list follows the map", () => {
       if (!c) throw new Error("no circle");
       return c;
     });
-    expect(circle.textContent).toBe("5best 91");
+    expect(circle.textContent).toBe("5jobs · best 91");
     expect(document.querySelector(".mp.tg")).toBeNull();
     fireEvent.click(circle);
     expect(state.map!.camera.some((c) => "fly" in c)).toBe(true);
@@ -449,7 +453,7 @@ describe("the brief card beside the map", () => {
 describe("the dismissed ones", () => {
   test("show: dismissed lists what was sent away, and it can be brought back", async () => {
     await shown();
-    fireEvent.click(group("Show").getByRole("button", { name: "dismissed" }));
+    fireEvent.click(await dismissedLink());
     const list = await screen.findByRole("list", { name: "Dismissed matches" });
     expect(titles(list)).toEqual(["Dismissed Engineer"]);
     fireEvent.click(rowOf(list, /Dismissed Engineer/));
@@ -457,11 +461,20 @@ describe("the dismissed ones", () => {
     await waitFor(() => expect(fake.calls).toContain("POST /api/matches/4/restore"));
   });
 
-  test("nothing dismissed says so", async () => {
+  test("the dismissed link is in the list head with its count, and the way back is there; with nothing dismissed there is no link", async () => {
+    await shown();
+    const link = await dismissedLink();
+    expect(link.textContent).toBe("1 dismissed");
+    expect(screen.queryByRole("group", { name: "Show" })).toBeNull();
+    fireEvent.click(link);
+    expect(await screen.findByText("1 dismissed posting")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "back to the jobs" }));
+    expect(await screen.findByText("5 postings in this map area")).toBeTruthy();
+    cleanup();
     fake.dismissed = [];
     await shown();
-    fireEvent.click(group("Show").getByRole("button", { name: "dismissed" }));
-    expect(await screen.findByText(/Nothing dismissed/)).toBeTruthy();
+    await waitFor(() => expect(fake.calls).toContain("GET /api/postings/dismissed"));
+    expect(screen.queryByRole("button", { name: /dismissed posting/ })).toBeNull();
   });
 });
 
@@ -663,8 +676,8 @@ describe("the drawer", () => {
     fireEvent.click(rowOf(list, /Analytics Engineer/));
     fireEvent.click(await screen.findByRole("button", { name: "Not for me" }));
     await waitFor(() => expect(fake.calls).toContain("POST /api/matches/2/dismiss"));
-    expect(await screen.findByText(/Hidden\. The “dismissed” filter brings it back/)).toBeTruthy();
-    fireEvent.click(group("Show").getByRole("button", { name: "dismissed" }));
+    expect(await screen.findByText(/Hidden\. The “dismissed” link above the list brings it back/)).toBeTruthy();
+    fireEvent.click(await dismissedLink());
     const dismissed = await screen.findByRole("list", { name: "Dismissed matches" });
     expect(titles(dismissed)).toContain("Analytics Engineer");
   });
@@ -688,6 +701,19 @@ describe("the drawer", () => {
     expect(await violations(a.container)).toEqual([]);
     fireEvent.click(view("split"));
     expect(await violations(a.container)).toEqual([]);
+  });
+
+  test("the card says when the place is approximate: for a posting with a score and for one without", async () => {
+    fake.postings = fake.postings.map((p) => (p.id === 20 ? { ...p, approx: true, placeHow: "office" } : p));
+    fake.matches = fake.matches.map((m) => (m.posting === 1 ? { ...m, approx: true } : m));
+    fake.details[1] = { ...fake.details[1]!, approx: true };
+    const list = await shown();
+    fireEvent.click(rowOf(list, /Platform Engineer/));
+    expect((await screen.findByRole("dialog", { name: "Platform Engineer, Birch" })).textContent).toContain("Gent (place is approximate)");
+    fireEvent.click(rowOf(list, /Senior Data Engineer/));
+    const drawer = await screen.findByRole("dialog", { name: "Senior Data Engineer, Acme" });
+    await within(drawer).findByRole("heading", { level: 2, name: "Senior Data Engineer" });
+    expect(drawer.textContent).toContain("place is approximate");
   });
 
   test("a posting without a score opens a drawer with the quick estimate and Score this posting", async () => {
@@ -718,8 +744,8 @@ describe("the drawer", () => {
     const drawer = await screen.findByRole("dialog", { name: "Platform Engineer, Birch" });
     fireEvent.click(within(drawer).getByRole("button", { name: "Not for me" }));
     await waitFor(() => expect(fake.calls).toContain("POST /api/matches/20/dismiss"));
-    expect(await screen.findByText(/Hidden\. The “dismissed” filter brings it back/)).toBeTruthy();
-    fireEvent.click(group("Show").getByRole("button", { name: "dismissed" }));
+    expect(await screen.findByText(/Hidden\. The “dismissed” link above the list brings it back/)).toBeTruthy();
+    fireEvent.click(await dismissedLink());
     const gone = await screen.findByRole("list", { name: "Postings not scored yet, best estimate first" });
     expect(titles(gone)).toContain("Platform Engineer");
     fireEvent.click(rowOf(gone, /Platform Engineer/));
@@ -767,14 +793,15 @@ describe("the drawer", () => {
     expect((await screen.findByRole("dialog")).textContent).toContain("address from OpenStreetMap");
   });
 
-  test("a place kind the page does not know reads as city only, and a district is still on the map", async () => {
-    fake.postings = [...fake.postings, post(60, { title: "District Engineer", placeHow: "district", hasAddress: false, estimate: 50 }), cityOnly(61, { title: "Odd Engineer", placeHow: "parcel" })];
+  test("a place kind the page does not know reads as city only, and a district is still on the map, dashed", async () => {
+    fake.postings = [...fake.postings, post(60, { title: "District Engineer", placeHow: "district", hasAddress: false, approx: true, estimate: 50 }), cityOnly(61, { title: "Odd Engineer", placeHow: "parcel" })];
     const list = await shown();
     expect(rowOf(list, /Odd Engineer/).textContent).toContain("city only");
+    expect(rowOf(list, /District Engineer/).textContent).toContain("place is approximate");
     await waitFor(() => expect(state.map).not.toBeNull());
     state.map!.zoom = 12;
     await act(async () => state.map!.fire("moveend"));
-    await waitFor(() => expect(document.querySelector(".mp.tg.rough")).toBeTruthy());
+    await waitFor(() => expect(document.querySelector(".mp.tg.approx")).toBeTruthy());
   });
 });
 

@@ -262,6 +262,8 @@ export type MatchRow = {
   lat: number | null;
   lon: number | null;
   placeHow: "address" | "office" | "city" | "";
+  /** The point is the company's office or seat in the city, or a district: the card says "place is approximate". Absent on a server that does not say. */
+  approx?: boolean;
   office: string | null;
   cityLat: number | null;
   cityLon: number | null;
@@ -305,6 +307,8 @@ export type AreaPosting = {
   /** Where the address came from: "text", "osm", "page" or "hand". Absent on a server that does not say. */
   placeSource?: string | null;
   hasAddress: boolean;
+  /** The point is the company's office or seat in the city (the posting named no address), or a district: drawn dashed, and the card says "place is approximate". Absent on a server that does not say. */
+  approx?: boolean;
   remote: boolean;
   score: number | null;
   verdict: Verdict | null;
@@ -314,14 +318,25 @@ export type AreaPosting = {
 };
 export type CityBubble = { city: string; lat: number; lng: number; count: number; scored: number; good: number; bestScore: number | null; bestEstimate: number };
 export type AreaCounts = { total: number; scored: number; notScored: number; withoutAddress: number; remote: number; shown: number };
-export type Area = { mode: "area" | "anywhere"; bounds: Bounds | null; show: Show; counts: AreaCounts; postings: AreaPosting[]; cities: CityBubble[]; remote: AreaPosting[] };
+export type Area = {
+  mode: "area" | "anywhere";
+  bounds: Bounds | null;
+  show: Show;
+  counts: AreaCounts;
+  postings: AreaPosting[];
+  /** Every on-site posting of the area with a point (the map draws them), when the page asked for them. */
+  dots?: AreaPosting[];
+  cities: CityBubble[];
+  remote: AreaPosting[];
+};
 
 const isArea = (v: unknown): v is Area => isObj(v) && Array.isArray(v["postings"]) && Array.isArray(v["cities"]) && Array.isArray(v["remote"]) && isObj(v["counts"]);
 
 /** The postings in a map area (or the best anywhere when `bounds` is null), with the cities' counts and the remote postings. */
-export async function fetchArea(q: { bounds: Bounds | null; show: Show; remote: boolean; limit: number }, signal?: AbortSignal): Promise<Area> {
-  const p = new URLSearchParams({ show: q.show, limit: String(q.limit) });
+export async function fetchArea(q: { bounds: Bounds | null; remote: boolean; limit: number; /** Also every job of the area, for the map close in. */ dots?: boolean }, signal?: AbortSignal): Promise<Area> {
+  const p = new URLSearchParams({ limit: String(q.limit) });
   if (q.remote) p.set("remote", "1");
+  if (q.dots) p.set("dots", "1");
   if (q.bounds) for (const k of ["west", "south", "east", "north"] as const) p.set(k, String(q.bounds[k]));
   let res: Response;
   try {
