@@ -21,6 +21,7 @@ beforeEach(() => {
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(input, "http://x");
       if (url.pathname === "/api/stats") return Response.json(STATS);
+      if (url.pathname === "/api/run") return Response.json({ running: false, run: null, stages: [], history: [], next: { at: "2026-12-02T01:00:00.000Z", hour: 2 }, settings: {} });
       if (url.pathname === "/api/people" && (init?.method ?? "GET") === "GET") return Response.json({ people });
       const one = /^\/api\/people\/(\d+)$/.exec(url.pathname);
       if (one && init?.method === "PUT") {
@@ -74,14 +75,14 @@ describe("the Admin hashes", () => {
 });
 
 describe("the Admin part", () => {
-  test("Health shows a simple page and the side list lights it", async () => {
+  test("Health is the page #admin opens and the side list lights it", async () => {
     window.location.hash = "#admin";
     render(<App />);
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Health");
     const side = screen.getByRole("navigation", { name: "Admin" });
     expect(within(side).getByRole("link", { name: "Health" }).getAttribute("aria-current")).toBe("page");
-    expect(await screen.findByText("The last run had no problems.")).toBeTruthy();
-    expect(screen.getAllByRole("link", { name: "Runs and log" })).toHaveLength(2);
+    expect(await screen.findByText("Needs you · 0")).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: /Runs and log|all runs and the log/ })).toHaveLength(2);
   });
 
   test("People lists the people and their role; a role changes; the last admin stays and the page says why", async () => {

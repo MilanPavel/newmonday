@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { groupProblems } from "./health.ts";
 import { message } from "./words.ts";
-import { followRun, getRunById, getRunState, saveRunSettings, startRun, startStage, stopRun, type RunInfo, type PickShares, type RunSettings, type RunStage, type RunState, type StageKey } from "./run-api.ts";
+import { followRun, getRunById, siteLines, type LogLine, getRunState, saveRunSettings, startRun, startStage, stopRun, type RunInfo, type PickShares, type RunSettings, type RunStage, type RunState, type StageKey } from "./run-api.ts";
 import { LogPane, NowLine, RunningJobLog, SmallJobs } from "./sources-run-live.tsx";
 import { money, StageRow, type RowActions } from "./sources-run-stages.tsx";
 import { dayLabel, Failed, fmt, hhmm, readWords, Skeleton, took } from "./sources-ui.tsx";
 
-const BY = { person: "you", night: "the night", first: "the first start" } as const;
+export const BY = { person: "you", night: "the night", first: "the first start" } as const;
 const IDLE_POLL_MS = 5_000;
 
 /** The clock of the page: ticks each second while something runs, so "so far" moves. */
-function useNow(on: boolean): number {
+export function useNow(on: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), on ? 1000 : 30_000);
@@ -21,22 +22,20 @@ function useNow(on: boolean): number {
 const inRun = (r: RunInfo) => r.stages.filter((s) => s.status !== "idle");
 
 /** "in 9 h 27 min", "in 12 min", "in under a minute". */
-function inWords(ms: number): string {
+export function inWords(ms: number): string {
   const min = Math.max(0, Math.round(ms / 60_000));
   if (min < 1) return "in under a minute";
   const h = Math.floor(min / 60);
   return h ? `in ${h} h ${String(min % 60).padStart(2, "0")} min` : `in ${min} min`;
 }
 
-/** The Run tab: what is happening, stage by stage, live; the control of it; the settings; the runs before. */
-export function RunTab({ runId, hrefOfRun }: { runId: number | null; hrefOfRun: (id: number | null) => string }) {
+/** The newest state of the run, live: while a run or a smaller job goes it follows the stream; idle it asks now and then (the timer may start a run). Health and Runs and log both read it. */
+export function useRunState(): { state: RunState | null; error: string | null; reload: () => void } {
   const [state, setState] = useState<RunState | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const loaded = useRef(false);
   const reload = useCallback(() => {
     getRunState().then(
       (s) => {
-        loaded.current = true;
         setState(s);
         setError(null);
       },
@@ -78,10 +77,15 @@ export function RunTab({ runId, hrefOfRun }: { runId: number | null; hrefOfRun: 
       clearTimeout(retry);
     };
   }, [running, reload]);
+  return { state, error, reload };
+}
 
+/** Runs and log: what is happening, live, with the stop and the steps; the runs table and the log of one run; the settings. */
+export function RunsPage({ runId, hrefOfRun }: { runId: number | null; hrefOfRun: (id: number | null) => string }) {
+  const { state, error, reload } = useRunState();
   if (error && !state) return <Failed what="The run" error={error} onRetry={reload} />;
   if (!state) return <Skeleton rows={7} label="Reading the run" />;
-  if (runId !== null) return <OpenRun id={runId} state={state} back={hrefOfRun(null)} />;
+  if (runId !== null) return <OpenRun id={runId} state={state} back={hrefOfRun(null)} hrefOfRun={hrefOfRun} />;
   return <Current state={state} reload={reload} hrefOfRun={hrefOfRun} />;
 }
 
@@ -101,6 +105,7 @@ function Current({ state, reload, hrefOfRun }: { state: RunState; reload: () => 
     <>
       <Head state={state} now={now} run={run} />
       {state.now ? <NowLine now={state.now} /> : null}
+      <RunsTable runs={state.history} hrefOfRun={hrefOfRun} shown={state.run?.id ?? null} />
       <div className="rn-two">
         <div className="main">
           <ol className="rn-stages" aria-label="The six steps of a run">
@@ -110,18 +115,17 @@ function Current({ state, reload, hrefOfRun }: { state: RunState; reload: () => 
           </ol>
           <SmallJobs jobs={state.jobs ?? []} />
         </div>
-        {state.now?.kind === "job" && !state.running ? <RunningJobLog now={state.now} /> : <LogPane lines={state.run?.log ?? []} title={state.running ? "What is happening" : state.run ? `What happened · run of ${readWords(state.run.startedAt)}` : "What is happening"} empty={state.run ? "This run wrote no lines." : 'Nothing runs now. Press "Run now" to watch.'} />}
+        {state.now?.kind === "job" && !state.running ? <RunningJobLog now={state.now} /> : <RunLog key={`${state.run?.id ?? 0}${state.running}`} live={state.running} lines={state.run?.log ?? []} title={state.running ? "What is happening" : state.run ? `What happened · run of ${readWords(state.run.startedAt)}` : "What is happening"} empty={state.run ? "This run wrote no lines." : 'Nothing runs now. Press "Run now" to watch.'} />}
       </div>
       <Settings s={state.settings} left={state.searchesLeft} onSaved={reload} limitRef={limitRef} />
-      <History runs={state.history} hrefOfRun={hrefOfRun} />
     </>
   );
 }
 
-type RunActions = { start: () => Promise<void>; stop: (mode: "after" | "now") => Promise<void>; stage: (key: StageKey) => Promise<string | null>; said: string | null };
+export type RunActions = { start: () => Promise<void>; stop: (mode: "after" | "now") => Promise<void>; stage: (key: StageKey) => Promise<string | null>; said: string | null };
 
 /** Start, stop and run one step. A thing the server cannot do now comes back as its plain sentence, shown in place. */
-function useRunActions(reload: () => void): RunActions {
+export function useRunActions(reload: () => void): RunActions {
   const [said, setSaid] = useState<string | null>(null);
   const wrap = async (f: () => Promise<string | null>) => {
     const r = await f().catch((e: unknown) => message(e));
@@ -201,7 +205,7 @@ function Head({ state, now, run }: { state: RunState; now: number; run: RunActio
   );
 }
 
-function Said({ text }: { text: string | null }) {
+export function Said({ text }: { text: string | null }) {
   return text ? (
     <p className="rn-said wide" role="status">
       {text}
@@ -308,25 +312,49 @@ function resultOf(r: RunInfo): { cls: string; text: string; why: string } {
   return { cls: "ok", text: "✓", why: "" };
 }
 
-function History({ runs, hrefOfRun }: { runs: RunInfo[]; hrefOfRun: (id: number | null) => string }) {
+/** The log of a run, with a switch: only the problems (the default for a run that has ended) or every line. */
+function RunLog({ lines, title, empty, live }: { lines: LogLine[]; title: string; empty: string; live: boolean }) {
+  const [all, setAll] = useState(live);
+  const bad = lines.filter((l) => l.level === "bad");
+  return (
+    <div className="rn-logbox">
+      <div className="rn-chips" role="group" aria-label="Which lines of the log">
+        <button type="button" className={all ? undefined : "on"} aria-pressed={!all} onClick={() => setAll(false)}>
+          problems only{bad.length ? ` ${bad.length}` : ""}
+        </button>
+        <button type="button" className={all ? "on" : undefined} aria-pressed={all} onClick={() => setAll(true)}>
+          everything {lines.length}
+        </button>
+      </div>
+      <LogPane lines={all ? lines : bad} title={title} empty={all || lines.length === 0 ? empty : "This run had no problems. Choose everything to read every line."} />
+    </div>
+  );
+}
+
+const sitesOf = (r: RunInfo): { ok: number; all: number } | null => {
+  const s = stageOf(r, "sites");
+  if (!ran(s)) return null;
+  const lines = siteLines(s).filter((l) => !/switched off/.test(l.reason));
+  return { ok: lines.filter((l) => l.status === "done").length, all: lines.length };
+};
+
+function RunsTable({ runs, hrefOfRun, shown }: { runs: RunInfo[]; hrefOfRun: (id: number | null) => string; shown: number | null }) {
   if (runs.length === 0) return null;
   return (
     <section className="rn-hist" aria-labelledby="rn-hist-h">
-      <h3 id="rn-hist-h">Earlier runs</h3>
+      <h3 id="rn-hist-h">Runs</h3>
       <div className="tw">
         <table className="t stack">
-          <caption className="sr">Earlier runs, one row each. Open one to see its steps.</caption>
+          <caption className="sr">The runs, newest first, one row each. Open one to see its steps and its log.</caption>
           <thead>
             <tr>
               <th>When</th>
               <th>Started by</th>
-              <th>Feeds</th>
-              <th>New</th>
-              <th>Scored</th>
-              <th>Strong</th>
-              <th>Offices</th>
               <th>Took</th>
-              <th>Cost</th>
+              <th>Feeds</th>
+              <th>Sites</th>
+              <th>Scored</th>
+              <th>Places</th>
               <th>Result</th>
             </tr>
           </thead>
@@ -335,26 +363,29 @@ function History({ runs, hrefOfRun }: { runs: RunInfo[]; hrefOfRun: (id: number 
               const f = stageOf(r, "feeds");
               const sc = stageOf(r, "score");
               const pl = stageOf(r, "places");
+              const si = sitesOf(r);
               const res = resultOf(r);
+              const problems = groupProblems(r.stages).length;
+              const result = res.cls === "ok" && problems > 0 ? { cls: "warn", text: `! ${problems} problem${problems === 1 ? "" : "s"}` } : res.cls === "ok" ? { cls: "ok", text: "✓ fine" } : { cls: res.cls, text: res.text };
               const dash = <span className="sm">–</span>;
               return (
-                <tr key={r.id}>
+                <tr key={r.id} className={r.id === shown ? "now" : undefined}>
                   <td data-label="When">
                     <a href={hrefOfRun(r.id)}>{readWords(r.startedAt)}</a>
                   </td>
                   <td data-label="Started by">{BY[r.startedBy]}</td>
-                  <td data-label="Feeds">{ran(f) ? `${f.counts["read"] ?? 0} / ${f.counts["feeds"] ?? 0}` : dash}</td>
-                  <td data-label="New">{ran(f) ? fmt(f.counts["new"] ?? 0) : dash}</td>
+                  <td data-label="Took">{r.finishedAt ? took(+new Date(r.finishedAt) - +new Date(r.startedAt)) : dash}</td>
+                  <td data-label="Feeds">{ran(f) ? `${f.counts["read"] ?? 0}/${f.counts["feeds"] ?? 0}` : dash}</td>
+                  <td data-label="Sites" className={si && si.ok < si.all ? "bad" : undefined}>
+                    {si ? `${si.ok}/${si.all}` : dash}
+                  </td>
                   <td data-label="Scored">{ran(sc) ? fmt(sc.counts["scored"] ?? 0) : dash}</td>
-                  <td data-label="Strong">{ran(sc) ? fmt(sc.counts["strong"] ?? 0) : dash}</td>
-                  <td data-label="Offices" className={isRefused(r) ? "bad" : undefined}>
+                  <td data-label="Places" className={isRefused(r) ? "bad" : undefined}>
                     {isRefused(r) ? "refused" : ran(pl) ? fmt(pl.counts["offices"] ?? 0) : dash}
                   </td>
-                  <td data-label="Took">{r.finishedAt ? took(+new Date(r.finishedAt) - +new Date(r.startedAt)) : dash}</td>
-                  <td data-label="Cost">{r.cost !== null ? money(r.cost) : <span className="sm">not reported</span>}</td>
-                  <td data-label="Result" className={res.cls}>
-                    {res.text}
-                    {res.why ? (
+                  <td data-label="Result" className={result.cls}>
+                    {result.text}
+                    {res.why || problems > 0 ? (
                       <>
                         {" · "}
                         <a href={hrefOfRun(r.id)}>why</a>
@@ -367,13 +398,13 @@ function History({ runs, hrefOfRun }: { runs: RunInfo[]; hrefOfRun: (id: number 
           </tbody>
         </table>
       </div>
-      <p className="sm rn-foot">A row opens the same six steps as they ended, with golem&apos;s run ids.</p>
+      <p className="sm rn-foot">A row opens the same six steps as they ended, with golem&apos;s run ids, and its log.</p>
     </section>
   );
 }
 
 /** An earlier run: its six stages as they ended. */
-function OpenRun({ id, state, back }: { id: number; state: RunState; back: string }) {
+function OpenRun({ id, state, back, hrefOfRun }: { id: number; state: RunState; back: string; hrefOfRun: (id: number | null) => string }) {
   const [run, setRun] = useState<RunInfo | null>(state.history.find((h) => h.id === id) ?? null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -415,13 +446,14 @@ function OpenRun({ id, state, back }: { id: number; state: RunState; back: strin
           </a>
         </div>
       </section>
+      <RunsTable runs={state.history} hrefOfRun={hrefOfRun} shown={id} />
       <div className="rn-two">
         <ol className="rn-stages" aria-label="The six steps as they ended">
           {run.stages.map((s, i) => (
             <StageRow key={s.key} s={s} index={i} set={state.settings} current={null} past />
           ))}
         </ol>
-        <LogPane lines={run.log ?? []} title="What happened" empty="This run wrote no lines." />
+        <RunLog key={run.id} live={false} lines={run.log ?? []} title="What happened" empty="This run wrote no lines." />
       </div>
     </>
   );

@@ -82,16 +82,16 @@ describe("the shell", () => {
     expect(screen.queryByText(/nothing is sent without you/i)).toBeNull();
   });
 
-  test("a failed feed makes the Admin pill say it needs you; with nothing wrong the pill has no count", async () => {
-    const feed = { feed: "a", name: "A", group: "boards", companies: 1, followed: 0, read: 0, near: 0, rok: 0, cz: 0, run: 0, lastRun: { asked: 1, answered: 0, postings: 0, error: "HTTP 500" }, lastGoodAt: null, ageHours: null, added: 0, closed: 0, warning: null };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => (url.startsWith("/api/sources") ? Response.json({ feeds: [feed], funnel: {} }) : Response.json(STATS))),
-    );
+  test("the Admin pill counts the problems that need a person, one per cause; what fixes itself is not counted", async () => {
+    const prob = (cause: string, subject: string, fixes?: string) => ({ text: `${subject} failed.`, action: "", details: "", cause, subject, ...(fixes ? { fixes } : {}) });
+    const run = (stages: unknown[]) =>
+      vi.fn(async (url: string) => (url.startsWith("/api/run") ? Response.json({ running: false, run: null, stages, history: [], next: { at: "2026-12-02T01:00:00Z", hour: 2 }, settings: {} }) : Response.json(STATS)));
+    // four sites, one cause: one problem; a feed that the next run retries: none
+    vi.stubGlobal("fetch", run([{ key: "sites", problems: ["a", "b", "c", "d"].map((n) => prob("sites/not-connected", n)) }, { key: "feeds", problems: [prob("feeds/timeout", "f", "run")] }]));
     const { unmount } = render(<App />);
     expect((await screen.findByRole("link", { name: "Admin · 1 needs you" })).getAttribute("href")).toBe("#admin/health");
     unmount();
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.startsWith("/api/sources") ? Response.json({ feeds: [], funnel: {} }) : Response.json(STATS))));
+    vi.stubGlobal("fetch", run([{ key: "feeds", problems: [prob("feeds/timeout", "f", "run")] }]));
     render(<App />);
     expect((await screen.findByRole("link", { name: "Admin" })).textContent).toBe("Admin");
   });

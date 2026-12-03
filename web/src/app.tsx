@@ -165,7 +165,7 @@ export function App() {
     <div className="app">
       <Header route={route} stats={stats} needs={needs.total} />
       {route === ADMIN.key ? (
-        <main className="main">{admin ? <AdminScreen hash={hash} stats={stats} needs={needs} /> : refused ? null : <p className="view" role="status">Reading…</p>}</main>
+        <main className="main">{admin ? <AdminScreen hash={hash} needs={needs} /> : refused ? null : <p className="view" role="status">Reading…</p>}</main>
       ) : route === "today" ? (
         // Today runs edge to edge: the brief is its headline, and the list with the map below it needs the whole width.
         <main className="main fill scroll">

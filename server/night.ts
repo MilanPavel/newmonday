@@ -13,7 +13,7 @@ import { settingsOf } from "./run.ts";
 import type { NightPrep, PrepBuilder } from "./prep.ts";
 import { correctRefusedRuns, purgeFinds, type SiteRun } from "./mcp.ts";
 import { McpScout, scoutLine } from "./scout.ts";
-import { capNote, cleanHeadline, officesLine, plainFailure, NOT_CONNECTED, plainReason, scoutReason, shortNote, siteTrouble, stripSkippedSites, unscoredLine } from "./notes.ts";
+import { capNote, cleanHeadline, officesLine, plainFailure, NOT_CONNECTED, plainReason, scoutReason, shortNote, siteTrouble, causeOf, tagged, stripSkippedSites, unscoredLine } from "./notes.ts";
 import type { FeedProgress } from "./feeds/ingest.ts";
 import type { SearchRow } from "./scout.ts";
 import { emptyStage, funnel, isOnly, newStages, ONLY, readStages, STAGES, type Problem, type Stage, type StageKey, type StageStatus } from "./stages.ts";
@@ -244,7 +244,7 @@ const sum = (xs: (number | null)[]): number | null => {
 };
 
 /** What a person reads when the scoring cannot start; the raw reason goes to the problem's details. */
-type Why = { text: string; action: string };
+type Why = { text: string; action: string; cause: string };
 
 /**
  * The night shift: a run of six stages (read the feeds, search the job sites, pick, golem scores, offices and places, brief and
@@ -606,7 +606,7 @@ export class NightShift {
     this.step(l, "ingest", "running");
     if (!this.d.http) {
       this.step(l, "ingest", "failed", "this server has no network access to the feeds");
-      this.close(l, "feeds", "failed", { note: "this server has no network access to the feeds", problems: [{ text: "this server has no network access to the feeds", action: "check the network of this computer, then read the feeds again", details: "" }] });
+      this.close(l, "feeds", "failed", { note: "this server has no network access to the feeds", problems: [{ text: "this server has no network access to the feeds", action: "check the network of this computer, then read the feeds again", details: "", ...tagged("feeds", "no-network") }] });
       return;
     }
     try {
@@ -641,7 +641,7 @@ export class NightShift {
       else this.step(l, "ingest", "done", `${answered} of ${asked.length} feeds answered, ${added} postings new${firstError ? `; first error: ${firstError}` : ""}`);
       const problems: Problem[] = asked
         .filter((f) => f.error)
-        .map((f) => ({ text: `${feedName(f.feed)}: ${plainFailure(f.error ?? "")}.`.replace("something went wrong.", "it did not answer."), action: "It is tried again next run; or read the feeds again now", details: f.error ?? "" }));
+        .map((f) => ({ text: `${feedName(f.feed)}: ${plainFailure(f.error ?? "")}.`.replace("something went wrong.", "it did not answer."), action: "It is tried again next run; or read the feeds again now", details: f.error ?? "", ...tagged("feeds", causeOf(f.error ?? ""), feedName(f.feed)) }));
       const failedAll = asked.length > 0 && answered === 0;
       this.close(l, "feeds", failedAll ? "failed" : "done", {
         ...feedsView(res.feeds.filter((f) => f.asked > 0).map((f) => ({ feed: f.feed, planned: f.asked, started: f.asked, ended: f.asked, answered: f.answered, postings: f.postings, added: f.added, closed: f.closed, error: f.error }))),
@@ -650,7 +650,7 @@ export class NightShift {
       });
     } catch (e) {
       this.step(l, "ingest", "failed", reason(e));
-      this.close(l, "feeds", "failed", { note: plainFailure(reason(e)), problems: [{ text: `The feeds could not be read: ${plainFailure(reason(e))}.`, action: "read the feeds again", details: reason(e) }] });
+      this.close(l, "feeds", "failed", { note: plainFailure(reason(e)), problems: [{ text: `The feeds could not be read: ${plainFailure(reason(e))}.`, action: "read the feeds again", details: reason(e), ...tagged("feeds", causeOf(reason(e))) }] });
     }
   }
 
@@ -736,7 +736,7 @@ export class NightShift {
     } catch (e) {
       // Another search holds the sites (the button), or something broke: the night goes on.
       this.step(l, "mcp", "skipped", reason(e));
-      this.close(l, "sites", "skipped", { note: e instanceof Refused ? "another search of the job sites is running" : plainFailure(reason(e)), problems: [{ text: e instanceof Refused ? "another search of the job sites is running" : "the job sites could not be searched", action: "run this step again when it ends", details: reason(e) }] });
+      this.close(l, "sites", "skipped", { note: e instanceof Refused ? "another search of the job sites is running" : plainFailure(reason(e)), problems: [{ text: e instanceof Refused ? "another search of the job sites is running" : "the job sites could not be searched", action: "run this step again when it ends", details: reason(e), ...tagged("sites", e instanceof Refused ? "busy" : causeOf(reason(e))) }] });
     }
   }
 
@@ -761,22 +761,22 @@ export class NightShift {
     const skip = (why: string, plain: Why): null => {
       this.step(l, "pick", "skipped", `scoring skipped: ${why}`);
       this.step(l, "scout", "skipped", `scoring skipped: ${why}`);
-      const problems: Problem[] = [{ text: `${plain.text}.`, action: plain.action, details: why }];
+      const problems: Problem[] = [{ text: `${plain.text}.`, action: plain.action, details: why, ...tagged("score", plain.cause) }];
       this.close(l, "pick", "skipped", { note: plain.text, problems });
       this.stage(l, "score", { status: "skipped", note: plain.text, problems });
       return null;
     };
     const say = this.said(l, "pick");
-    if (!row.confirmedAt) return skip("there is no confirmed profile yet, and nothing is scored without one", { text: "Nothing is scored without a confirmed profile", action: "save your profile first" });
+    if (!row.confirmedAt) return skip("there is no confirmed profile yet, and nothing is scored without one", { text: "Nothing is scored without a confirmed profile", action: "save your profile first", cause: "no-profile" });
     const budget = Math.min(Math.max(row.budget ?? DEFAULT_BUDGET, 0), MAX_BUDGET);
     const f = funnel(db, budget);
     say(`${f.counts["new"]} postings have no score yet; ${f.counts["inScope"]} are in your scope, ${f.counts["yourKind"]} fit your kind of role`);
-    if (budget === 0) return skip("the night's budget is 0", { text: "The limit of postings to score is 0", action: "raise the limit on this page" });
+    if (budget === 0) return skip("the night's budget is 0", { text: "The limit of postings to score is 0", action: "raise the limit on this page", cause: "budget-zero" });
     let runs: GolemRuns;
     try {
       runs = await this.d.hub.get();
     } catch (e) {
-      return skip(`golem is not reachable (${reason(e)})`, { text: "golem could not be reached", action: "start golem, then run this step again" });
+      return skip(`golem is not reachable (${reason(e)})`, { text: "golem could not be reached", action: "start golem, then run this step again", cause: "golem-down" });
     }
     const by = pickByPlace(db, budget, shares);
     const rows = by.byPlace ? candidates(db, { scope: personScope(db), limit: budget, ids: by.ids }) : candidates(db, { scope: personScope(db), limit: budget });
@@ -858,9 +858,9 @@ export class NightShift {
         const at = raw.indexOf(": ");
         const company = at > 0 && !raw.startsWith("golem is not") ? raw.slice(0, at) : "";
         const why = plainFailure(at > 0 ? raw.slice(at + 2) : raw);
-        return { text: company ? `The offices of ${company} were not read: ${why}.` : `Offices were not read: ${why}.`, action: "It is tried again next run; or run this step again", details: raw };
+        return { text: company ? `The offices of ${company} were not read: ${why}.` : `Offices were not read: ${why}.`, action: "It is tried again next run; or run this step again", details: raw, ...tagged("places", causeOf(raw), company || undefined, true) };
       });
-      if (res.offices.refused) problems.unshift({ text: "golem's researcher may not use the web, so no offices were read.", action: "allow web use for the researcher in golem, then run this step again", details: res.note });
+      if (res.offices.refused) problems.unshift({ text: "golem's researcher may not use the web, so no offices were read.", action: "allow web use for the researcher in golem, then run this step again", details: res.note, ...tagged("places", "web-refused") });
       const usage = await this.usage(res.runs);
       this.close(l, "places", res.status, {
         counts: { companies: caps.companies, read: res.counts.read, offices: res.counts.found, looked: res.counts.asked, waiting: res.counts.waiting, placed: res.counts.pointed, osmDone: res.counts.osm.done, osmFound: res.counts.osm.found, osmNotFound: res.counts.osm.notFound, osmWaiting: res.counts.osm.waiting },
@@ -874,7 +874,7 @@ export class NightShift {
       });
     } catch (e) {
       this.step(l, "places", "skipped", `places not done: ${reason(e)}`);
-      this.close(l, "places", "skipped", { note: "places were not done", problems: [{ text: `Places were not done: ${plainFailure(reason(e))}.`, action: "run this step again", details: reason(e) }] });
+      this.close(l, "places", "skipped", { note: "places were not done", problems: [{ text: `Places were not done: ${plainFailure(reason(e))}.`, action: "run this step again", details: reason(e), ...tagged("places", causeOf(reason(e))) }] });
     }
   }
 
@@ -896,7 +896,7 @@ export class NightShift {
       );
     } catch (e) {
       this.step(l, "scout", "failed", `golem did not start the run: ${reason(e)}`);
-      this.close(l, "score", "failed", { note: "golem could not be reached", problems: [{ text: "Scoring did not start: golem could not be reached.", action: "start golem, then run this step again", details: reason(e) }], detail: { inWork: [] } });
+      this.close(l, "score", "failed", { note: "golem could not be reached", problems: [{ text: "Scoring did not start: golem could not be reached.", action: "start golem, then run this step again", details: reason(e), ...tagged("score", "golem-down") }], detail: { inWork: [] } });
       return;
     }
     db.query("INSERT OR REPLACE INTO runs (golem_run_id, kind, person, status, started_at) VALUES (?, 'nightly_scout', ?, 'submitted', ?)").run(id, PERSON, this.d.now().toISOString());
@@ -908,7 +908,7 @@ export class NightShift {
       const why = scoutReason(raw);
       finishRun(db, id, "failed", why, null, this.d.now());
       this.step(l, "scout", "failed", why);
-      this.close(l, "score", "failed", { note: plainFailure(raw), problems: [{ text: `Scoring failed: ${plainFailure(raw)}.`, action: "run this step again", details: raw }], detail: { inWork: [] } });
+      this.close(l, "score", "failed", { note: plainFailure(raw), problems: [{ text: `Scoring failed: ${plainFailure(raw)}.`, action: "run this step again", details: raw, ...tagged("score", causeOf(raw)) }], detail: { inWork: [] } });
     };
     try {
       let end: { state: string; error: string | null } | null = null;
@@ -956,7 +956,7 @@ export class NightShift {
         counts: { total: p.rows.length, scored: saved.length, strong: count("strong"), maybe: count("maybe"), skip: count("skip"), couldNot: unscored },
         detail: { inWork: [], unscored: p.rows.filter((r) => !ids.has(r.id)).map(named) },
         note: `${saved.length} of ${p.rows.length} scored${unscored > 0 ? `, ${unscoredLine(unscored)}` : ""}`,
-        problems: unscored > 0 ? [{ text: `${unscoredLine(unscored)}.`, action: "they are picked again in the next run", details: "" }] : [],
+        problems: unscored > 0 ? [{ text: `${unscoredLine(unscored)}.`, action: "they are picked again in the next run", details: "", ...tagged("score", "unscored") }] : [],
         calls: usage.calls,
         cost: usage.cost,
         model: usage.model,
@@ -993,7 +993,7 @@ export function siteProblems(sites: SiteRun[]): Problem[] {
     else if (s.status === "skipped" && (s.capped || s.paused)) continue; // a reached cap or a site's own wait is a note (`siteNotes`), not a problem
     else if (s.status === "skipped" && s.reason && !/switched off|stopped/.test(s.reason)) {
       const profile = /no confirmed profile|names no role/.test(s.reason);
-      out.push({ text: `${s.name}: ${profile ? "it needs a confirmed profile with the roles you want" : plainFailure(s.reason)}.`, action: profile ? "save your profile first" : "start golem, then search again", details: s.reason });
+      out.push({ text: `${s.name}: ${profile ? "it needs a confirmed profile with the roles you want" : plainFailure(s.reason)}.`, action: profile ? "save your profile first" : "start golem, then search again", details: s.reason, ...tagged("sites", profile ? "no-profile" : causeOf(s.reason), s.name) });
     }
   }
   return out;

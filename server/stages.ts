@@ -11,7 +11,17 @@ export type StageKey = "feeds" | "sites" | "pick" | "score" | "places" | "brief"
 export type StageStatus = "waiting" | "running" | "done" | "failed" | "skipped" | "stopped" | "idle";
 
 /** What went wrong, in words a person reads; `action` says what to do; `details` keeps the raw text for those who want it. */
-export type Problem = { text: string; action: string; details: string };
+export type Problem = {
+  text: string;
+  action: string;
+  details: string;
+  /** A stable key for the cause (`sites/not-connected`): the same cause on several sources is one problem on the Health page. Absent in a run stored before this. */
+  cause?: string;
+  /** What it is about (a feed, a job site, a company), when it is about one. */
+  subject?: string;
+  /** Who fixes it: absent when a person must act; "run" when the next run tries again; "background" when a background worker does. */
+  fixes?: "run" | "background";
+};
 
 export type Stage = {
   key: StageKey;

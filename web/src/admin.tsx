@@ -2,12 +2,11 @@ import { useState } from "react";
 import "./admin.css";
 import { getPeople, setRole, type Person } from "./admin-api.ts";
 import type { AdminNeeds } from "./admin-needs.ts";
-import type { Stats } from "./api.ts";
-import { Problems } from "./brief-card.tsx";
+import { Health } from "./admin-health.tsx";
+import { RunsPage } from "./sources-run.tsx";
 import { SourcesScreen } from "./sources.tsx";
-import { parseRoute, SECTIONS, sectionOfTab, type SectionKey } from "./sources-route.ts";
+import { hashOf, parseRoute, SECTIONS, sectionOfTab, type SectionKey } from "./sources-route.ts";
 import { Failed, Skeleton, useLoad } from "./sources-ui.tsx";
-import { hourText, plural } from "./words.ts";
 
 export type AdminSection = "health" | "people" | SectionKey;
 
@@ -32,9 +31,12 @@ export function adminSectionOf(hash: string): AdminSection {
 const TITLES: Record<AdminSection, string> = { health: "Health", people: "People", sources: SECTIONS.sources.label, companies: SECTIONS.companies.label, run: SECTIONS.run.label };
 
 /** The Admin part: its side list and the page of the entry that is open. Shown to an admin only (the App sends a member to Today). */
-export function AdminScreen({ hash, stats, needs }: { hash: string; stats: Stats; needs: AdminNeeds }) {
+export function AdminScreen({ hash, needs }: { hash: string; needs: AdminNeeds }) {
   const section = adminSectionOf(hash);
   const screen = section === "sources" || section === "companies" || section === "run";
+  const route = parseRoute(hash);
+  const runId = route.id ? Number(route.id) : null;
+  const hrefOfRun = (id: number | null) => hashOf({ ...route, tab: "run", id: id === null ? null : String(id) });
   return (
     <div className="adminw">
       <nav className="aside" aria-label="Admin">
@@ -55,38 +57,10 @@ export function AdminScreen({ hash, stats, needs }: { hash: string; stats: Stats
           <h1 className="page-title" id="view-title">
             {TITLES[section]}
           </h1>
-          {section === "health" ? <Health stats={stats} needs={needs} /> : section === "people" ? <People /> : <SourcesScreen />}
+          {section === "health" ? <Health /> : section === "people" ? <People /> : section === "run" ? <RunsPage runId={runId} hrefOfRun={hrefOfRun} /> : <SourcesScreen />}
         </section>
       </div>
     </div>
-  );
-}
-
-/** A simple page for now: how many problems the last run had, and where to read about them. Later tickets add the tiles. */
-function Health({ stats, needs }: { stats: Stats; needs: AdminNeeds }) {
-  const n = needs.problems.length;
-  return (
-    <>
-      <p className="adm-sub">One look: is everything coming in? Only what needs a person is shown here.</p>
-      {!needs.ready ? (
-        <p role="status">Reading…</p>
-      ) : (
-        <div className={n > 0 ? "adm-box bad" : "adm-box"}>
-          <p>
-            <b>{n === 0 ? "The last run had no problems." : `The last run had ${plural(n, "problem")}.`}</b>
-          </p>
-          <Problems list={needs.problems} />
-          {needs.feeds > 0 ? (
-            <p>
-              {plural(needs.feeds, "feed")} failed or came back wrong at the last read. <a href="#admin/sources/feeds">Open Feeds</a>.
-            </p>
-          ) : null}
-          <p>
-            <a href="#admin/run">Runs and log</a> has each run, step by step. The next run is at {hourText(stats.nightHour)}.
-          </p>
-        </div>
-      )}
-    </>
   );
 }
 
