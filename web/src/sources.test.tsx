@@ -44,6 +44,7 @@ const EMPLOYERS = {
   ],
   unread: [{ system: "workday", label: "Workday", n: 14 }, { system: "teamtailor", label: "Teamtailor", n: 6 }],
   counts: { waiting: 40, suggested: 2, followedByUs: 1, hidden: 0, notFound: 3 },
+  progress: { waiting: 40, triedToday: 12, cap: 300, found: 16, followed: 1, perDay: 200, left: "At about 200 a day, the rest takes about a day." },
   status: { state: "running", why: "", paused: false, waiting: 40, today: { resolved: 12, followed: 1 }, cap: 300, current: { company: "Cedar Works" } },
 };
 
@@ -131,7 +132,10 @@ describe("Sources, companies", () => {
     expect(screen.getByText("office in Prague; a posting on Remotive in Prague")).toBeTruthy();
     expect(screen.getByText("Ashby · 20 open · 6 in Czechia")).toBeTruthy();
     expect(screen.getByText(/On systems newMonday does not read yet: Workday 14, Teamtailor 6\./)).toBeTruthy();
-    expect(container.textContent).toContain("40 waiting · 12 looked up and 1 followed today · 300 a day at most · now: Cedar Works");
+    expect(container.textContent).toContain("now: Cedar Works");
+    const numbers = screen.getByRole("list", { name: "How the search is going" }).textContent;
+    expect(numbers).toBe("40 waiting12 tried today, of 300 a day at most16 found1 followed by newMonday");
+    expect(screen.getByText("At about 200 a day, the rest takes about a day.")).toBeTruthy();
     await audit(container);
     fireEvent.click(screen.getByRole("button", { name: "Follow Birch Works" }));
     expect(await screen.findByText(/Birch Works is followed/)).toBeTruthy();

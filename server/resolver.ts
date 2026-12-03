@@ -1,14 +1,15 @@
 import type { Database } from "bun:sqlite";
 import { ADAPTERS } from "./feeds/adapters.ts";
 import { resolveHome } from "./feeds/home.ts";
-import { classifyVia } from "./feeds/places.ts";
-import { KIND_MIN, prescore } from "./feeds/prescore.ts";
-import { lastRunId, stored, upsertPosting } from "./feeds/store.ts";
-import { COMPANY_FEEDS, HttpError, type Adapter, type FeedId, type Http } from "./feeds/types.ts";
+import { lastRunId, upsertPosting } from "./feeds/store.ts";
+import { HttpError, type Adapter, type FeedId, type Http } from "./feeds/types.ts";
 import { plain, sameName } from "./osm.ts";
 import { companyKey } from "./placing.ts";
 import { call, parseRobots, publicUrl, robotsAllows, ServiceError, type Fetch } from "./placeSources.ts";
 import type { Clock } from "./placeBackground.ts";
+import { countHome } from "./homeJobs.ts";
+import { guessRounds, likelySystems } from "./guess.ts";
+import { createPacer } from "./pace.ts";
 
 /**
  * Company name (and an optional website or careers link) in; the hiring system and board id out, or "not found".
@@ -209,24 +210,15 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
   const clock = d.clock ?? realClock;
   const adapters = d.adapters ?? ADAPTERS;
 
-  // ---- the pace: requests go one at a time, GAP_MS apart
-  let chain: Promise<unknown> = Promise.resolve();
-  let last = -Infinity;
-  const gate = (): Promise<void> => {
-    const turn = chain.then(async () => {
-      const wait = last + GAP_MS - clock.now();
-      if (wait > 0) await clock.sleep(wait);
-      last = clock.now();
-    });
-    chain = turn.catch(() => undefined);
-    return turn;
-  };
+  // ---- the pace: GAP_MS between two requests to one site, sites side by side (pace.ts)
+  const pacer = createPacer(clock, GAP_MS);
+  const gate = (url: string): Promise<void> => pacer.wait(url);
 
   const fresh = (at: string): boolean => now().getTime() - Date.parse(at) < KEEP_DAYS * DAY_MS;
 
   const http: Http = {
     async getJson(url) {
-      await gate();
+      await gate(url);
       const { res, text } = await call(d.fetch, url, { timeoutMs: 20_000, maxBytes: 30_000_000, headers: { Accept: "application/json" } });
       if (!res.ok) throw new HttpError(res.status, url);
       try {
@@ -236,7 +228,7 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
       }
     },
     async getText(url) {
-      await gate();
+      await gate(url);
       const { res, text } = await call(d.fetch, url, { timeoutMs: 20_000, maxBytes: 30_000_000, headers: { Accept: "application/xml, text/xml" } });
       if (!res.ok) throw new HttpError(res.status, url);
       return { text };
@@ -265,9 +257,8 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
             if (e instanceof ServiceError) throw e;
           }
         }
-        const home = ps.filter((p) => ["near", "cz"].includes(classifyVia(stored(p).sp, person).cls));
-        const inCountry = home.length;
-        const fit = home.filter((p) => prescore(p.title, person.roles) >= KIND_MIN).length;
+        // Jobs that can be done from home: any location in the home country, and fully remote jobs open to it (homeJobs.ts).
+        const { inCountry, fit } = countHome(ps, person);
         const sample = ps.slice(0, 20).map((p) => `${p.title}\n${p.text ?? ""}`).join("\n").slice(0, 20_000);
         out = { found: true, boardName, open: ps.length, inCountry, fit, truncated: got.truncated === true, sample };
       }
@@ -284,7 +275,7 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
   const robotsFor = async (origin: string): Promise<{ rules: ReturnType<typeof parseRobots>; ok: boolean }> => {
     const row = db.query("SELECT body, fetched_at FROM robots_files WHERE origin = ?").get(origin) as { body: string; fetched_at: string } | null;
     if (row && fresh(row.fetched_at)) return { rules: parseRobots(row.body), ok: true };
-    await gate();
+    await gate(origin);
     try {
       const { res, text } = await call(d.fetch, `${origin}/robots.txt`, { timeoutMs: 10_000, maxBytes: 200_000 });
       const body = res.ok ? text : res.status >= 400 && res.status < 500 ? "" : null;
@@ -310,7 +301,7 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
       tried.push(`${u.host}${u.pathname}: its robots.txt asks not to be read`);
       return null;
     }
-    await gate();
+    await gate(url);
     let status = 0;
     let found: Spotted[] = [];
     try {
@@ -401,10 +392,10 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
     const site = link && !hired ? link : websiteOf(name);
     const host = hostOf(site);
 
-    // (b) the name on each system the app reads
-    for (const feed of COMPANY_FEEDS as CompanyFeed[]) {
-      for (const slug of variants(feed, name, host)) {
-        const p = await asked(feed, slug);
+    // (b) the name on each system the app reads: the likeliest id on every system together, then the next id (guess.ts)
+    for (const round of guessRounds(likelySystems(db), (feed) => variants(feed, name, host))) {
+      const answers = await Promise.all(round.map(async (g) => ({ ...g, p: await asked(g.feed, g.slug) })));
+      for (const { feed, slug, p } of answers) {
         if (!p?.found) continue;
         const own = slug === host && host !== "";
         const named = p.boardName ? sameName(name, p.boardName) : mentions(p.sample, name);

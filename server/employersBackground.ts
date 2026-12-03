@@ -10,15 +10,15 @@ import type { Turn } from "./turn.ts";
  * company resolver where its jobs live, and keeps the answer. A board with open jobs at home that fit the owner's roles is followed by itself; any other
  * board found becomes a suggestion; a company on a system the app cannot read yet is only counted.
  *
- * Pace and network: the resolver keeps one outside request every 2 seconds for everyone who asks it (the owner's own "Add a company" goes through the same
- * one). The worker sends nothing while the owner's request, the night or the places queue is running, and it shares the outside turn with the places worker
+ * Pace and network: the resolver keeps one outside request every 2 seconds per site for everyone who asks it (the owner's own "Add a company" goes through the
+ * same pacer), and asks the hiring systems side by side, so a company costs a few seconds and not a minute. The worker sends nothing while the owner's request, the night or the places queue is running, and it shares the outside turn with the places worker
  * (`Turn`): one of the two works at a time, and each lets the other go first when the other waits. After every candidate it rests REST_MS. Its own daily cap
  * (candidates a day, a run setting, 0 turns it off).
  */
 
 export const START_DELAY_MS = 60_000;
-/** The rest after a candidate, so the places worker's turn comes. */
-export const REST_MS = 20_000;
+/** The rest after a candidate. Short: the places worker gets its turn through its wish (`Turn`), not through a long rest. */
+export const REST_MS = 3_000;
 /** The candidates are made again from the data when they are older than this. */
 export const REBUILD_MS = 600_000;
 
