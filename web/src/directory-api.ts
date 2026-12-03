@@ -28,8 +28,8 @@ export const getDirectory = (o: { q: string; filter: DirFilter; offset: number }
 
 export type SiteAnswer = { name: string; key: string; site: string; link: string; how: string };
 export type SystemAnswer =
-  | { found: true; name: string; feed: string; slug: string; system: string; boardName: string; open: number; inCountry: number; how: string }
-  | { found: false; name: string; system: string; readable: false; known: boolean; url: string; tried: string[]; incomplete: boolean };
+  | { found: true; name: string; feed: string; slug: string; system: string; boardName: string; open: number; inCountry: number; how: string; boards?: { feed: string; slug: string; boardName: string; open: number; inCountry: number }[]; did?: string }
+  | { found: false; name: string; system: string; readable: false; known: boolean; url: string; tried: string[]; incomplete: boolean; did?: string };
 export type OfficesAnswer = { count: number; first: string; how: "known" | "site" | "none"; note: string };
 
 export const lookupSite = (line: string, name = "") => call<SiteAnswer>("POST", "/api/directory/lookup", { step: "site", line, ...(name ? { name } : {}) });

@@ -38,7 +38,7 @@ import { companyRows, feedDetail, feedRows, overview, placesNotRead, postingReas
 import { seedCompanies, syncHome } from "./feeds/store.ts";
 import { capOf, mcpView, setSiteEnabled } from "./mcp.ts";
 import { COMPANY_FEEDS, type Adapter, type Http } from "./feeds/types.ts";
-import { asLink, createResolver, followBoard, type CompanyFeed } from "./resolver.ts";
+import { asLink, createResolver, followBoard, MAX_BOARDS, type CompanyFeed } from "./resolver.ts";
 import { activeGeocoder, GEOCODERS, geocoderSetting, setGeocoder, type Box, type Geocoder } from "./geocode.ts";
 import { clearByHand, companiesIn, PlacesQueue, placeStats, setByHand } from "./placesQueue.ts";
 import { listOffices, officesState, requestOffices } from "./offices.ts";
@@ -733,19 +733,37 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       return json("notFound" in got ? got : { ...got, homeCountry: countryName(resolveHome(db).cc) ?? "" });
     }
     if (path === "/api/companies" && req.method === "POST") {
-      const body = (await req.json().catch(() => null)) as { name?: unknown; feed?: unknown; slug?: unknown } | null;
+      const body = (await req.json().catch(() => null)) as { name?: unknown; feed?: unknown; slug?: unknown; boards?: unknown } | null;
       const name = typeof body?.name === "string" ? body.name.trim() : "";
       if (!name || name.length > 80) return json({ error: "a company name is needed" }, 400);
       if (!deps.http) return json({ error: "no network for this server" }, 503);
-      // From a resolver result: follow that board, and read it now in the background.
-      if (typeof body?.feed === "string" || typeof body?.slug === "string") {
-        const feed = body.feed as CompanyFeed;
-        const slug = typeof body.slug === "string" ? body.slug : "";
-        if (!(COMPANY_FEEDS as string[]).includes(feed) || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(slug)) return json({ error: "that is not a board newMonday reads" }, 400);
-        const c = followBoard(db, { name, feed, slug }, { http: deps.http, ...(deps.adapters ? { adapters: deps.adapters } : {}), now });
-        void c.done.then(() => pendingReads.delete(c.done));
-        pendingReads.add(c.done);
-        return json({ found: true, reading: true, company: { id: c.id, name: c.name, feed: c.feed, slug: c.slug }, note: "Followed. Its jobs are being read now; they show up here in a minute." });
+      // From a resolver result: follow that board (or every board of a company that has several: `boards`), and read each now in the background.
+      if (typeof body?.feed === "string" || typeof body?.slug === "string" || Array.isArray(body?.boards)) {
+        const asked = Array.isArray(body?.boards) ? (body.boards as { feed?: unknown; slug?: unknown }[]).slice(0, MAX_BOARDS) : [{ feed: body?.feed, slug: body?.slug }];
+        const list: { feed: CompanyFeed; slug: string }[] = [];
+        for (const b of asked) {
+          const feed = b?.feed as CompanyFeed;
+          const slug = typeof b?.slug === "string" ? b.slug : "";
+          if (!(COMPANY_FEEDS as string[]).includes(feed) || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(slug)) return json({ error: "that is not a board newMonday reads" }, 400);
+          list.push({ feed, slug });
+        }
+        if (!list.length) return json({ error: "that is not a board newMonday reads" }, 400);
+        // Each board is its own row under the company's name, so each is read, counted and unfollowed by itself.
+        const followed = list.map((b) => {
+          const c = followBoard(db, { name, ...b }, { http: deps.http as Http, ...(deps.adapters ? { adapters: deps.adapters } : {}), now });
+          void c.done.then(() => pendingReads.delete(c.done));
+          pendingReads.add(c.done);
+          return c;
+        });
+        const c = followed[0] as (typeof followed)[number];
+        const many = followed.length > 1;
+        return json({
+          found: true,
+          reading: true,
+          company: { id: c.id, name: c.name, feed: c.feed, slug: c.slug },
+          ...(many ? { companies: followed.map((f) => ({ id: f.id, name: f.name, feed: f.feed, slug: f.slug })) } : {}),
+          note: many ? `Followed ${followed.length} boards. Their jobs are being read now; they show up here in a minute.` : "Followed. Its jobs are being read now; they show up here in a minute.",
+        });
       }
       return json(await follow(db, deps.http, name));
     }

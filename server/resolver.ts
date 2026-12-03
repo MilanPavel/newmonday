@@ -7,7 +7,7 @@ import { lastRunId, stored, upsertPosting } from "./feeds/store.ts";
 import { COMPANY_FEEDS, HttpError, type Adapter, type FeedId, type Http } from "./feeds/types.ts";
 import { plain, sameName } from "./osm.ts";
 import { companyKey } from "./placing.ts";
-import { call, parseRobots, publicUrl, robotsAllows, ServiceError, type Fetch } from "./placeSources.ts";
+import { call, fetchWikidata, parseRobots, publicUrl, robotsAllows, ServiceError, type Fetch } from "./placeSources.ts";
 import type { Clock } from "./placeBackground.ts";
 
 /**
@@ -36,7 +36,13 @@ export type Found = {
   truncated?: boolean;
   /** How it was reached, in words: "its link", "the name on Ashby", "its careers page". */
   how: string;
+  /** Every board found, this one included (a company with several brands has several). Absent on answers kept before 22.32.1. */
+  boards?: Board[];
+  /** What was done, in plain words: "read 3 pages, found 4 boards". */
+  did?: string;
 };
+/** One board of a company. The fields of `Found` above are those of the best board; `boards` lists them all. */
+export type Board = Omit<Found, "boards" | "did">;
 
 export type NotFound = {
   notFound: true;
@@ -47,6 +53,8 @@ export type NotFound = {
   url?: string;
   /** Something did not answer (not a clean "no"), so the result is not kept and can be asked again. */
   incomplete?: boolean;
+  /** What was done, in plain words: "read 2 pages, found no board". */
+  did?: string;
 };
 
 export type Resolution = Found | NotFound;
@@ -61,6 +69,12 @@ export const GAP_MS = 2000;
 const DAY_MS = 86_400_000;
 const MAX_VARIANTS = 8;
 const PAGE_BYTES = 1_000_000;
+/** Pages read for one ask, the careers page and the one link deeper together. */
+export const MAX_PAGES = 5;
+/** Boards kept from one ask. */
+export const MAX_BOARDS = 8;
+/** Links followed one step deeper from a careers page that names no board. */
+export const MAX_HOPS = 3;
 
 // ---- addresses -----------------------------------------------------------------------------------------------------------------
 
@@ -135,6 +149,59 @@ export function spotInPage(html: string): Spotted[] {
   return [...out.filter((s) => s.kind === "readable"), ...out.filter((s) => s.kind === "unreadable")];
 }
 
+// ---- careers links -------------------------------------------------------------------------------------------------------------
+
+const CAREERS_WORDS = /career|\bjobs?\b|open[\s_-]*roles?|open[\s_-]*positions?|vacanc|join[\s_-]*(us|our|the)|work[\s_-]*(with|for)[\s_-]*us|we[\s_'’-]*re[\s_-]*hiring|hiring|kari[eé]ra|karriere|volna[\s_-]*mista|volná[\s_-]*místa|pracovni[\s_-]*(nabidk|pozic)|pracovní[\s_-]*(nabídk|pozic)|nabidka[\s_-]*prace|nabídka[\s_-]*práce|stellenangebot|offene[\s_-]*stellen/i;
+/** Sites a careers link must not lead to: social networks, job aggregators, stores. A company's page links these without sending careers traffic there. */
+const NOT_CAREERS_HOSTS = /(^|\.)(linkedin|facebook|twitter|x|instagram|youtube|tiktok|glassdoor|indeed|jobs\.cz|prace\.cz|profesia|github|google|apple|microsoft|wikipedia|medium|whatsapp|telegram|pinterest)\.(com|cz|sk|org|net|co)$/i;
+const NOT_PAGES = /\.(pdf|jpe?g|png|gif|svg|webp|zip|docx?|xlsx?|pptx?|mp4|css|js|ico|xml)(\?|$)/i;
+
+/**
+ * The links of a page that look like the way to its careers (22.32.1), best first: on the same site before another site. A link to another
+ * site counts only when its own address or its words say careers, and it is not a social network or a job aggregator. Hiring-system
+ * addresses are left out (`spotInPage` finds those). At most `max`, each once, never the page itself.
+ */
+export function careersLinks(html: string, base: string, max = 6): string[] {
+  let from: URL;
+  try {
+    from = new URL(base);
+  } catch {
+    return [];
+  }
+  const self = from.host.replace(/^www\./, "");
+  const seen = new Set<string>([`${self}${from.pathname.replace(/\/$/, "")}${from.search}`]);
+  const out: { url: string; own: boolean; strong: number }[] = [];
+  let n = 0;
+  for (const m of html.matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi)) {
+    if (++n > 3000) break;
+    const href = (m[1] ?? m[2] ?? "").replace(/&amp;/g, "&").trim();
+    if (!href || href.startsWith("#") || /^(mailto|tel|javascript):/i.test(href)) continue;
+    let u: URL;
+    try {
+      u = new URL(href, from);
+    } catch {
+      continue;
+    }
+    if (u.protocol !== "https:" && u.protocol !== "http:") continue;
+    u.hash = "";
+    if (spot(u.href) || NOT_PAGES.test(u.pathname + u.search)) continue;
+    const text = (m[3] ?? "").replace(/<[^>]*>/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+    const inUrl = CAREERS_WORDS.test(decodeURIComponent(u.pathname + u.search).replace(/\+/g, " "));
+    const inText = text.length > 0 && text.length <= 40 && CAREERS_WORDS.test(text);
+    if (!inUrl && !inText) continue;
+    const host = u.host.toLowerCase().replace(/^www\./, "");
+    // A sister host of the same name (www, cz, careers) is the same site; another site must not be a social network or an aggregator.
+    const own = host === self || hostLabel(host) === hostLabel(self);
+    if (!own && NOT_CAREERS_HOSTS.test(host)) continue;
+    const id = `${host}${u.pathname.replace(/\/$/, "")}${u.search}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({ url: u.href, own, strong: inUrl && inText ? 2 : inUrl ? 1 : 0 });
+  }
+  out.sort((a, b) => Number(b.own) - Number(a.own) || b.strong - a.strong);
+  return out.slice(0, max).map((o) => o.url);
+}
+
 /** "example.com/careers" or "https://example.com": an address, whether or not it carries a scheme. */
 export function asLink(raw: string): string {
   const t = raw.trim();
@@ -182,6 +249,17 @@ const mentions = (text: string, name: string): boolean => {
   return a.length >= 3 && ` ${plain(text)} `.includes(` ${a} `);
 };
 
+/** Could a board found through a site that was guessed from the name be this company's? Not when it names itself something else entirely. */
+export function plausible(name: string, boardName: string, slug: string, host: string): boolean {
+  if (!boardName) return true;
+  if (sameName(name, boardName)) return true;
+  const words = (t: string): string[] => plain(t).split(" ").filter((w) => w.length >= 3);
+  const theirs = new Set(words(boardName));
+  if (words(name).some((w) => theirs.has(w))) return true;
+  const label = hostLabel(host);
+  return label.length >= 3 && (plain(boardName).replace(/ /g, "").includes(label) || slug.toLowerCase().includes(label));
+}
+
 // ---- the resolver --------------------------------------------------------------------------------------------------------------
 
 export type ResolverDeps = {
@@ -194,6 +272,7 @@ export type ResolverDeps = {
   adapters?: Adapter[];
 };
 
+type Page = { systems: Spotted[]; links: string[] };
 type Probe = { found: boolean; boardName: string; open: number; inCountry: number; fit: number; truncated: boolean; sample: string };
 type ProbeRow = { found: number; board_name: string; open: number; in_country: number; in_country_fit: number; truncated: number; sample: string; asked_at: string };
 
@@ -296,10 +375,16 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
     }
   };
 
-  /** A careers page read once: what hiring systems it names. `null` when it was not read (robots, not HTML, no answer). */
-  const readPage = async (url: string, tried: string[]): Promise<Spotted[] | null> => {
+  /** A careers page read once: what hiring systems it names and the links on it that look like careers. `null` when it was not read (robots, not HTML, no answer). */
+  const readPage = async (url: string, tried: string[]): Promise<Page | null> => {
     const row = db.query("SELECT status, systems, fetched_at FROM careers_pages WHERE url = ?").get(url) as { status: number; systems: string; fetched_at: string } | null;
-    if (row && fresh(row.fetched_at)) return row.status === 200 ? (JSON.parse(row.systems) as Spotted[]) : null;
+    if (row && fresh(row.fetched_at)) {
+      if (row.status !== 200) return null;
+      const kept = JSON.parse(row.systems) as Spotted[] | Page;
+      // Pages kept before 22.32.1 hold the systems only; one that named none is read again for its links.
+      if (!Array.isArray(kept)) return kept;
+      if (kept.length) return { systems: kept, links: [] };
+    }
     const u = new URL(url);
     const robots = await robotsFor(u.origin);
     if (!robots.ok) {
@@ -313,10 +398,14 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
     await gate();
     let status = 0;
     let found: Spotted[] = [];
+    let links: string[] = [];
     try {
       const { res, text } = await call(d.fetch, url, { timeoutMs: 10_000, maxBytes: PAGE_BYTES, headers: { Accept: "text/html" } });
       status = res.ok && /html/i.test(res.headers.get("content-type") ?? "") ? 200 : res.status === 200 ? 415 : res.status;
-      if (status === 200) found = spotInPage(text);
+      if (status === 200) {
+        found = spotInPage(text);
+        links = careersLinks(text, res.url || url);
+      }
       // A careers address that forwards to a hiring system is the answer itself.
       const landed = res.url ? spot(res.url) : null;
       if (landed && !found.some((f) => JSON.stringify(f) === JSON.stringify(landed))) found = [landed, ...found];
@@ -324,8 +413,9 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
     } catch {
       return null;
     }
-    db.query("INSERT OR REPLACE INTO careers_pages (url, status, systems, fetched_at) VALUES (?, ?, ?, ?)").run(url, status, JSON.stringify(found), now().toISOString());
-    return status === 200 ? found : null;
+    const page: Page = { systems: found, links };
+    db.query("INSERT OR REPLACE INTO careers_pages (url, status, systems, fetched_at) VALUES (?, ?, ?, ?)").run(url, status, JSON.stringify(page), now().toISOString());
+    return status === 200 ? page : null;
   };
 
   const saved = (key: string, link: string): Resolution | null => {
@@ -347,6 +437,19 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
       }
     } catch {
       // no company_facts table: no website
+    }
+    return "";
+  };
+
+  /** The site that came with the app for this company (the shipped directory), under the name or its legal-form-free key. */
+  const directorySite = (name: string): string => {
+    try {
+      for (const k of [...new Set([companyKey(name), plain(name)])]) {
+        const w = (db.query("SELECT site FROM company_directory WHERE company_key = ? AND site <> ''").get(k) as { site: string } | null)?.site;
+        if (w) return asLink(w);
+      }
+    } catch {
+      // no directory table: no site
     }
     return "";
   };
@@ -383,8 +486,18 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
         return null;
       }
     };
-    const found = (feed: CompanyFeed, slug: string, p: Probe, how: string): Found => ({ feed, slug, boardName: p.boardName, open: p.open, inCountry: p.inCountry, fit: p.fit, ...(p.truncated ? { truncated: true } : {}), how });
-    const unreadable = (s: Extract<Spotted, { kind: "unreadable" }>): NotFound => ({ notFound: true, tried, system: s.system, url: s.url });
+    const board = (feed: CompanyFeed, slug: string, p: Probe, how: string): Board => ({ feed, slug, boardName: p.boardName, open: p.open, inCountry: p.inCountry, fit: p.fit, ...(p.truncated ? { truncated: true } : {}), how });
+    const unreadable = (s: Extract<Spotted, { kind: "unreadable" }>): NotFound => ({ notFound: true, tried, system: s.system, url: s.url, did: didWords(0) });
+    let pagesRead = 0;
+    let siteNote = "";
+    /** What was done, in plain words. */
+    const didWords = (boards: number): string =>
+      [siteNote, pagesRead ? `read ${pagesRead} ${pagesRead === 1 ? "page" : "pages"}` : "", boards ? `found ${boards} ${boards === 1 ? "board" : "boards"}` : "found no board"].filter(Boolean).join(", ");
+    /** The answer for the boards found: the best one (most jobs at home, then most jobs) speaks for the company, all are listed. */
+    const foundAll = (list: Board[]): Found => {
+      const best = [...list].sort((a, b) => b.inCountry - a.inCountry || b.open - a.open)[0] as Board;
+      return { ...best, boards: list, did: didWords(list.length) };
+    };
 
     // (a) the link is a hiring-system address
     if (hired?.kind === "unreadable") {
@@ -393,50 +506,104 @@ export function createResolver(d: ResolverDeps): (ask: Ask) => Promise<Resolutio
     }
     if (hired?.kind === "readable") {
       const p = await asked(hired.feed, hired.slug);
-      if (p?.found) return finish(found(hired.feed, hired.slug, p, "its link"));
+      if (p?.found) return finish(foundAll([board(hired.feed, hired.slug, p, "its link")]));
       if (p) tried.push(`its link points at ${systemName(hired.feed)} "${hired.slug}", which has no open jobs`);
     }
 
-    // The company's own site: the link's host when it is not a hiring system, else what the places job learned.
-    const site = link && !hired ? link : websiteOf(name);
+    // The company's own site: the link's host when it is not a hiring system, else what the places job learned, else what came with the app,
+    // else Wikidata. A site found by name alone is a guess about which company is meant, so its boards are checked against the name.
+    let site = link && !hired ? link : websiteOf(name);
+    let guessed = false;
+    if (!site) site = directorySite(name);
+    if (site && !(link && !hired)) siteNote = `its site is ${hostOf(site)}`;
+    if (!site) {
+      try {
+        const facts = await fetchWikidata(d.fetch, gate, name);
+        if (facts?.website) {
+          site = asLink(facts.website);
+          guessed = true;
+          if (site) siteNote = `found its site on Wikidata (${hostOf(site)})`;
+        } else tried.push("Wikidata has no site for this name");
+      } catch (e) {
+        if (!(e instanceof ServiceError)) throw e;
+        // A limit, a busy server or a timeout is "ask again later"; any other refusal is an answer: no site.
+        if (e.status === null || e.status === 429 || e.status >= 500) incomplete = true;
+        tried.push("Wikidata did not answer");
+      }
+    }
     const host = hostOf(site);
 
-    // (b) the name on each system the app reads
+    // (b) the careers page, and one link deeper when it names no board
+    const boards: Board[] = [];
+    const have = new Set<string>();
+    let unread: Extract<Spotted, { kind: "unreadable" }> | null = null;
+    const take = async (systems: Spotted[], how: string): Promise<void> => {
+      for (const s of systems) {
+        if (s.kind === "unreadable") {
+          unread ??= s;
+          continue;
+        }
+        const id = `${s.feed}/${s.slug}`;
+        if (have.has(id) || boards.length >= MAX_BOARDS) continue;
+        have.add(id);
+        const p = await asked(s.feed, s.slug);
+        if (!p?.found) continue;
+        if (guessed && !plausible(name, p.boardName, s.slug, host)) {
+          tried.push(`${systemName(s.feed)} "${s.slug}" belongs to "${p.boardName}", which is not ${name}, so it was left`);
+          continue;
+        }
+        boards.push(board(s.feed, s.slug, p, how));
+      }
+    };
+    if (site) {
+      const origin = new URL(site).origin;
+      const start = link && !hired ? [link] : ["/careers", "/jobs", "/about/careers"].map((p) => `${origin}${p}`);
+      const visited = new Set<string>();
+      const visit = async (url: string, how: string): Promise<Page | null> => {
+        if (visited.has(url) || pagesRead >= MAX_PAGES) return null;
+        visited.add(url);
+        const page = await readPage(url, tried);
+        if (!page) return null;
+        pagesRead++;
+        tried.push(`the careers page ${new URL(url).host}${new URL(url).pathname}`);
+        await take(page.systems, how);
+        return page;
+      };
+      const links: string[] = [];
+      for (const url of start) {
+        const page = await visit(url, "its careers page");
+        if (!page) continue;
+        if (page.systems.length) break;
+        links.push(...page.links);
+        if (page.links.length) break;
+      }
+      // No board on the page: the careers-looking links on it, one step deeper, a few pages at most.
+      if (!boards.length && !unread) {
+        let hops = 0;
+        for (const url of [...new Set(links)]) {
+          if (hops >= MAX_HOPS || pagesRead >= MAX_PAGES) break;
+          if (visited.has(url)) continue;
+          hops++;
+          const page = await visit(url, `a careers page linked from ${new URL(start[0] as string).host}`);
+          if (page?.systems.length) break;
+        }
+      }
+    } else tried.push("no website known, so no careers page was read");
+    if (boards.length) return finish(foundAll(boards));
+
+    // (c) the name on each system the app reads, after the pages: a slug is a guess
     for (const feed of COMPANY_FEEDS as CompanyFeed[]) {
       for (const slug of variants(feed, name, host)) {
         const p = await asked(feed, slug);
         if (!p?.found) continue;
         const own = slug === host && host !== "";
         const named = p.boardName ? sameName(name, p.boardName) : mentions(p.sample, name);
-        if (own || named) return finish(found(feed, slug, p, own ? `the company's domain on ${systemName(feed)}` : `the name on ${systemName(feed)}`));
+        if (own || named) return finish(foundAll([board(feed, slug, p, own ? `the company's domain on ${systemName(feed)}` : `the name on ${systemName(feed)}`)]));
         tried.push(`${systemName(feed)} "${slug}" belongs to ${p.boardName ? `"${p.boardName}"` : "another company"}, so it was left`);
       }
     }
-
-    // (c) the careers page
-    if (site) {
-      const origin = new URL(site).origin;
-      const pages = link && !hired ? [link] : ["/careers", "/jobs", "/about/careers"].map((p) => `${origin}${p}`);
-      let unread: Extract<Spotted, { kind: "unreadable" }> | null = null;
-      for (const url of pages) {
-        const systems = await readPage(url, tried);
-        if (systems === null) continue;
-        tried.push(`the careers page ${new URL(url).host}${new URL(url).pathname}`);
-        for (const s of systems) {
-          if (s.kind === "unreadable") {
-            unread ??= s;
-            continue;
-          }
-          const p = await asked(s.feed, s.slug);
-          if (p?.found) return finish(found(s.feed, s.slug, p, "its careers page"));
-        }
-        // A page that was read is the one look: the other paths are not tried.
-        if (systems.length || unread) break;
-      }
-      if (unread) return finish(unreadable(unread));
-    } else tried.push("no website known, so no careers page was read");
-
-    return finish({ notFound: true, tried, ...(incomplete ? { incomplete: true } : {}) });
+    if (unread) return finish(unreadable(unread));
+    return finish({ notFound: true, tried, did: didWords(0), ...(incomplete ? { incomplete: true } : {}) });
   };
 
   return resolve;

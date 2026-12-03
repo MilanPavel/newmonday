@@ -122,13 +122,15 @@ export const getFeed = (feed: string) => request<FeedDetail>("GET", `/api/source
 export const getCompanies = (o: { scope: Scope | null; q: string }) => request<{ companies: CompanyRow[] }>("GET", `/api/sources/companies${qs({ scope: o.scope, q: o.q })}`).then((r) => r.companies);
 export const getSites = () => request<{ mcp: McpView }>("GET", "/api/mcp").then((r) => r.mcp);
 export const setSite = (id: string, enabled: boolean) => request<{ mcp: McpView }>("POST", `/api/mcp/sites/${encodeURIComponent(id)}`, { enabled }).then((r) => r.mcp);
-export type BoardFound = { feed: string; slug: string; boardName: string; open: number; inCountry: number; truncated?: boolean; how: string; homeCountry: string };
-export type BoardNotFound = { notFound: true; tried: string[]; system?: string; url?: string; incomplete?: boolean };
+export type BoardOne = { feed: string; slug: string; boardName: string; open: number; inCountry: number; truncated?: boolean; how: string };
+export type BoardFound = BoardOne & { homeCountry: string; boards?: BoardOne[]; did?: string };
+export type BoardNotFound = { notFound: true; tried: string[]; system?: string; url?: string; incomplete?: boolean; did?: string };
 export type Resolved = BoardFound | BoardNotFound;
 /** Ask where a company hires, by name or by an address pasted in the same field; the second field adds a careers link. Follows nothing. */
 export const resolveCompany = (name: string, link?: string) => request<Resolved>("POST", "/api/companies/resolve", { name, ...(link ? { link } : {}) });
 /** Follow a board a resolve found. The server reads it at once, in the background, and says so. */
-export const followBoard = (name: string, feed: string, slug: string) => request<{ found: boolean; reading: boolean; note: string }>("POST", "/api/companies", { name, feed, slug });
+export const followBoard = (name: string, feed: string, slug: string, boards?: { feed: string; slug: string }[]) =>
+  request<{ found: boolean; reading: boolean; note: string }>("POST", "/api/companies", boards && boards.length > 1 ? { name, boards: boards.map((b) => ({ feed: b.feed, slug: b.slug })) } : { name, feed, slug });
 export const unfollowCompany = (id: number) => request<{ name: string; closed: number }>("DELETE", `/api/companies/${id}`);
 
 /** Candidate employers (22.29.2): `/api/employers`. */

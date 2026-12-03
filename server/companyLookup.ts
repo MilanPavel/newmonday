@@ -29,8 +29,8 @@ export type LookupDeps = {
 
 export type SiteAnswer = { name: string; key: string; site: string; link: string; how: string };
 export type SystemAnswer =
-  | { found: true; name: string; feed: string; slug: string; system: string; boardName: string; open: number; inCountry: number; how: string }
-  | { found: false; name: string; system: string; readable: false; known: boolean; url: string; tried: string[]; incomplete: boolean };
+  | { found: true; name: string; feed: string; slug: string; system: string; boardName: string; open: number; inCountry: number; how: string; boards: { feed: string; slug: string; boardName: string; open: number; inCountry: number }[]; did: string }
+  | { found: false; name: string; system: string; readable: false; known: boolean; url: string; tried: string[]; incomplete: boolean; did: string };
 export type OfficesAnswer = { count: number; first: string; how: "known" | "site" | "none"; note: string };
 
 const hostOf = (url: string): string => {
@@ -89,9 +89,10 @@ export function createLookup(d: LookupDeps) {
     if (!d.resolve) throw new ServiceError("no network for this server");
     const got = await d.resolve({ name, link });
     if ("notFound" in got) {
-      return { found: false, name, system: got.system ? systemName(got.system) : "", readable: false, known: !!got.system, url: got.url ?? "", tried: got.tried, incomplete: !!got.incomplete };
+      return { found: false, name, system: got.system ? systemName(got.system) : "", readable: false, known: !!got.system, url: got.url ?? "", tried: got.tried, incomplete: !!got.incomplete, did: got.did ?? "" };
     }
-    return { found: true, name, feed: got.feed, slug: got.slug, system: systemName(got.feed), boardName: got.boardName, open: got.open, inCountry: got.inCountry, how: got.how };
+    const boards = (got.boards ?? [got]).map((b) => ({ feed: b.feed, slug: b.slug, boardName: b.boardName, open: b.open, inCountry: b.inCountry }));
+    return { found: true, name, feed: got.feed, slug: got.slug, system: systemName(got.feed), boardName: got.boardName, open: got.open, inCountry: got.inCountry, how: got.how, boards, did: got.did ?? "" };
   };
 
   const known = (key: string): { count: number; first: string } => {
