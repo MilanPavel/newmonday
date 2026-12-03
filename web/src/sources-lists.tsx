@@ -69,7 +69,7 @@ function AddCompany({ onFollowed, extra }: { onFollowed: () => void; extra?: Rea
     const typedLink = /^https?:\/\/|^[\w-]+(\.[\w-]+)+\//i.test(asked);
     const name = (typedLink ? r.boardName || r.slug : asked).slice(0, 80);
     setSaid(null);
-    followBoard(name, r.feed, r.slug).then(
+    followBoard(name, r.feed, r.slug, r.boards).then(
       (f) => {
         setSaid({ ok: true, text: f.note });
         setResult(null);
@@ -106,6 +106,8 @@ function AddCompany({ onFollowed, extra }: { onFollowed: () => void; extra?: Rea
           <p>
             Found on {SYSTEMS[found.feed] ?? found.feed}: {jobs(found.open, found.truncated)}, {fmt(found.inCountry)} in {found.homeCountry || "your country"}.
             {found.boardName ? ` The board calls itself ${found.boardName}.` : ""}
+            {found.boards && found.boards.length > 1 ? ` It has ${found.boards.length} boards; Follow takes all of them.` : ""}
+            {found.did ? ` (${found.did[0]?.toUpperCase()}${found.did.slice(1)}.)` : ""}
           </p>
           <button className="pbtn" type="button" onClick={() => follow(found)}>
             Follow

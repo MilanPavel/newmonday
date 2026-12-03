@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createApp } from "./app.ts";
 import { openDb } from "./db.ts";
 import { HttpError, type Http } from "./feeds/types.ts";
-import { asLink, createResolver, GAP_MS, spot, spotInPage, variants, type Found, type NotFound } from "./resolver.ts";
+import { asLink, careersLinks, createResolver, GAP_MS, MAX_HOPS, plausible, spot, spotInPage, variants, type Found, type NotFound } from "./resolver.ts";
 import type { Fetch } from "./placeSources.ts";
 import { siteOf } from "./pace.ts";
 
@@ -84,6 +84,293 @@ describe("addresses", () => {
     expect(asLink("Acme Widgets")).toBe("");
     expect(asLink("Acme Widgets GmbH")).toBe("");
     expect(asLink("http://localhost:3000/x")).toBe("");
+  });
+});
+
+describe("careers links", () => {
+  const html = `<nav>
+    <a href="/about">About</a>
+    <a href="/cz/careers/team">Our team</a>
+    <a href="https://www.linkedin.com/company/brandx/jobs">Jobs on LinkedIn</a>
+    <a href="https://www.indeed.com/cmp/brandx">Careers</a>
+    <a href="https://jobs.lever.co/brandx">Open roles</a>
+    <a href="https://parent.test/careers/open-roles?brand=brandx#top">See open roles</a>
+    <a href="/kariera">Kariéra</a>
+    <a href="/volna-mista/">Volná místa</a>
+    <a href="/brochure-jobs.pdf">Jobs brochure</a>
+    <a href="mailto:jobs@brand.test">Jobs</a>
+    <a href="https://shop.example.test/cart">Shop</a>
+    <a href="/cz/careers">This page</a>
+    <a href='/join-us'>Join us</a>
+  </nav>`;
+  test("careers-looking links, the same site first, none from aggregators, hiring systems, files or the page itself", () => {
+    const got = careersLinks(html, "https://www.brand.test/cz/careers");
+    expect(got).toEqual([
+      "https://www.brand.test/kariera",
+      "https://www.brand.test/volna-mista/",
+      "https://www.brand.test/join-us",
+      "https://www.brand.test/cz/careers/team",
+      "https://parent.test/careers/open-roles?brand=brandx",
+    ]);
+  });
+  test("at most the number asked for", () => {
+    expect(careersLinks(html, "https://www.brand.test/", 2)).toHaveLength(2);
+  });
+});
+
+describe("a company with several boards", () => {
+  // A made-up parent company: one careers page, four boards on Ashby, one of them named like a domain.
+  const parentPage = `<html><body><h1>Careers at Parent Group</h1>
+    <a href="https://jobs.ashbyhq.com/parent-group">Parent Group</a>
+    <a href="https://jobs.ashbyhq.com/brandx">Brand X</a>
+    <a href="https://jobs.ashbyhq.com/brandy">Brand Y</a>
+    <a href="https://jobs.ashbyhq.com/brandz.test">Brand Z</a></body></html>`;
+  const board = (n: number) => (): Response => ashbyJobs("", ...Array.from({ length: n }, () => "Prague, Czechia"));
+  const four: Route[] = [
+    [/robots\.txt/, () => new Response("", { status: 404 })],
+    [/parent\.test\/careers$/, () => page(parentPage)],
+    [/job-board\/parent-group$/, board(3)],
+    [/job-board\/brandx$/, board(5)],
+    [/job-board\/brandy$/, board(1)],
+    [/job-board\/brandz\.test$/, board(2)],
+  ];
+
+  test("every board of the page is offered; the one with most jobs at home speaks for the company; the words say what was done", async () => {
+    const t = setup(four);
+    const r = (await t.resolve({ name: "Parent Group", link: "https://parent.test/careers" })) as Found;
+    expect(r.boards?.map((b) => b.slug)).toEqual(["parent-group", "brandx", "brandy", "brandz.test"]);
+    expect(r).toMatchObject({ feed: "ashby", slug: "brandx", open: 5, how: "its careers page" });
+    expect(r.did).toBe("read 1 page, found 4 boards");
+    expect(r.boards?.reduce((n, b) => n + b.open, 0)).toBe(11);
+  });
+
+  test("an old caller that reads only the first fields still gets a whole answer", async () => {
+    const t = setup(four);
+    const r = (await t.resolve({ name: "Parent Group", link: "https://parent.test/careers" })) as Found;
+    expect(r).toMatchObject({ feed: "ashby", boardName: "", inCountry: 5, how: "its careers page" });
+  });
+
+  test("following all boards gives each its own row under the company, and reads each", async () => {
+    const db = openDb(":memory:");
+    const n = net(four);
+    const http: Http = {
+      async getJson(url) {
+        const res = (await n.fetch(url)) as Response;
+        if (!res.ok) throw new HttpError(res.status, url);
+        return { json: await res.json() };
+      },
+    };
+    const app = createApp(db, "/nonexistent", { http, resolveFetch: n.fetch, resolveClock: clockAt() });
+    const post = (path: string, body: unknown) => app(new Request(`http://x${path}`, { method: "POST", body: JSON.stringify(body) }));
+    const res = await post("/api/companies/resolve", { name: "Parent Group", link: "https://parent.test/careers" });
+    const got = (await res.json()) as Found;
+    expect(got.boards).toHaveLength(4);
+    const follow = await post("/api/companies", { name: "Parent Group", boards: got.boards?.map((b) => ({ feed: b.feed, slug: b.slug })) });
+    const body = (await follow.json()) as { companies: { slug: string }[]; note: string };
+    expect(body.companies).toHaveLength(4);
+    expect(body.note).toContain("4 boards");
+    await app.reading();
+    expect(db.query("SELECT name, slug FROM companies WHERE name = 'Parent Group' ORDER BY slug").all()).toEqual([
+      { name: "Parent Group", slug: "brandx" },
+      { name: "Parent Group", slug: "brandy" },
+      { name: "Parent Group", slug: "brandz.test" },
+      { name: "Parent Group", slug: "parent-group" },
+    ]);
+    expect((await post("/api/companies", { name: "Parent Group", boards: [{ feed: "ashby", slug: "ok" }, { feed: "nowhere", slug: "x" }] })).status).toBe(400);
+  });
+
+  test("a brand's page names no board: its link to the parent company's page, one hop away on another domain, is followed", async () => {
+    const t = setup([
+      ...four,
+      [/brand\.test\/cz\/careers$/, () => page(`<a href="/cz/about">About</a><a href="https://www.linkedin.com/company/x/jobs">LinkedIn jobs</a><a href="https://parent.test/careers/open-roles?brand=brandx">Open roles</a>`)],
+      [/parent\.test\/careers\/open-roles/, () => page(parentPage)],
+    ]);
+    const r = (await t.resolve({ name: "Brand X", link: "https://brand.test/cz/careers" })) as Found;
+    expect(r.boards).toHaveLength(4);
+    expect(r.did).toBe("read 2 pages, found 4 boards");
+    expect(r.boards?.[0]?.how).toContain("linked from brand.test");
+    expect(t.seen.some((u) => /linkedin/.test(u))).toBe(false);
+  });
+
+  test("the deeper step is a few pages at most, and never deeper than one link", async () => {
+    const links = Array.from({ length: 8 }, (_, i) => `<a href="/careers/p${i}">Jobs ${i}</a>`).join("");
+    const t = setup([
+      [/robots\.txt/, () => new Response("", { status: 404 })],
+      [/deep\.test\/careers$/, () => page(links)],
+      [/deep\.test\/careers\/p\d$/, () => page(`<a href="/careers/deeper">More jobs</a>`)],
+    ]);
+    const r = (await t.resolve({ name: "Deep Co", link: "https://deep.test/careers" })) as NotFound;
+    expect(r.notFound).toBe(true);
+    expect(t.seen.filter((u) => /\/careers\/p\d$/.test(u))).toHaveLength(MAX_HOPS);
+    expect(t.seen.some((u) => /deeper/.test(u))).toBe(false);
+    expect(r.did).toBe(`read ${1 + MAX_HOPS} pages, found no board on its sites or by its name`);
+  });
+
+  test("a linked page that robots.txt forbids is left unread", async () => {
+    const t = setup([
+      [/robots\.txt/, () => new Response("User-agent: *\nDisallow: /careers/open-roles")],
+      [/brand\.test\/cz\/careers$/, () => page(`<a href="/careers/open-roles">Open roles</a>`)],
+      [/open-roles/, () => page(parentPage)],
+    ]);
+    const r = (await t.resolve({ name: "Brand X", link: "https://brand.test/cz/careers" })) as NotFound;
+    expect(r.notFound).toBe(true);
+    expect(r.tried.join("|")).toContain("robots.txt asks not to be read");
+    expect(t.seen.some((u) => /open-roles$/.test(u))).toBe(false);
+  });
+
+  test("a page read before is not fetched again within 30 days, and a stored page without links is read again for them", async () => {
+    const t = setup([...four]);
+    await t.resolve({ name: "Parent Group", link: "https://parent.test/careers" });
+    const first = t.seen.length;
+    t.db.query("DELETE FROM company_resolutions").run();
+    await t.resolve({ name: "Parent Group", link: "https://parent.test/careers" });
+    expect(t.seen.length).toBe(first);
+    // A row as the app kept them before links were read: systems only, none named.
+    t.db.query("UPDATE careers_pages SET systems = '[]'").run();
+    t.db.query("DELETE FROM company_resolutions").run();
+    await t.resolve({ name: "Parent Group", link: "https://parent.test/careers" });
+    expect(t.seen.filter((u) => /parent\.test\/careers$/.test(u))).toHaveLength(2);
+  });
+});
+
+describe("a name alone", () => {
+  const wiki = (label: string, site: string): Route[] => [
+    [/wbsearchentities/, () => jsonOf({ search: [{ id: "Q10", label, description: "software company", match: { type: "label", text: label } }] })],
+    [/wbgetentities/, () => jsonOf({ entities: { Q10: { claims: { P31: [{ mainsnak: { datavalue: { value: { id: "Q4830453" } } } }], P856: [{ mainsnak: { datavalue: { value: site } } }] } } } })],
+  ];
+  const careers = `<a href="https://jobs.ashbyhq.com/brandx.test">Open roles</a><a href="https://jobs.ashbyhq.com/other">Other</a>`;
+
+  test("the shipped directory gives the site; its careers page is read before any slug is guessed", async () => {
+    const t = setup([
+      [/robots\.txt/, () => new Response("", { status: 404 })],
+      [/brandx\.test\/careers$/, () => page(careers)],
+      [/job-board\/brandx\.test$/, () => ashbyJobs("", "Prague, Czechia", "Remote")],
+      [/job-board\/other$/, () => ashbyJobs("", "Berlin, Germany")],
+    ]);
+    t.db.query("INSERT INTO company_directory (company_key, id, name, site) VALUES ('brand x', 'brand-x', 'Brand X', 'brandx.test')").run();
+    const r = (await t.resolve({ name: "Brand X" })) as Found;
+    expect(r.boards?.map((b) => b.slug)).toEqual(["brandx.test", "other"]);
+    expect(r.did).toBe("its site is brandx.test, read 1 page, found 2 boards");
+    // No guessed slug was asked, and Wikidata was not.
+    expect(t.seen.some((u) => /job-board\/brandx$|wikidata/.test(u))).toBe(false);
+  });
+
+  test("Wikidata gives the site when nothing else knows it", async () => {
+    const t = setup([
+      ...wiki("Brand X", "https://www.brandx.test/"),
+      [/robots\.txt/, () => new Response("", { status: 404 })],
+      [/brandx\.test\/careers$/, () => page(careers)],
+      [/job-board\/brandx\.test$/, () => ashbyJobs("", "Prague, Czechia")],
+      [/job-board\/other$/, () => ashbyJobs("", "Prague, Czechia")],
+    ]);
+    const r = (await t.resolve({ name: "Brand X" })) as Found;
+    expect(r.slug).toBe("brandx.test");
+    expect(r.did).toContain("Wikidata gave 1 site (brandx.test)");
+    expect(r.did).toContain("found 2 boards");
+  });
+
+  const many = (...e: [id: string, site: string, links: number][]): Route[] => [
+    [/wbsearchentities/, () => jsonOf({ search: e.map(([id]) => ({ id, label: "Brand X", description: "company", match: { type: "label", text: "Brand X" } })) })],
+    [/wbgetentities/, () =>
+      jsonOf({ entities: Object.fromEntries(e.map(([id, site, links]) => [id, { sitelinks: Object.fromEntries(Array.from({ length: links }, (_, i) => [`l${i}wiki`, {}])), claims: { P31: [{ mainsnak: { datavalue: { value: { id: "Q4830453" } } } }], P856: [{ mainsnak: { datavalue: { value: site } } }] } }])) })],
+  ];
+  const own = `<a href="https://jobs.ashbyhq.com/brandx.test">Open roles</a>`;
+
+  test("two companies with the name: the better known is read first, not the first hit", async () => {
+    const t = setup([
+      ...many(["Q1", "https://wrong.test/", 2], ["Q2", "https://brandx.test/", 30]),
+      [/robots\.txt/, () => new Response("", { status: 404 })],
+      [/brandx\.test\/careers$/, () => page(own)],
+      [/job-board\/brandx\.test$/, () => ashbyJobs("", "Prague, Czechia")],
+    ]);
+    const r = (await t.resolve({ name: "Brand X" })) as Found;
+    expect(r.slug).toBe("brandx.test");
+    expect(r.did).toBe("Wikidata gave 2 sites (brandx.test, wrong.test), read 1 page, found 1 board");
+    expect(t.seen.some((u) => /wrong\.test\/careers/.test(u))).toBe(false);
+  });
+
+  test("the best known site names no board: the next candidate's careers page is read, and a site with no board is simply not it", async () => {
+    const t = setup([
+      ...many(["Q1", "https://big-wrong.test/", 50], ["Q2", "https://brandx.test/", 5]),
+      [/robots\.txt/, () => new Response("", { status: 404 })],
+      [/big-wrong\.test\/careers$/, () => page("<p>No jobs here.</p>")],
+      [/brandx\.test\/careers$/, () => page(own)],
+      [/job-board\/brandx\.test$/, () => ashbyJobs("", "Prague, Czechia")],
+    ]);
+    const r = (await t.resolve({ name: "Brand X" })) as Found;
+    expect(r.slug).toBe("brandx.test");
+    expect(r.did).toBe("Wikidata gave 2 sites (big-wrong.test, brandx.test), read 2 pages, found 1 board");
+  });
+
+  test("the site route finds nothing: the name's own domain is guessed on Ashby, and says so", async () => {
+    const t = setup([
+      ...many(["Q1", "https://wrong.test/", 9]),
+      [/robots\.txt/, () => new Response("", { status: 404 })],
+      [/wrong\.test\/careers$/, () => page("<p>Nothing.</p>")],
+      [/job-board\/brandx\.com$/, () => ashbyJobs("Brand X builds things.", "Prague, Czechia")],
+    ]);
+    const r = (await t.resolve({ name: "Brand X" })) as Found;
+    expect(r).toMatchObject({ feed: "ashby", slug: "brandx.com", how: "the name on Ashby" });
+    expect(r.did).toBe("Wikidata gave 1 site (wrong.test), read 1 page, found no board on its sites, found a board by its name");
+  });
+
+  test("the guessed name.com board must still be this company's", async () => {
+    const t = setup([[/job-board\/brandx\.com$/, () => ashbyJobs("We are a bakery.", "Prague, Czechia")]]);
+    const r = (await t.resolve({ name: "Brand X" })) as NotFound;
+    expect(r.notFound).toBe(true);
+    expect(r.tried.join("|")).toContain('Ashby "brandx.com" belongs to another company');
+  });
+
+  test("several candidates and no board anywhere: not found, with a clear account", async () => {
+    const t = setup([
+      ...many(["Q1", "https://one.test/", 9], ["Q2", "https://two.test/", 3]),
+      [/robots\.txt/, () => new Response("", { status: 404 })],
+      [/(one|two)\.test\/careers$/, () => page("<p>Nothing.</p>")],
+    ]);
+    const r = (await t.resolve({ name: "Brand X" })) as NotFound;
+    expect(r.notFound).toBe(true);
+    expect(r.did).toBe("Wikidata gave 2 sites (one.test, two.test), read 2 pages, found no board on its sites or by its name");
+  });
+
+  test("guard: a board that names itself as another company is not taken from a site found by name", async () => {
+    const t = setup([
+      ...wiki("Brand X", "https://www.brandx.test/"),
+      [/robots\.txt/, () => new Response("", { status: 404 })],
+      [/brandx\.test\/careers$/, () => page(`<a href="https://boards.greenhouse.io/elsewhere">Careers</a>`)],
+      [/boards\/elsewhere\/jobs/, () => ghJobs("Prague, Czechia")],
+      [/boards\/elsewhere$/, () => jsonOf({ name: "Totally Unrelated Ltd" })],
+    ]);
+    const r = (await t.resolve({ name: "Brand X" })) as NotFound;
+    expect(r.notFound).toBe(true);
+    expect(r.tried.join("|")).toContain('belongs to "Totally Unrelated Ltd", which is not Brand X');
+  });
+
+  test("a site that was given (not guessed) is trusted: its board counts under any name", async () => {
+    const t = setup([
+      [/robots\.txt/, () => new Response("", { status: 404 })],
+      [/brandx\.test\/careers$/, () => page(`<a href="https://boards.greenhouse.io/elsewhere">Careers</a>`)],
+      [/boards\/elsewhere\/jobs/, () => ghJobs("Prague, Czechia")],
+      [/boards\/elsewhere$/, () => jsonOf({ name: "Totally Unrelated Ltd" })],
+    ], "https://brandx.test", "brand x");
+    expect(((await t.resolve({ name: "Brand X" })) as Found).slug).toBe("elsewhere");
+  });
+
+  test("Wikidata not answering leaves the ask open to try again, and a name that has no site still guesses slugs", async () => {
+    const db = openDb(":memory:");
+    const fetch: Fetch = async (url) => (/wikidata/.test(url) ? new Response("busy", { status: 503 }) : new Response("no", { status: 404 }));
+    const resolve = createResolver({ db, fetch, clock: clockAt(), now: () => new Date("2026-11-30T10:00:00Z") });
+    const r = (await resolve({ name: "Zeta" })) as NotFound;
+    expect(r).toMatchObject({ notFound: true, incomplete: true });
+    expect(r.tried).toContain("Wikidata did not answer (HTTP 503)");
+    expect(r.tried).toContain('Greenhouse "zeta"');
+  });
+
+  test("plausible: the board's own name must not be clearly another company", () => {
+    expect(plausible("Brand X", "", "x", "")).toBe(true);
+    expect(plausible("Brand X", "BRAND X Inc.", "x", "")).toBe(true);
+    expect(plausible("Brand X Group", "Brand X Czechia", "x", "")).toBe(true);
+    expect(plausible("Parent Group", "Brandx", "brandx", "brandx.test")).toBe(true);
+    expect(plausible("Brand X", "Totally Unrelated Ltd", "elsewhere", "brandx.test")).toBe(false);
   });
 });
 
@@ -297,9 +584,11 @@ describe("what is kept and the pace", () => {
       if (last.has(site)) expect(h.t - (last.get(site) as number)).toBeGreaterThanOrEqual(GAP_MS);
       last.set(site, h.t);
     }
-    // Six hiring systems were asked, and the first round of guesses went out together.
+    // Six hiring systems were asked, and a round of guesses went out together (the site is looked for first, so the round is not the first request).
     expect(new Set(t.hits.map((h) => siteOf(h.url))).size).toBeGreaterThanOrEqual(5);
-    expect(t.hits.filter((h) => h.t === t.hits[0]?.t).length).toBeGreaterThanOrEqual(5);
+    const together = new Map<number, number>();
+    for (const h of t.hits) together.set(h.t, (together.get(h.t) ?? 0) + 1);
+    expect(Math.max(...together.values())).toBeGreaterThanOrEqual(5);
   });
 });
 

@@ -93,10 +93,25 @@ function CellView<T>({ c, children }: { c: Cell<T>; children: (v: T) => React.Re
 }
 
 function jobsWords(a: SystemAnswer): React.ReactNode {
-  if (a.found) return `${a.system} · ${fmt(a.open)} ${a.open === 1 ? "job" : "jobs"}`;
+  if (a.found) {
+    // Several boards (one company, several brands): the count, and the jobs of all of them.
+    const n = a.boards?.length ?? 1;
+    const jobs = (a.boards ?? [a]).reduce((t, b) => t + b.open, 0);
+    const sys = new Set((a.boards ?? [a]).map((b) => b.feed)).size > 1 ? "Several systems" : a.system;
+    return (
+      <span title={a.did}>
+        {sys}
+        {n > 1 ? ` · ${n} boards` : ""} · {fmt(jobs)} {jobs === 1 ? "job" : "jobs"}
+      </span>
+    );
+  }
   if (a.known) return <span className="wn">{a.system} · known, not readable yet</span>;
   if (a.incomplete) return <span className="wn">did not answer · look up again</span>;
-  return <span className="bad">not found</span>;
+  return (
+    <span className="bad" title={a.did}>
+      not found
+    </span>
+  );
 }
 
 function AddByName({ onChanged }: { onChanged: () => void }) {
@@ -155,10 +170,10 @@ function AddByName({ onChanged }: { onChanged: () => void }) {
   };
   const follow = async (r: Line) => {
     if (r.system.s !== "done" || !r.system.v.found) return;
-    const { feed, slug } = r.system.v;
+    const { feed, slug, boards } = r.system.v;
     patch(r.id, { follow: "working" });
     try {
-      await followBoard(r.name, feed, slug);
+      await followBoard(r.name, feed, slug, boards);
       patch(r.id, { follow: "done" });
       onChanged();
     } catch (e) {

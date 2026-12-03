@@ -38,7 +38,7 @@ export const RETRY_DAYS = 30;
  * The version of the way the resolver looks for a board. A "not found" is kept with the version that said it; when this number goes up (the resolver learned
  * a better way, e.g. to read the company's careers page), every older "not found" is asked once more, and the resolver's own kept answer for it is dropped.
  */
-export const VERDICT_V = 1;
+export const VERDICT_V = 2;
 /** A resolution that did not get an answer from the network is tried again after this long. */
 export const INCOMPLETE_MS = 3_600_000;
 export const VIEW_DAYS = 7;

@@ -22,6 +22,8 @@ const SITE: Record<string, unknown> = {
 };
 const SYSTEM: Record<string, unknown> = {
   "Example Labs": { found: true, name: "Example Labs", feed: "greenhouse", slug: "examplelabs", system: "Greenhouse", boardName: "", open: 64, inCountry: 6, how: "the name on Greenhouse" },
+  "Parent Group": { found: true, name: "Parent Group", feed: "ashby", slug: "brandx", system: "Ashby", boardName: "", open: 50, inCountry: 19, how: "its careers page", did: "read 2 pages, found 3 boards",
+    boards: [{ feed: "ashby", slug: "brandx", boardName: "", open: 50, inCountry: 19 }, { feed: "ashby", slug: "brandy", boardName: "", open: 20, inCountry: 0 }, { feed: "ashby", slug: "brandz.test", boardName: "", open: 10, inCountry: 0 }] },
   Big: { found: false, name: "Big", system: "Workday", readable: false, known: true, url: "https://big.wd5.myworkdayjobs.com", tried: [], incomplete: false },
   Mystery: { found: false, name: "Mystery", system: "", readable: false, known: false, url: "", tried: [], incomplete: false },
 };
@@ -114,6 +116,18 @@ describe("Admin → Companies", () => {
     fireEvent.click(within(r()).getByRole("button", { name: "follow" }));
     await waitFor(() => expect(within(r()).getByText("following")).toBeTruthy());
     expect(calls.find((c) => c.key === "POST /api/companies")?.body).toEqual({ name: "Example Labs", feed: "greenhouse", slug: "examplelabs" });
+  });
+
+  test("a company with several boards shows their count and jobs, and follow takes all of them", async () => {
+    render(<App />);
+    await screen.findByLabelText("The directory in numbers");
+    look("Parent Group");
+    const r = () => lineRow("Parent Group");
+    await waitFor(() => expect(within(r()).getByRole("button", { name: "follow" })).toBeTruthy());
+    expect(within(r()).getByText("Ashby · 3 boards · 80 jobs").getAttribute("title")).toBe("read 2 pages, found 3 boards");
+    fireEvent.click(within(r()).getByRole("button", { name: "follow" }));
+    await waitFor(() => expect(within(r()).getByText("following")).toBeTruthy());
+    expect(calls.find((c) => c.key === "POST /api/companies")?.body).toEqual({ name: "Parent Group", boards: [{ feed: "ashby", slug: "brandx" }, { feed: "ashby", slug: "brandy" }, { feed: "ashby", slug: "brandz.test" }] });
   });
 
   test("a hiring system that is known but not readable is said plainly; not found offers a link", async () => {
