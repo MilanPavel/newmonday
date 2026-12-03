@@ -2,7 +2,7 @@
 import "./mcp.ts";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { DIRECTORY_DIR, siteOf, writeDirectory, type DirCompany } from "./directory.ts";
+import { DIRECTORY_DIR, loadFiles, officeProblem, siteOf, writeDirectory, type DirCompany } from "./directory.ts";
 import { companyKey } from "./placing.ts";
 import { fetchWikidata, WIKIDATA_URL, type Fetch } from "./placeSources.ts";
 
@@ -10,7 +10,7 @@ import { fetchWikidata, WIKIDATA_URL, type Fetch } from "./placeSources.ts";
  * bun run directory:seed   builds data/companies/*.jsonl from the company lists the repo already ships (server/feeds/data/companies.json),
  * and fills site and head office from Wikidata (CC0) where one confident match exists. It is run by a person, never by a test and never by the app.
  * Polite: one request every two seconds, a pause and a retry after an HTTP 429, a generic User-Agent that names the app and no one else. Every office comes from a Wikidata claim read here;
- * nothing is guessed. A company without a confident match keeps its name and board and no site or office.
+ * nothing is guessed. DIRECTORY_ONLY=id,id asks again for those companies only and keeps the rest of the files. A company without a confident match keeps its name and board and no site or office.
  */
 const GAP_MS = 2000;
 const UA = "newmonday-directory-seed/1 (open-source job search app)";
@@ -58,15 +58,20 @@ function confident(site: string, name: string, slug: string): boolean {
 async function headOffice(id: string): Promise<{ city: string; cc: string; street: string; lat: number; lon: number } | null> {
   const company = obj(obj(obj(await ask({ action: "wbgetentities", ids: id, props: "claims" }))["entities"])[id]);
   const claims = obj(company["claims"]);
-  const hq = live(claims, "P159")[0];
+  // Two current head-office statements that name different places (or none preferred): Wikidata does not say which is right, so none is used.
+  const seats = live(claims, "P159");
+  const preferred = seats.filter((c) => c["rank"] === "preferred");
+  const pool = preferred.length ? preferred : seats;
+  if (new Set(pool.map((c) => s(obj(dv(c))["id"]))).size !== 1) return null;
+  const hq = pool[0];
   if (!hq) return null;
   const placeQ = s(obj(dv(hq))["id"]);
   if (!/^Q\d+$/.test(placeQ)) return null;
   const place = obj(obj(obj(await ask({ action: "wbgetentities", ids: placeQ, props: "labels|claims", languages: "en" }))["entities"])[placeQ]);
   const pc = obj(place["claims"]);
   const city = s(obj(obj(place["labels"])["en"])["value"]);
-  const own = obj(obj(arr(obj(hq["qualifiers"])["P625"]).map(obj)[0])["datavalue"])["value"];
-  const point = obj(own && typeof own === "object" ? own : dv(live(pc, "P625")[0]));
+  // The city and the point come from the same item (the place's label and its own coordinates); a claim's qualifier is never mixed in.
+  const point = obj(dv(live(pc, "P625")[0]));
   const lat = Number(point["latitude"]);
   const lon = Number(point["longitude"]);
   const countryQ = s(obj(dv(live(pc, "P17")[0]))["id"]);
@@ -82,9 +87,11 @@ const today = new Date().toISOString().slice(0, 10);
 const out: DirCompany[] = [];
 const seen = new Set<string>();
 let matched = 0;
+const only = new Set((process.env["DIRECTORY_ONLY"] ?? "").split(",").filter(Boolean));
 for (const c of list) {
   const key = companyKey(c.name);
   if (!key || seen.has(key)) continue;
+  if (only.size && !only.has(key.replace(/\s+/g, "-"))) continue;
   seen.add(key);
   const rec: DirCompany = { id: key.replace(/\s+/g, "-"), name: c.name, aliases: [], site: "", jobs: { system: c.feed, slug: c.slug }, offices: [], logo: null };
   for (let attempt = 1; attempt <= 4; attempt++) {
@@ -96,7 +103,10 @@ for (const c of list) {
         rec.site = site;
         const hq = await headOffice(w.id);
         // A region is not a city ("Silicon Valley", "Brussels metropolitan area"): such a head office is left out.
-        if (hq && !/metropolitan area|valley/i.test(hq.city)) rec.offices.push({ city: hq.city, cc: hq.cc, street: hq.street, lat: hq.lat, lon: hq.lon, from: "wikidata", checked: today });
+        // An office whose point is not near its city (or in its city's country) is dropped, never corrected by guessing.
+        const bad = hq ? officeProblem(hq) : null;
+        if (bad) console.error(`${c.name}: office dropped, ${bad}`);
+        if (hq && !bad && !/metropolitan area|valley/i.test(hq.city)) rec.offices.push({ city: hq.city, cc: hq.cc, street: hq.street, lat: hq.lat, lon: hq.lon, from: "wikidata", checked: today });
       }
       break;
     } catch (e) {
@@ -108,5 +118,6 @@ for (const c of list) {
   console.log(`${c.name}: ${rec.site || "-"} ${rec.offices[0]?.city ?? "-"}`);
   out.push(rec);
 }
-const r = writeDirectory(out, DIRECTORY_DIR);
+const keep = only.size ? loadFiles(DIRECTORY_DIR).filter((c) => !only.has(c.id)) : [];
+const r = writeDirectory([...keep, ...out], DIRECTORY_DIR);
 console.log(`seed: ${r.companies} companies, ${matched} matched on Wikidata, ${out.filter((c) => c.site).length} with a site, ${r.offices} offices`);

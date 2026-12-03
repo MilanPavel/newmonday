@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collectDirectory, DIRECTORY_DIR, exportDirectory, formatLine, loadDirectory, parseLine, shippedSite, type DirCompany } from "./directory.ts";
+import { collectDirectory, DIRECTORY_DIR, exportDirectory, formatLine, loadDirectory, loadFiles, officeProblem, parseLine, shippedSite, type DirCompany } from "./directory.ts";
 import { openDb } from "./db.ts";
 import { companyKey, mergeOffices } from "./placing.ts";
 
@@ -184,7 +184,7 @@ describe("company directory", () => {
   });
 
   test("a missing directory loads nothing", () => {
-    expect(loadDirectory(openDb(":memory:"), join(tmp(), "nope"), NOW)).toEqual({ files: 0, unchanged: 0, companies: 0, offices: 0, skipped: [] });
+    expect(loadDirectory(openDb(":memory:"), join(tmp(), "nope"), NOW)).toEqual({ files: 0, unchanged: 0, companies: 0, offices: 0, removed: 0, skipped: [] });
   });
 
   test("the files that ship with the repo load without a skipped line, and export back the same", () => {
@@ -195,5 +195,48 @@ describe("company directory", () => {
     const out = tmp();
     exportDirectory(db, out);
     for (const f of readdirSync(out)) expect(readFileSync(join(out, f), "utf8")).toBe(readFileSync(join(DIRECTORY_DIR, f), "utf8"));
+  });
+
+  test("every shipped office lies near its city, in its city's country", () => {
+    const offices = loadFiles(DIRECTORY_DIR).flatMap((c) => c.offices.map((o) => ({ id: c.id, ...o })));
+    expect(offices.length).toBeGreaterThan(40);
+    expect(offices.map((o) => [o.id, officeProblem(o)]).filter((x) => x[1])).toEqual([]);
+  });
+
+  test("an office far from its city, or in another country, is a problem", () => {
+    expect(officeProblem({ city: "Brno", cc: "CZ", lat: 49.2, lon: 16.6 })).toBeNull();
+    expect(officeProblem({ city: "Brno", cc: "CZ", lat: 50.08, lon: 14.43 })).toContain("km");
+    expect(officeProblem({ city: "Brno", cc: "DE", lat: 49.2, lon: 16.6 })).toContain("CZ");
+    expect(officeProblem({ city: "Nowhereville", cc: "CZ", lat: 1, lon: 1 })).toBeNull();
+  });
+
+  test("an install that loaded wrong offices loses them: the shipped row goes, the app's own stays, postings are placed again", () => {
+    const db = openDb(":memory:");
+    const dir = tmp();
+    const wrong = { ...FENNEL, offices: [{ city: "Brno", cc: "CZ", street: "Lipová 12", lat: 37.77, lon: -122.4, from: "wikidata", checked: "2026-12-01" }] };
+    put(dir, "f.jsonl", [wrong]);
+    loadDirectory(db, dir, NOW);
+    own(db, "Fennel Works", "Typed 1", "Brno", "hand", 10, 20);
+    own(db, "Quill Labs", "Own 1", "Ostrava", "osm", 11, 22);
+    db.query("INSERT INTO postings (feed, feed_id, source, company, title, url, place_label, scope_class, prescore, text, first_seen, last_seen, remote, place_how, places) VALUES ('remotive', 'p1', '', 'Fennel Works', 'Engineer', 'https://jobs.example.test/1', 'Brno', 'near', 50, '', '2026-11-20T00:00:00Z', '2026-11-30T00:00:00Z', 0, '', ?)").run(JSON.stringify([{ city: "Brno", cc: "CZ", lat: 49.2, lon: 16.6 }]));
+    const row = () => db.query("SELECT lat, office_id AS office FROM postings").get() as { lat: number | null; office: number | null };
+    const shippedId = (db.query("SELECT id FROM company_offices WHERE source = 'shipped'").get() as { id: number }).id;
+    db.query("UPDATE postings SET office_id = ?, lat = 37.77, lon = -122.4, place_how = 'office'").run(shippedId);
+    // The fixed file no longer has the office.
+    put(dir, "f.jsonl", [{ ...FENNEL, offices: [] }]);
+    const r = loadDirectory(db, dir, NOW);
+    expect(r.removed).toBe(1);
+    expect(offices(db, "Fennel Works").map((o) => o.source)).toEqual(["hand"]);
+    expect(offices(db, "Quill Labs").map((o) => o.source)).toEqual(["osm"]);
+    expect(row().office).not.toBe(shippedId);
+    expect(row().lat).not.toBe(37.77);
+    // A company that is gone from the files loses what shipped for it, and nothing else.
+    put(dir, "q.jsonl", [QUILL]);
+    loadDirectory(db, dir, NOW);
+    expect(offices(db, "Quill Labs").map((o) => o.source).sort()).toEqual(["osm", "shipped"]);
+    writeFileSync(join(dir, "q.jsonl"), "");
+    expect(loadDirectory(db, dir, NOW).removed).toBe(1);
+    expect(offices(db, "Quill Labs").map((o) => o.source)).toEqual(["osm"]);
+    expect(db.query("SELECT COUNT(*) AS n FROM company_directory WHERE company_key = ?").get(companyKey("Quill Labs"))).toEqual({ n: 0 });
   });
 });

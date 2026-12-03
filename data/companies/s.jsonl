@@ -1,7 +1,7 @@
 {"id":"scale-ai","name":"Scale AI","aliases":[],"site":"scale.com","jobs":{"system":"greenhouse","slug":"scaleai"},"offices":[{"city":"San Francisco","cc":"US","street":"","lat":37.775,"lon":-122.41944,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
 {"id":"sentinelone","name":"SentinelOne","aliases":[],"site":"sentinelone.com","jobs":{"system":"greenhouse","slug":"sentinellabs"},"offices":[{"city":"Mountain View","cc":"US","street":"","lat":37.39278,"lon":-122.04194,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
 {"id":"sentry","name":"Sentry","aliases":[],"site":"","jobs":{"system":"ashby","slug":"sentry"},"offices":[],"logo":null}
-{"id":"servicenow","name":"ServiceNow","aliases":[],"site":"servicenow.com","jobs":{"system":"smartrecruiters","slug":"ServiceNow"},"offices":[{"city":"Santa Clara","cc":"US","street":"","lat":37.35,"lon":-121.96667,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
+{"id":"servicenow","name":"ServiceNow","aliases":[],"site":"servicenow.com","jobs":{"system":"smartrecruiters","slug":"ServiceNow"},"offices":[],"logo":null}
 {"id":"shipmonk","name":"ShipMonk","aliases":[],"site":"shipmonk.com","jobs":{"system":"greenhouse","slug":"shipmonk"},"offices":[{"city":"Fort Lauderdale","cc":"US","street":"","lat":26.13583,"lon":-80.14194,"from":"wikidata","checked":"2026-12-03"}],"logo":null}
 {"id":"singlestore","name":"SingleStore","aliases":[],"site":"","jobs":{"system":"greenhouse","slug":"singlestore"},"offices":[],"logo":null}
 {"id":"snowflake","name":"Snowflake","aliases":[],"site":"","jobs":{"system":"ashby","slug":"snowflake"},"offices":[],"logo":null}
