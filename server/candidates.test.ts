@@ -1,11 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the API answers are checked field by field */
 import { describe, expect, test } from "bun:test";
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { createApp } from "./app.ts";
 import { EmployersBackground, REST_MS } from "./employersBackground.ts";
-import { applyResolution, buildCandidates, fitsOwner, hide, MAX_PER_CITY, noteUnfollowed, plausibleOffice, TIER, valueOf } from "./candidates.ts";
+import { readPending } from "./remote.ts";
+import { applyResolution, askAgainOldVerdicts, buildCandidates, employersView, markFollowed, nextCandidate, fitsOwner, hide, MAX_PER_CITY, noteUnfollowed, plausibleOffice, VERDICT_V } from "./candidates.ts";
 import type { Clock } from "./bgLoop.ts";
 import { openDb } from "./db.ts";
+import { MIGRATIONS } from "./migrations.ts";
 import { resolveHome } from "./feeds/home.ts";
 import { upsertPosting } from "./feeds/store.ts";
 import type { FeedId } from "./feeds/types.ts";
@@ -30,11 +32,11 @@ function fresh(): Database {
 
 let counter = 0;
 /** A stored posting on a plain feed (not a company board). */
-function post(db: Database, o: { company: string; feed?: FeedId; place?: string; title?: string }): void {
+function post(db: Database, o: { company: string; feed?: FeedId; place?: string; title?: string; remote?: boolean; text?: string }): void {
   const n = ++counter;
   upsertPosting(
     db,
-    { feed: o.feed ?? "remotive", feedId: `c${n}`, company: o.company, title: o.title ?? "Office Manager", url: `https://jobs.example.test/c${n}`, postedAt: "2026-12-09", place: { text: o.place ?? "Prague, Czechia", remote: false } },
+    { feed: o.feed ?? "remotive", feedId: `c${n}`, company: o.company, title: o.title ?? "Office Manager", url: `https://jobs.example.test/c${n}`, postedAt: "2026-12-09", place: { text: o.place ?? "Prague, Czechia", remote: o.remote ?? false }, ...(o.text ? { text: o.text } : {}) },
     "",
     1,
     NOW.toISOString(),
@@ -81,7 +83,7 @@ describe("the Overpass step keeps the office kind", () => {
 });
 
 describe("candidates from offices", () => {
-  test("near home 100, the home country 70, a city looked at 60, anywhere else none", () => {
+  test("near home, the home country, a city looked at, anywhere else none: ranked in that order", () => {
     const db = fresh();
     city(db, "prague", "CZ", 50.08, 14.43, [{ name: "Near Works", kind: "it" }, { name: "Dental Studio Birch", kind: "company" }]);
     city(db, "brno", "CZ", 49.19, 16.61, [{ name: "Country Works", kind: "software" }]);
@@ -90,10 +92,10 @@ describe("candidates from offices", () => {
     expect(db.query("SELECT spot FROM map_views").all()).toEqual([{ spot: spotOf(45.76, 4.84) }]);
     city(db, "oslo", "NO", 59.9, 10.75, [{ name: "Far Works", kind: "it" }]);
     buildCandidates(db, NOW);
-    expect(row(db, "Near Works")).toMatchObject({ value: 100, state: "waiting" });
+    expect(row(db, "Near Works")).toMatchObject({ value: 108, state: "waiting" });
     expect(JSON.parse(row(db, "Near Works").reasons)).toEqual([{ src: "osm", text: "office in Prague" }]);
-    expect(row(db, "Country Works").value).toBe(70);
-    expect(row(db, "Seen Works").value).toBe(60);
+    expect(row(db, "Country Works").value).toBe(88);
+    expect(row(db, "Seen Works").value).toBe(48);
     expect(row(db, "Unseen Works")).toBeNull();
     expect(row(db, "Far Works")).toBeNull();
     expect(row(db, "Dental Studio Birch")).toBeNull();
@@ -119,37 +121,30 @@ describe("candidates from postings", () => {
     post(db, { company: "Faraway Co", feed: "remotive", place: "Lyon, France" });
     buildCandidates(db, NOW);
     expect(JSON.parse(row(db, "Fennel Works").reasons)[0].text).toBe("a posting on Arbeitnow in Brno");
-    expect(row(db, "Fennel Works").value).toBe(70);
+    expect(row(db, "Fennel Works").value).toBe(81);
     expect(row(db, "Followed Co")).toBeNull();
     expect(row(db, "Board Co")).toBeNull();
     // Outside the owner's scope (the home country): not a candidate.
     expect(row(db, "Faraway Co")).toBeNull();
   });
 
-  test("the same company from an office and a posting is one candidate with both reasons and +10; a fitting posting is +40", () => {
+  test("the same company from an office and a posting is one candidate with both reasons, a second source and a fitting posting adding to the rank", () => {
     const db = fresh();
     city(db, "prague", "CZ", 50.08, 14.43, [{ name: "Fennel Works s.r.o.", kind: "it" }, { name: "Quiet Works", kind: "it" }]);
     post(db, { company: "Fennel Works", feed: "remotive", title: "Data Engineer" });
     buildCandidates(db, NOW);
     const r = row(db, "Fennel Works s.r.o.");
     expect(JSON.parse(r.reasons).map((x: any) => x.src)).toEqual(["osm", "remotive"]);
-    expect(r.value).toBe(100 + 40 + 10);
-    expect(row(db, "Quiet Works").value).toBe(100);
+    expect(r.value).toBe(100 + 30 + 10 + 1 + 8);
+    expect(row(db, "Quiet Works").value).toBe(108);
     expect(all(db).map((c) => c.name)).toEqual(["Fennel Works s.r.o.", "Quiet Works"]);
-  });
-
-  test("the value formula", () => {
-    expect(valueOf(TIER.near, false, 1)).toBe(100);
-    expect(valueOf(TIER.home, true, 1)).toBe(110);
-    expect(valueOf(TIER.viewed, false, 2)).toBe(70);
-    expect(valueOf(TIER.other, true, 3)).toBe(70);
   });
 
   test("a rebuild keeps the state and does not add the same company twice", () => {
     const db = fresh();
     city(db, "prague", "CZ", 50.08, 14.43, [{ name: "Fennel Works", kind: "it" }]);
     expect(buildCandidates(db, NOW)).toBe(1);
-    db.query("UPDATE candidates SET state = 'not_found'").run();
+    db.query("UPDATE candidates SET state = 'not_found', verdict_v = ?").run(VERDICT_V);
     expect(buildCandidates(db, NOW)).toBe(0);
     expect(all(db)).toHaveLength(1);
     expect(all(db)[0].state).toBe("not_found");
@@ -158,6 +153,128 @@ describe("candidates from postings", () => {
 
 const found = (o: Partial<Found> = {}): Found => ({ feed: "ashby", slug: "fennel", boardName: "Fennel Works", open: 90, inCountry: 36, fit: 4, how: "the name on Ashby", ...o });
 const unread: NotFound = { notFound: true, tried: [], system: "workday" };
+
+describe("the order of the waiting queue", () => {
+  test("a remote posting open to the home country ranks above a far office, a remote posting for another country does not count", () => {
+    const db = fresh();
+    post(db, { company: "Remote Open Co", feed: "remotive", place: "Remote, Czechia", remote: true });
+    post(db, { company: "Remote Closed Co", feed: "remotive", place: "Remote (US only)", remote: true });
+    post(db, { company: "Local Co", feed: "remotive", place: "Brno, Czechia" });
+    buildCandidates(db, NOW);
+    expect(row(db, "Remote Closed Co")).toBeNull();
+    expect(row(db, "Remote Open Co").value).toBe(76);
+    expect(JSON.parse(row(db, "Remote Open Co").reasons)[0].text).toBe("a remote posting on Remotive open to Czechia");
+    expect(all(db).map((c) => c.name)).toEqual(["Local Co", "Remote Open Co"]);
+  });
+
+  test("a remote posting that states no region counts when its facts say the company hires the home country", () => {
+    const db = openDb(":memory:");
+    ensurePerson(db);
+    saveProfile(db, { home: "Prague, Czechia", scope: "anywhere", profile: { roles: ["data engineer"], skills: ["SQL"], years: 5, languages: ["English"], wishes: [], avoid: [] } }, NOW);
+    post(db, { company: "Facts Yes Co", feed: "remotive", place: "Remote", remote: true, text: "We are hiring in Czechia and Slovakia." });
+    post(db, { company: "Facts No Co", feed: "remotive", place: "Remote", remote: true, text: "We are hiring only in the United States." });
+    post(db, { company: "Silent Co", feed: "remotive", place: "Remote", remote: true, text: "Join us." });
+    readPending(db, NOW);
+    buildCandidates(db, NOW);
+    expect(all(db).map((c) => [c.name, c.value])).toEqual([["Facts Yes Co", 76], ["Facts No Co", 11], ["Silent Co", 11]]);
+  });
+
+  test("seen in several sources and a fitting posting move a candidate up within its tier; ties keep one stable order", () => {
+    const db = fresh();
+    city(db, "brno", "CZ", 49.19, 16.61, [{ name: "Plain Works" }, { name: "Alpha Works" }, { name: "Both Works" }, { name: "Fit Works" }, { name: "Zed Works" }]);
+    post(db, { company: "Both Works", feed: "remotive", place: "Brno, Czechia", title: "Office Manager" });
+    post(db, { company: "Fit Works", feed: "remotive", place: "Brno, Czechia", title: "Data Engineer" });
+    buildCandidates(db, NOW);
+    const names = all(db).map((c) => c.name);
+    expect(names.slice(0, 2)).toEqual(["Fit Works", "Both Works"]);
+    expect(names.slice(2)).toEqual(["Alpha Works", "Plain Works", "Zed Works"]);
+    // The queue gives the same one every time.
+    for (const key of ["fit works", "both works", "alpha works"]) {
+      expect(nextCandidate(db, NOW)?.key).toBe(names[["fit works", "both works", "alpha works"].indexOf(key)]?.toLowerCase());
+      db.query("UPDATE candidates SET state = 'resolving' WHERE company_key = ?").run(key);
+    }
+  });
+
+  test("candidates that are stored already get the new rank at the next rebuild", () => {
+    const db = fresh();
+    city(db, "prague", "CZ", 50.08, 14.43, [{ name: "Fennel Works", kind: "it" }]);
+    buildCandidates(db, NOW);
+    db.query("UPDATE candidates SET value = 60").run();
+    buildCandidates(db, NOW);
+    expect(row(db, "Fennel Works").value).toBe(108);
+  });
+});
+
+describe("a not found is not final", () => {
+  const seedOld = (db: Database, v: number): void => {
+    city(db, "prague", "CZ", 50.08, 14.43, [{ name: "Fennel Works", kind: "it" }]);
+    buildCandidates(db, NOW);
+    const key = row(db, "Fennel Works").company_key;
+    applyResolution(db, key, { notFound: true, tried: [] }, NOW);
+    db.query("INSERT INTO company_resolutions (company_key, link, name, result, found, system, resolved_at) VALUES (?, '', 'Fennel Works', '{}', 0, '', ?)").run(key, NOW.toISOString());
+    db.query("UPDATE candidates SET verdict_v = ? WHERE company_key = ?").run(v, key);
+  };
+
+  test("a not found keeps the version of the way that said it; a newer way asks it once more and drops the resolver's kept answer", () => {
+    const db = fresh();
+    seedOld(db, VERDICT_V - 1);
+    expect(row(db, "Fennel Works")).toMatchObject({ state: "not_found" });
+    expect(askAgainOldVerdicts(db)).toBe(1);
+    expect(row(db, "Fennel Works")).toMatchObject({ state: "waiting", verdict_v: VERDICT_V });
+    expect((db.query("SELECT COUNT(*) AS n FROM company_resolutions").get() as { n: number }).n).toBe(0);
+    // Said again by the current way: it stays.
+    applyResolution(db, row(db, "Fennel Works").company_key, { notFound: true, tried: [] }, NOW);
+    expect(row(db, "Fennel Works")).toMatchObject({ state: "not_found", verdict_v: VERDICT_V });
+    expect(askAgainOldVerdicts(db)).toBe(0);
+    expect(buildCandidates(db, NOW)).toBe(0);
+    expect(row(db, "Fennel Works").state).toBe("not_found");
+  });
+
+  test("the rebuild does it", () => {
+    const db = fresh();
+    seedOld(db, 0);
+    buildCandidates(db, NOW);
+    expect(row(db, "Fennel Works").state).toBe("waiting");
+  });
+
+  test("migration 35: today's not founds count as the current version, found boards are counted again", () => {
+    const db = new Database(":memory:");
+    for (const m of MIGRATIONS.filter((x) => x.id <= 33)) db.run(m.sql);
+    db.run("INSERT INTO candidates (company_key, name, state, created_at) VALUES ('a', 'A', 'not_found', 'x'), ('b', 'B', 'suggested', 'x'), ('c', 'C', 'suggested', 'x')");
+    db.run("UPDATE candidates SET in_country = 4 WHERE company_key = 'c'");
+    db.run("INSERT INTO board_probes (feed, slug, found, in_country_fit, asked_at) VALUES ('ashby', 'b', 1, 2, 'x'), ('ashby', 'z', 0, 0, 'x')");
+    db.run("INSERT INTO company_resolutions (company_key, link, name, result, found, resolved_at) VALUES ('b', '', 'B', '{}', 1, 'x'), ('a', '', 'A', '{}', 0, 'x')");
+    db.run(MIGRATIONS.find((x) => x.id === 35)?.sql ?? "");
+    expect(db.query("SELECT company_key AS k, state, verdict_v AS v FROM candidates ORDER BY company_key").all()).toEqual([{ k: "a", state: "not_found", v: 1 }, { k: "b", state: "waiting", v: 0 }, { k: "c", state: "suggested", v: 0 }]);
+    expect(db.query("SELECT slug, in_country_fit AS f FROM board_probes ORDER BY slug").all()).toEqual([{ slug: "b", f: -1 }, { slug: "z", f: 0 }]);
+    expect(db.query("SELECT company_key AS k FROM company_resolutions").all()).toEqual([{ k: "a" }]);
+  });
+});
+
+describe("the numbers of the search", () => {
+  test("waiting, tried today, found, followed, and about how long the rest takes", () => {
+    const db = fresh();
+    city(db, "prague", "CZ", 50.08, 14.43, Array.from({ length: 10 }, (_, i) => ({ name: `Works ${String.fromCharCode(65 + i)}`, kind: "it" })));
+    buildCandidates(db, NOW);
+    const keys = all(db).map((c) => c.company_key as string);
+    applyResolution(db, keys[0] as string, found(), NOW);
+    applyResolution(db, keys[1] as string, found(), NOW);
+    markFollowed(db, keys[1] as string, { auto: true, now: NOW });
+    db.query("INSERT INTO companies (name, feed, slug) VALUES ('Works', 'ashby', 'fennel')").run();
+    applyResolution(db, keys[2] as string, { notFound: true, tried: [] }, NOW);
+    db.query("INSERT INTO employers_bg_days (day, resolved, followed) VALUES ('2026-12-10', 3, 1), ('2026-12-09', 4, 0), ('2026-12-08', 5, 1)").run();
+    const v = employersView(db, NOW);
+    expect(v.progress).toMatchObject({ waiting: 7, triedToday: 3, found: 2, followed: 1, perDay: 5, left: "At about 5 a day, the rest takes about 2 days." });
+  });
+
+  test("without history it says so, and with nothing waiting it says that", () => {
+    const db = fresh();
+    expect(employersView(db, NOW).progress).toMatchObject({ waiting: 0, perDay: null, left: "Nothing is waiting." });
+    city(db, "prague", "CZ", 50.08, 14.43, [{ name: "Fennel Works", kind: "it" }]);
+    buildCandidates(db, NOW);
+    expect(employersView(db, NOW).progress.left).toBe("Not enough tries yet to say how long the rest takes.");
+  });
+});
 
 describe("following by itself", () => {
   test("the rule: open jobs in the home country and at least one of them fits the owner's roles", () => {
@@ -360,8 +477,14 @@ describe("the worker", () => {
     expect(turn.take("places")).toBe(true);
   });
 
-  test("a rest after every candidate leaves the turn to the places worker", () => {
-    expect(REST_MS).toBeGreaterThanOrEqual(10_000);
+  test("a short rest after every candidate: the places worker still gets its turn, through its wish", () => {
+    expect(REST_MS).toBeLessThanOrEqual(5_000);
+    const turn = new Turn(() => 0);
+    expect(turn.take("employers")).toBe(true);
+    expect(turn.take("places")).toBe(false);
+    turn.give("employers");
+    expect(turn.take("employers")).toBe(false);
+    expect(turn.take("places")).toBe(true);
   });
 });
 

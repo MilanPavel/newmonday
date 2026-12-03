@@ -4,6 +4,7 @@ import { openDb } from "./db.ts";
 import { HttpError, type Http } from "./feeds/types.ts";
 import { asLink, careersLinks, createResolver, GAP_MS, MAX_HOPS, plausible, spot, spotInPage, variants, type Found, type NotFound } from "./resolver.ts";
 import type { Fetch } from "./placeSources.ts";
+import { siteOf } from "./pace.ts";
 
 // Made-up companies only. Nothing here touches the network: every request goes to `net`.
 
@@ -37,9 +38,10 @@ const setup = (routes: Route[], website = "", key = "acme widgets") => {
   const n = net(routes);
   const clock = clockAt();
   const times: number[] = [];
-  const fetch: Fetch = async (url, init) => (times.push(clock.now()), n.fetch(url, init));
+  const hits: { url: string; t: number }[] = [];
+  const fetch: Fetch = async (url, init) => (times.push(clock.now()), hits.push({ url, t: clock.now() }), n.fetch(url, init));
   const resolve = createResolver({ db, fetch, clock, now: () => new Date("2026-11-30T10:00:00Z") });
-  return { db, resolve, seen: n.seen, times, clock };
+  return { db, resolve, seen: n.seen, times, hits, clock };
 };
 
 describe("addresses", () => {
@@ -397,6 +399,20 @@ describe("the ladder", () => {
     expect(r).toMatchObject({ open: 3, inCountry: 2, fit: 1 });
   });
 
+  test("a board of a made-up company: an extra location at home and remote jobs open to home count; a job for another country only does not", async () => {
+    const job = (id: string, title: string, o: Record<string, unknown>) => ({ id, title, jobUrl: `https://jobs.ashbyhq.com/madeup/${id}`, isListed: true, descriptionPlain: "Madeup builds things.", ...o });
+    const jobs = [
+      job("a1", "Data Engineer", { location: "Berlin, Germany", secondaryLocations: [{ location: "Prague, Czechia" }], workplaceType: "OnSite" }),
+      job("a2", "Data Engineer", { location: "Austin, United States", secondaryLocations: [{ location: "Brno, Czechia" }], workplaceType: "Remote", isRemote: true }),
+      job("a3", "Data Engineer", { location: "Remote", workplaceType: "Remote", isRemote: true, descriptionPlain: "Madeup hires worldwide." }),
+      job("a4", "Data Engineer", { location: "Remote (US only)", workplaceType: "Remote", isRemote: true }),
+      job("a5", "Data Engineer", { location: "Berlin, Germany", workplaceType: "OnSite" }),
+    ];
+    const t = setup([[/api\.ashbyhq\.com\/posting-api\/job-board\/madeup$/, () => jsonOf({ jobs })]]);
+    const r = (await t.resolve({ name: "Madeup", link: "https://jobs.ashbyhq.com/madeup" })) as Found;
+    expect(r).toMatchObject({ open: 5, inCountry: 3, fit: 3 });
+  });
+
   test("(a) a hiring-system link gives that board, with its open and home-country jobs", async () => {
     const t = setup([
       [/boards-api\.greenhouse\.io\/v1\/boards\/madeup\/jobs/, () => ghJobs("Prague, Czechia", "Brno, Czechia", "Berlin, Germany")],
@@ -558,11 +574,21 @@ describe("what is kept and the pace", () => {
     expect((db.query("SELECT COUNT(*) AS n FROM company_resolutions").get() as { n: number }).n).toBe(1);
   });
 
-  test("at most one outside request every two seconds", async () => {
+  test("at most one outside request every two seconds to one site, other sites side by side", async () => {
     const t = setup([], "https://example.test", "zeta corp");
     await t.resolve({ name: "Zeta Corp" });
     expect(t.times.length).toBeGreaterThan(10);
-    for (let i = 1; i < t.times.length; i++) expect((t.times[i] as number) - (t.times[i - 1] as number)).toBeGreaterThanOrEqual(GAP_MS);
+    const last = new Map<string, number>();
+    for (const h of t.hits) {
+      const site = siteOf(h.url);
+      if (last.has(site)) expect(h.t - (last.get(site) as number)).toBeGreaterThanOrEqual(GAP_MS);
+      last.set(site, h.t);
+    }
+    // Six hiring systems were asked, and a round of guesses went out together (the site is looked for first, so the round is not the first request).
+    expect(new Set(t.hits.map((h) => siteOf(h.url))).size).toBeGreaterThanOrEqual(5);
+    const together = new Map<number, number>();
+    for (const h of t.hits) together.set(h.t, (together.get(h.t) ?? 0) + 1);
+    expect(Math.max(...together.values())).toBeGreaterThanOrEqual(5);
   });
 });
 
