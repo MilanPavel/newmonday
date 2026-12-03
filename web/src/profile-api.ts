@@ -1,4 +1,7 @@
 import { ApiError, call, EMPTY_CV, EMPTY_PROFILE, type CvEvidence, type Profile, type Scope } from "./api.ts";
+import type { WorkingDay } from "./remote-api.ts";
+
+export const DEFAULT_DAY: WorkingDay = { start: "09:00", end: "17:30", timeZone: "", timeZoneIsDefault: true };
 
 /** What `/api/profile` answers on the Profile page: the profile, the home, the night shift, the version and the CV file. */
 export type ProfileFull = {
@@ -11,16 +14,18 @@ export type ProfileFull = {
   /** The CV's dated experience and skill rows (empty until the CV is read again), and the Privacy switch that keeps employer names. */
   experience: CvEvidence;
   sendEmployers: boolean;
+  /** The person's working day, which the Remote view measures a team's hours against. `timeZoneIsDefault`: the zone is the home's, not one the person chose. */
+  workingDay: WorkingDay;
 };
 export type SavedFull = ProfileFull & { reclassified: boolean };
 
-export type ProfileEdit = { home?: string; scope?: Scope; radiusKm?: number; nightBudget?: number; nightHour?: number; mcpSearches?: number; profile?: Profile; experience?: CvEvidence; sendEmployers?: boolean };
+export type ProfileEdit = { home?: string; scope?: Scope; radiusKm?: number; nightBudget?: number; nightHour?: number; mcpSearches?: number; profile?: Profile; experience?: CvEvidence; sendEmployers?: boolean; /** An empty time zone goes back to the home's. */ workingDay?: { start?: string; end?: string; timeZone?: string } };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isFull = (v: unknown): v is ProfileFull => isObj(v) && typeof v["onboarded"] === "boolean" && isObj(v["home"]) && isObj(v["profile"]) && isObj(v["version"]) && isObj(v["night"]);
 
 /** A profile answer from before the CV's experience existed has none: it reads as empty. */
-const normal = <T extends ProfileFull>(v: T): T => ({ ...v, profile: { ...EMPTY_PROFILE, ...v.profile }, experience: v.experience ?? EMPTY_CV, sendEmployers: v.sendEmployers ?? false });
+const normal = <T extends ProfileFull>(v: T): T => ({ ...v, profile: { ...EMPTY_PROFILE, ...v.profile }, experience: v.experience ?? EMPTY_CV, sendEmployers: v.sendEmployers ?? false, workingDay: v.workingDay ?? DEFAULT_DAY });
 
 export async function fetchProfileFull(): Promise<ProfileFull> {
   const v = await call<unknown>("GET", "/api/profile");

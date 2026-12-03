@@ -9,6 +9,10 @@ import { boxAt, cityBox, CITY_ZOOM, estimateWord, fittedBox, fromMatch, jumpBoun
 import { takeGoto } from "./map-goto.ts";
 import { MapPane } from "./map-pane.tsx";
 import { MatchDrawer } from "./match-drawer.tsx";
+import { RemoteFactsBlock, useRemotePosting } from "./remote-facts.tsx";
+import { DEFAULT_FILTERS, RemotePane, useRemote } from "./remote-pane.tsx";
+import type { Filters, RemotePosting } from "./remote-api.ts";
+import { goTo, REMOTE_HASH, tabOf, type JobsTab } from "./routes.ts";
 import { UnscoredDrawer } from "./unscored-drawer.tsx";
 import { countryOf, fmt, message, plural } from "./words.ts";
 
@@ -51,6 +55,9 @@ const BEST = 10;
 
 /** The open match: its posting, what to call it while it loads, and what had focus when it opened (focus goes back there). */
 export type Opened = { id: number; hint: string; from: HTMLElement | null };
+
+/** A remote posting as the drawers read a row: it has no place of its own, so the drawer says "Remote". */
+const asRow = (p: RemotePosting): AreaPosting => ({ id: p.id, title: p.title, company: p.company, companyKey: p.companyKey, hasLogo: p.hasLogo, city: p.label, lat: null, lng: null, placeHow: "none", hasAddress: false, remote: true, score: p.score, verdict: p.verdict, stale: p.stale, estimate: p.estimate, distanceKm: null });
 
 type Narrow = { ids: Set<number>; head: (n: number) => string; chip: string };
 
@@ -132,7 +139,9 @@ const EUROPE_BOX: Box = { west: -10, south: 36, east: 30, north: 58 };
 export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, onChange, reload: outer, card, strip }: Props) {
   // The dismissed jobs are not on the map; one link in the list head shows them in the list.
   const [showDismissed, setShowDismissed] = useState(false);
-  const [remote, setRemote] = useState(false);
+  // The tab lives in the address, so a reload keeps it.
+  const [tab, setTab] = useState<JobsTab>(() => tabOf(window.location.hash));
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [follow, setFollowState] = useState(() => stored(FOLLOW_KEY) !== "0");
   const [layout, setLayoutState] = useState<Layout>(initialLayout);
   const [info, setInfo] = useState<MapInfo | "failed" | null>(null);
@@ -149,6 +158,11 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
   const [hover, setHover] = useState<number[]>([]);
   const [narrow, setNarrow] = useState<Narrow | null>(null);
   const room = useRoom();
+  useEffect(() => {
+    const on = () => setTab(tabOf(window.location.hash));
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
   const [briefOpen, setBriefOpen] = useState(false);
   const panelId = useId();
   const stripBtn = useRef<HTMLDivElement>(null);
@@ -170,6 +184,19 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
   const scoring = useScoring(refresh);
   const searching = useSearch(refresh);
   const working = useMemo(() => inWork(scoring.batch), [scoring.batch]);
+  const remote = useRemote(filters, reload + outer);
+  const remotePosting = useRemotePosting(tab === "remote" && opened ? opened.id : null, remote.list?.postings ?? []);
+  // A drawer left open on one tab is not carried to the other.
+  const firstTab = useRef(true);
+  useEffect(() => {
+    if (firstTab.current) firstTab.current = false;
+    else if (opened) onClose();
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const goTab = (t: JobsTab) => {
+    if (t === tab) return;
+    setTab(t);
+    goTo(t === "remote" ? REMOTE_HASH : "#today");
+  };
 
   // What the server says about the map: the home for the chips, the tiles. The map opens on the home's city.
   useEffect(() => {
@@ -200,12 +227,12 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
   // The postings of the map area: read again a moment after the map stops. The list keeps what it has while the answer is on its way.
   // Close in, the read also holds every job of the box (a dot each); far out it holds the counts of the cities only.
   const dots = zoom >= CITY_ZOOM;
-  const key = `${view.west}|${view.south}|${view.east}|${view.north}|${dots}|${remote}|${reload}|${outer}|${progress}`;
+  const key = `${view.west}|${view.south}|${view.east}|${view.north}|${dots}|${reload}|${outer}|${progress}`;
   useEffect(() => {
     const ctl = new AbortController();
     const t = setTimeout(() => {
       setPending((n) => n + 1);
-      fetchArea({ bounds: view, remote, limit: SHOWN, dots }, ctl.signal).then(
+      fetchArea({ bounds: view, remote: false, limit: SHOWN, dots }, ctl.signal).then(
         (a) => {
           setFailed(null);
           setArea(a);
@@ -226,14 +253,14 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
   // "Best anywhere": the list when it does not follow the map, the area buttons (the cities with the most jobs) and the nearest cities when the area is empty.
   useEffect(() => {
     let alive = true;
-    fetchArea({ bounds: null, remote, limit: SHOWN }).then(
+    fetchArea({ bounds: null, remote: false, limit: SHOWN }).then(
       (a) => alive && (setAnywhere(a), setFailed(null)),
       (e: unknown) => alive && setFailed(message(e)),
     );
     return () => {
       alive = false;
     };
-  }, [remote, reload, outer, progress]);
+  }, [reload, outer, progress]);
 
   // The ones sent away: the link in the list head counts them, and shows them when it is clicked.
   useEffect(() => {
@@ -363,7 +390,6 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
   const rows = cut;
   const scoredRows = rows.filter((p) => p.score !== null);
   const openRows = rows.filter((p) => p.score === null);
-  const remoteRows = showDismissed ? [] : (source?.remote ?? []);
   const total = narrow || showDismissed ? narrowed.length : (counts?.shown ?? narrowed.length);
   const notScored = !narrow ? (counts?.notScored ?? 0) : openRows.length;
   const scoredN = !narrow ? (counts?.scored ?? scoredRows.length) : scoredRows.length;
@@ -402,7 +428,7 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
   };
 
   // The drawer: a scored posting reads its match; one without a score shows the quick estimate and the way to score it.
-  const openedRow = opened ? ([...(area?.postings ?? []), ...(area?.remote ?? []), ...(anywhere?.postings ?? []), ...(anywhere?.remote ?? [])].find((p) => p.id === opened.id) ?? null) : null;
+  const openedRow = opened ? ([...(area?.postings ?? []), ...(anywhere?.postings ?? [])].find((p) => p.id === opened.id) ?? null) : null;
 
   if (failed && !loadedAny) {
     return (
@@ -435,8 +461,60 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
     </ul>
   );
 
+  const acted = (what: "pipeline" | "dismissed" | "restored") => {
+    say(what === "pipeline" ? "On the pipeline at “saved”." : what === "dismissed" ? "Hidden. The “dismissed” link above the list brings it back." : "Back in the list.");
+    close(true);
+    refresh();
+  };
+  let drawer: ReactNode = null;
+  if (opened && !(tab === "remote" && remotePosting === undefined)) {
+    const rp = tab === "remote" ? remotePosting : null;
+    const row = rp ? asRow(rp) : tab === "remote" ? null : openedRow;
+    // A remote job's panel starts with its remote facts.
+    const top = rp ? <RemoteFactsBlock posting={rp} /> : undefined;
+    drawer =
+      row && row.score === null ? (
+        <UnscoredDrawer key={opened.id} ref={drawerRef} row={row} working={working.has(opened.id)} onClose={() => close()} onScore={scoreOne} onActed={acted} top={top} />
+      ) : (
+        <MatchDrawer key={opened.id} ref={drawerRef} id={opened.id} hint={opened.hint} onClose={() => close()} onSeen={() => undefined} onActed={acted} onRescore={(id) => scoring.start({ posting: id })} top={top} />
+      );
+  }
+
   return (
     <div className="t-work" ref={workRef}>
+      <div className="t-tabs" role="tablist" aria-label="Jobs">
+        {(["onsite", "remote"] as const).map((t) => (
+          <button key={t} type="button" role="tab" id={`jobs-tab-${t}`} aria-selected={tab === t} aria-controls="jobs-panel" tabIndex={tab === t ? 0 : -1} onClick={() => goTab(t)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                e.preventDefault();
+                goTab(t === "onsite" ? "remote" : "onsite");
+                document.getElementById(`jobs-tab-${t === "onsite" ? "remote" : "onsite"}`)?.focus();
+              }
+            }}>
+            {t === "onsite" ? "On-site" : "Remote"}
+            {(t === "onsite" ? anywhere?.counts.total : remote.list?.counts.total) !== undefined ? <small> {fmt((t === "onsite" ? anywhere?.counts.total : remote.list?.counts.total) as number)}</small> : null}
+          </button>
+        ))}
+        {tab === "remote" ? <span className="hint">no map here: remote jobs are judged by hiring area and hours</span> : null}
+      </div>
+      <div className="t-panel" role="tabpanel" id="jobs-panel" aria-labelledby={`jobs-tab-${tab}`}>
+      {tab === "remote" ? (
+        <RemotePane
+          list={remote.list}
+          failed={remote.failed}
+          busy={remote.busy}
+          onRetry={remote.retry}
+          filters={filters}
+          onFilters={setFilters}
+          country={country ?? "my country"}
+          opened={opened?.id ?? null}
+          onOpen={(p, from) => onOpen({ id: p.id, hint: `${p.title}, ${p.company}`, from })}
+        >
+          {drawer}
+        </RemotePane>
+      ) : (
+      <>
       <div className="t-bar">
         <div className="t-grp">
         <span className="t-lbl">jump to</span>
@@ -448,9 +526,6 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
           ))}
         </div>
         </div>
-        <label className="t-chk">
-          <input type="checkbox" checked={remote} onChange={(e) => setRemote(e.target.checked)} /> remote too{counts ? <span className="t-faint"> ({fmt(counts.remote)})</span> : null}
-        </label>
         <label className="t-chk">
           <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> the list follows the map
         </label>
@@ -542,7 +617,7 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
                 ) : null}
               </div>
             </div>
-            {!loadedAny ? null : rows.length === 0 && remoteRows.length === 0 ? (
+            {!loadedAny ? null : rows.length === 0 ? (
               <div className="t-empty">
                 {showDismissed ? (
                   <p>Nothing dismissed. A match you send away with “Not for me” waits here.</p>
@@ -581,12 +656,6 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
                   <>
                     <h2 className="t-sect">Not scored yet · by quick estimate</h2>
                     {list(openRows, "Postings not scored yet, best estimate first")}
-                  </>
-                ) : null}
-                {remoteRows.length ? (
-                  <>
-                    <h2 className="t-sect">Remote · not on the map</h2>
-                    {list(remoteRows, "Remote postings")}
                   </>
                 ) : null}
               </>
@@ -628,32 +697,10 @@ export function MatchesPane({ home, confirmed, golem, opened, onOpen, onClose, o
           onMark={onMark}
           onHover={(ids) => setHover(ids ?? [])}
         />
-        {opened ? (
-          openedRow && openedRow.score === null ? (
-            <UnscoredDrawer key={opened.id} ref={drawerRef} row={openedRow} working={working.has(opened.id)} onClose={() => close()} onScore={scoreOne}
-              onActed={(what) => {
-                say(what === "pipeline" ? "On the pipeline at “saved”." : what === "dismissed" ? "Hidden. The “dismissed” link above the list brings it back." : "Back in the list.");
-                close(true);
-                refresh();
-              }}
-            />
-          ) : (
-            <MatchDrawer
-              key={opened.id}
-              ref={drawerRef}
-              id={opened.id}
-              hint={opened.hint}
-              onClose={() => close()}
-              onSeen={() => undefined}
-              onActed={(what) => {
-                say(what === "pipeline" ? "On the pipeline at “saved”." : what === "dismissed" ? "Hidden. The “dismissed” link above the list brings it back." : "Back in the list.");
-                close(true);
-                refresh();
-              }}
-              onRescore={(id) => scoring.start({ posting: id })}
-            />
-          )
-        ) : null}
+        {drawer}
+      </div>
+      </>
+      )}
       </div>
       <p className="t-toast" role="status" data-on={toast ? "" : undefined}>
         {toast}

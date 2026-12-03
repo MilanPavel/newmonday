@@ -1,5 +1,5 @@
 import { CompanyLogo } from "./company-logo.tsx";
-import { forwardRef, useEffect, useState } from "react";
+import { forwardRef, useEffect, useState, type ReactNode } from "react";
 import { dismissMatch, fetchMatch, markSeen, moveToPipeline, restoreMatch, type MatchDetail } from "./api.ts";
 import { ageWords, CLASS_WORDS, message } from "./words.ts";
 
@@ -40,6 +40,8 @@ type Props = {
   onSeen: (id: number) => void;
   /** Score this one posting again. Rejects with a sentence when it cannot. */
   onRescore: (id: number) => Promise<void>;
+  /** What goes at the top of the panel's body (the Remote facts of a remote job). */
+  top?: ReactNode;
 };
 
 /**
@@ -47,7 +49,7 @@ type Props = {
  * It holds everything a match has: why it fits, what is missing, where it is, the posting's text, the actions and the original link.
  * The panel takes focus when it opens; Escape and the close button close it (the page returns focus to the row).
  */
-export const MatchDrawer = forwardRef<HTMLDivElement, Props>(function MatchDrawer({ id, hint, onClose, onActed, onSeen, onRescore }, ref) {
+export const MatchDrawer = forwardRef<HTMLDivElement, Props>(function MatchDrawer({ id, hint, onClose, onActed, onSeen, onRescore, top }, ref) {
   const [state, setState] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rescoring, setRescoring] = useState(false);
@@ -158,6 +160,7 @@ export const MatchDrawer = forwardRef<HTMLDivElement, Props>(function MatchDrawe
             ) : null}
           </header>
           <div className="t-db">
+            {top}
             {m!.adClosed || m!.stale || !m!.hadText ? (
               <div className="t-flags">
                 {m!.adClosed ? (
