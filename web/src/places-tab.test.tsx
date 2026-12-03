@@ -52,10 +52,10 @@ afterEach(() => {
 });
 
 describe("Sources, the Places tab", () => {
-  test("is the second tab and shows the steps with live counts", async () => {
+  test("is the third tab and shows the steps with live counts", async () => {
     render(<App />);
     const tabs = await screen.findByRole("navigation", { name: "Companies sections" });
-    expect(within(tabs).getAllByRole("link")[1]?.textContent).toBe("Places");
+    expect(within(tabs).getAllByRole("link")[2]?.textContent).toBe("Places");
     expect(await screen.findByText("2 · OpenStreetMap")).toBeTruthy();
     await waitFor(() => expect(screen.getByText("151")).toBeTruthy());
     expect(screen.getByText("96")).toBeTruthy();

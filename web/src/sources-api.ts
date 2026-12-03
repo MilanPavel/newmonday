@@ -99,56 +99,6 @@ export type Overview = {
   mcp: McpView;
 };
 
-export type PostingRow = {
-  id: number;
-  title: string;
-  company: string;
-  feed: string;
-  feedName: string;
-  url: string | null;
-  place: string;
-  cls: PlaceClass;
-  step: string;
-  prescore: number;
-  firstSeen: string;
-  lastSeen: string;
-  golem: { score: number; verdict: string } | null;
-};
-export type PostingsPage = { total: number; postings: PostingRow[]; next: string | null };
-
-export type Reasoning = {
-  id: number;
-  title: string;
-  company: string;
-  url: string | null;
-  feed: string;
-  feedName: string;
-  own: boolean;
-  postedAt: string | null;
-  place: {
-    said: string;
-    remote: boolean | null;
-    scopeHint: string[];
-    ccHint: string | null;
-    read: { city: string | null; cc: string; lat: number | null; lon: number | null }[];
-    unread: string[];
-    step: "feed" | "gazetteer" | "remote" | "none" | "";
-    stepName: string | null;
-    cls: PlaceClass;
-    label: string;
-    km: number | null;
-    home: { place: string; radiusKm: number };
-  };
-  prescore: { score: number; by: "role" | "keywords" | "none"; role: string | null; words: string[]; adjust: string[]; kindMin: number; candidate: boolean };
-  life: { firstSeen: string; lastSeen: string; closedAt: string | null; open: boolean; missed: number; closeAfter: number; ageHours: number };
-  duplicates: { feed: string; name: string; url: string | null; firstSeen: string; lastSeen: string }[];
-  alsoOn: { feed: string; name: string; seenAt: string }[];
-  golem: { score: number; verdict: string; scoredAt: string; state: string; stale: boolean } | null;
-};
-
-export type Counted = { text: string; n: number };
-export type Places = { unread: { distinct: number; postings: number; strings: Counted[] }; unclear: { distinct: number; postings: number; strings: Counted[] } };
-
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, { method, ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
   const answer: unknown = await res.json().catch(() => null);
@@ -170,10 +120,6 @@ export const getOverview = (scope: Scope | null) => request<Overview>("GET", `/a
 export const getFeeds = () => request<{ feeds: FeedRow[] }>("GET", "/api/sources/feeds").then((r) => r.feeds);
 export const getFeed = (feed: string) => request<FeedDetail>("GET", `/api/sources/feeds/${encodeURIComponent(feed)}`);
 export const getCompanies = (o: { scope: Scope | null; q: string }) => request<{ companies: CompanyRow[] }>("GET", `/api/sources/companies${qs({ scope: o.scope, q: o.q })}`).then((r) => r.companies);
-export const getPostings = (o: { scope: Scope | null; q: string; feed: string; cls: string; place: string; after?: string | null; limit?: number }) =>
-  request<PostingsPage>("GET", `/api/sources/postings${qs({ scope: o.scope, q: o.q, feed: o.feed, class: o.cls, place: o.place, after: o.after ?? null, limit: o.limit ?? 50 })}`);
-export const getReasoning = (id: number) => request<Reasoning>("GET", `/api/sources/postings/${id}`);
-export const getPlaces = (limit = 50) => request<Places>("GET", `/api/sources/places${qs({ limit })}`);
 export const getSites = () => request<{ mcp: McpView }>("GET", "/api/mcp").then((r) => r.mcp);
 export const setSite = (id: string, enabled: boolean) => request<{ mcp: McpView }>("POST", `/api/mcp/sites/${encodeURIComponent(id)}`, { enabled }).then((r) => r.mcp);
 export type BoardFound = { feed: string; slug: string; boardName: string; open: number; inCountry: number; truncated?: boolean; how: string; homeCountry: string };

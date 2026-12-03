@@ -43,7 +43,10 @@ import { activeGeocoder, GEOCODERS, geocoderSetting, setGeocoder, type Box, type
 import { clearByHand, companiesIn, PlacesQueue, placeStats, setByHand } from "./placesQueue.ts";
 import { listOffices, officesState, requestOffices } from "./offices.ts";
 import { mapInfo, serveTiles } from "./map.ts";
-import { serveLogo } from "./logos.ts";
+import { LogoFetcher, logoOf, serveLogo } from "./logos.ts";
+import { directoryPage, isDirFilter } from "./companyDirectory.ts";
+import { createLookup } from "./companyLookup.ts";
+import { exportDirectory } from "./directory.ts";
 import type { PlacesCaps } from "./placesStep.ts";
 
 export type Stats = {
@@ -122,6 +125,10 @@ export type AppDeps = {
   overpassUrl?: string;
   /** The employers worker's rest after each company; a test shortens it. */
   employersRestMs?: number;
+  /** Where "Export to the app's directory" writes (the app's own data/companies by default); a test hands in a temp folder. */
+  directoryDir?: string;
+  /** The least milliseconds between two outside requests of "Add companies by name or link"; a test sets 0. */
+  lookupGapMs?: number;
 };
 
 /** The handler, and the night shift and the hourly read behind it: the caller starts their timers and stops them. */
@@ -593,6 +600,62 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
       throw err;
     }
   };
+  const lookup = createLookup({
+    db,
+    fetch: deps.outsideFetch ?? deps.resolveFetch ?? ((): Promise<Response> => Promise.reject(new Error("no network for this server"))),
+    resolve: resolveCompany,
+    geocoder: () => activeGeocoder(db, deps.geocoder),
+    logo: async (key) => {
+      if (!key) return false;
+      if (logoOf(db, key)) return true;
+      return (await new LogoFetcher({ db, ...(deps.outsideFetch ?? deps.resolveFetch ? { fetch: (deps.outsideFetch ?? deps.resolveFetch) as Fetch } : {}), now, ...(deps.lookupGapMs !== undefined ? { gapMs: deps.lookupGapMs } : {}) }).fillOne(key)) === "found";
+    },
+    now,
+    gapMs: deps.lookupGapMs ?? 1500,
+  });
+  /** The lookup steps of one request at a time: lines pasted together wait their turn on the server too. */
+  let lookupTurn: Promise<unknown> = Promise.resolve();
+  /** Admin → Companies: the directory table, add by name or link, and the export to the app's own files. */
+  const directoryApi = async (req: Request, path: string, q: URLSearchParams): Promise<Response | null> => {
+    if (path === "/api/directory" && req.method === "GET") {
+      const filter = q.get("filter") ?? "";
+      if (!isDirFilter(filter)) return json({ error: "filter is no-address, no-logo or by-hand" }, 400);
+      const limit = Math.min(200, Math.max(1, Number(q.get("limit")) || 50));
+      const offset = Math.max(0, Math.floor(Number(q.get("offset")) || 0));
+      return json(directoryPage(db, { q: (q.get("q") ?? "").slice(0, 100), filter, offset, limit }));
+    }
+    if (path === "/api/directory/lookup" && req.method === "POST") {
+      const b = ((await body(req)) ?? {}) as Record<string, unknown>;
+      const text = (k: string, max: number): string => (typeof b[k] === "string" ? (b[k] as string).trim().slice(0, max) : "");
+      const step = text("step", 12);
+      const name = text("name", 80);
+      const line = text("line", 300);
+      if (step === "site" ? !line : !name) return json({ error: step === "site" ? "a company name or a link is needed" : "a company name is needed" }, 400);
+      if (!["site", "system", "offices", "logo"].includes(step)) return json({ error: "step is site, system, offices or logo" }, 400);
+      const run = lookupTurn.then(async () => {
+        if (step === "site") return lookup.site(line, name);
+        if (step === "system") return lookup.system(name, text("link", 300));
+        if (step === "offices") return lookup.offices(name);
+        return lookup.logo(name);
+      });
+      lookupTurn = run.catch(() => undefined);
+      try {
+        return json(await run);
+      } catch (e) {
+        if (e instanceof Refused) return json({ error: e.message }, e.status);
+        return json({ error: e instanceof Error ? e.message : String(e) }, 502);
+      }
+    }
+    if (path === "/api/directory/export" && req.method === "POST") {
+      try {
+        const out = exportDirectory(db, deps.directoryDir);
+        return json({ companies: out.companies, offices: out.offices, written: out.written, removed: out.removed, files: out.files, dir: deps.directoryDir ? "" : "data/companies" });
+      } catch (e) {
+        return json({ error: `the files could not be written: ${e instanceof Error ? e.message : String(e)}` }, 500);
+      }
+    }
+    return null;
+  };
   const dataApi = dataRoutes({ db, now, after: () => (syncHome(db, resolveHome(db)), night.rearm()) });
   const prepApi = prepRoutes({ db, hub, now, prep, debriefs, drafter, stream: (events, onCancel) => eventStream(events, onCancel) });
   const api = async (req: Request, url: URL): Promise<Response> => {
@@ -630,6 +693,8 @@ export function createApp(db: Database, webDir: string, deps: AppDeps = {}): App
     if (sites) return sites;
     const placed = await placesApi(req, path, q);
     if (placed) return placed;
+    const directory = await directoryApi(req, path, q);
+    if (directory) return directory;
     if (path === "/api/employers" && req.method === "GET") return json({ ...employersView(db, now()), status: employers.status() });
     if (path === "/api/employers/background" && req.method === "PUT") {
       const b = (await body(req)) as { paused?: unknown; cap?: unknown } | null;

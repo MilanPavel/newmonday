@@ -28,7 +28,7 @@ describe("roles (22.31.1)", () => {
   });
 
   test("the admin paths are the Sources ones; Today and the profile keep what they read", () => {
-    for (const p of ["/api/sources", "/api/sources/feeds", "/api/employers", "/api/companies", "/api/places/queue", "/api/run/history", "/api/run/stage/score", "/api/people"]) expect(isAdminPath(p, "GET"), p).toBe(true);
+    for (const p of ["/api/sources", "/api/sources/feeds", "/api/employers", "/api/companies", "/api/directory", "/api/directory/lookup", "/api/places/queue", "/api/run/history", "/api/run/stage/score", "/api/people"]) expect(isAdminPath(p, "GET"), p).toBe(true);
     expect(isAdminPath("/api/run", "POST")).toBe(true);
     for (const p of ["/api/today", "/api/stats", "/api/me", "/api/mcp", "/api/run/now", "/api/run/events", "/api/run/settings", "/api/map"]) expect(isAdminPath(p, "GET"), p).toBe(false);
     expect(isAdminPath("/api/run", "GET")).toBe(false);

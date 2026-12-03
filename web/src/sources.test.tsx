@@ -2,6 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app.tsx";
+import { SETTINGS, stage } from "./run-fixtures.ts";
+import { groupProblems, needsYou } from "./health.ts";
+import { sourceItems } from "./admin-sources.tsx";
 
 const classes = (o: Record<string, number> = {}) => ({ near: 0, rok: 0, cz: 0, eu: 0, world: 0, run: 0, rno: 0, unk: 0, ...o });
 const nights = Array.from({ length: 14 }, (_, i) => ({ day: `2026-11-${String(17 + i).padStart(2, "0")}`, added: 10 + i, closed: 5 + (i % 4) }));
@@ -28,15 +31,6 @@ const OVERVIEW = (scope = "near") => ({
   feeds: FEEDS,
   mcp: MCP,
 });
-const POSTING = { id: 5, title: "Senior Data Engineer", company: "Test Co", feed: "greenhouse", feedName: "Greenhouse", url: "https://jobs.example.test/5", place: "Prague · 0 km", cls: "near", step: "gazetteer", prescore: 93, firstSeen: "2026-11-27T01:00:00Z", lastSeen: "2026-11-30T01:00:00Z", golem: { score: 80, verdict: "strong" } };
-const REASON = {
-  id: 5, title: "Senior Data Engineer", company: "Test Co", url: "https://jobs.example.test/5", feed: "greenhouse", feedName: "Greenhouse", own: false, postedAt: null,
-  place: { said: "Prague (hybrid)", remote: null, scopeHint: [], ccHint: null, read: [], unread: [], step: "gazetteer", stepName: "the gazetteer", cls: "near", label: "Prague · 0 km", km: 0, home: { place: "Prague, Czechia", radiusKm: 30 } },
-  prescore: { score: 93, by: "role", role: "Data Engineer", words: ["data", "engineer"], adjust: ["senior +5"], kindMin: 60, candidate: true },
-  life: { firstSeen: "2026-11-27T01:00:00Z", lastSeen: "2026-11-30T01:00:00Z", closedAt: null, open: true, missed: 0, closeAfter: 2, ageHours: 4 },
-  duplicates: [{ feed: "lever", name: "Lever", url: null, firstSeen: "2026-11-28T01:00:00Z", lastSeen: "2026-11-30T01:00:00Z" }], alsoOn: [],
-  golem: { score: 80, verdict: "strong", scoredAt: "2026-11-30T02:00:00Z", state: "new", stale: false },
-};
 const COMPANIES = [
   { id: 1, name: "Broken Co", feed: "greenhouse", feedName: "Greenhouse", slug: "broken", open: 0, inScope: 0, yourKind: 0, lastAnswered: "2026-11-26T01:00:00Z", problem: "404: the board moved or closed", capped: false },
   { id: 2, name: "Fine Co", feed: "lever", feedName: "Lever", slug: "fine", open: 9, inScope: 4, yourKind: 2, lastAnswered: "2026-11-30T01:00:00Z", problem: null, capped: false },
@@ -51,6 +45,20 @@ const EMPLOYERS = {
   unread: [{ system: "workday", label: "Workday", n: 14 }, { system: "teamtailor", label: "Teamtailor", n: 6 }],
   counts: { waiting: 40, suggested: 2, followedByUs: 1, hidden: 0, notFound: 3 },
   status: { state: "running", why: "", paused: false, waiting: 40, today: { resolved: 12, followed: 1 }, cap: 300, current: { company: "Cedar Works" } },
+};
+
+const P = (text: string, o: object) => ({ text, action: "", details: "", ...o });
+/** What Health reads: Remote OK did not answer (a run tries again), Test Jobs is not connected (a person must act). */
+const RUN_STATE = {
+  running: false,
+  run: null,
+  stages: [
+    stage("feeds", { status: "done", counts: { feeds: 3, read: 2 }, problems: [P("Remote OK: it did not answer.", { cause: "feeds/timeout", subject: "Remote OK", fixes: "run" })] }),
+    stage("sites", { status: "failed", counts: { sites: 1 }, problems: [P("Test Jobs: golem is not connected to this site's server right now.", { cause: "sites/not-connected", subject: "Test Jobs" })] }),
+  ],
+  history: [],
+  next: { at: "2026-12-02T01:00:00.000Z", hour: 2 },
+  settings: SETTINGS,
 };
 
 let calls: string[] = [];
@@ -76,10 +84,7 @@ beforeEach(() => {
       if (url.pathname === "/api/employers") return Response.json(EMPLOYERS);
       if (url.pathname.startsWith("/api/employers/") && init?.method === "POST") return Response.json({ followed: true, hidden: true });
       if (url.pathname === "/api/employers/background") return Response.json(EMPLOYERS.status);
-      if (url.pathname === "/api/sources/postings") return Response.json({ total: 120, postings: [POSTING], next: url.searchParams.get("after") ? null : "93:5" });
-      if (url.pathname === "/api/sources/postings/5") return Response.json(REASON);
-      if (url.pathname === "/api/sources/postings/9") return Response.json({ error: "no such posting" }, { status: 404 });
-      if (url.pathname === "/api/sources/places") return Response.json({ unread: { distinct: 1, postings: 3, strings: [{ text: "EMEA", n: 3 }] }, unclear: { distinct: 1, postings: 5, strings: [{ text: "Remote", n: 5 }] } });
+      if (url.pathname === "/api/run") return Response.json(RUN_STATE);
       if (url.pathname === "/api/mcp") return Response.json({ mcp: MCP, search: null });
       if (url.pathname === "/api/mcp/sites/startupjobs") return Response.json({ mcp: { ...MCP, sites: [{ ...MCP.sites[0], enabled: JSON.parse(String(init?.body)).enabled }] } });
       if (init?.body && url.pathname.startsWith("/api/companies")) bodies.push(JSON.parse(String(init.body)));
@@ -107,130 +112,9 @@ const audit = async (container: HTMLElement) => {
   expect(r.violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual([]);
 };
 
-describe("Sources, the overview", () => {
-  test("the line, the funnel with its blue and black steps, the nights, the map and last night feed by feed, problems first", async () => {
-    const { container } = open("#sources/overview");
-    expect(await screen.findByText("From every ad to the few that matter")).toBeTruthy();
-    expect(document.querySelector(".src-sub")?.textContent).toContain("3 feeds · 3 companies followed · 38 open postings");
-    expect(document.querySelector(".src-sub")?.textContent).toContain("1 failed · 1 need a look");
-    expect(document.querySelectorAll(".fun .b.g")).toHaveLength(1);
-    expect(screen.getByRole("img", { name: /New and closed postings for each of the last 14 nights/ })).toBeTruthy();
-    // The map of the open postings is the Places tab's now, on the real map.
-    expect(screen.queryByRole("img", { name: /Map of where the open postings are/ })).toBeNull();
-    const links = document.querySelectorAll(".health a");
-    expect(links[0]?.getAttribute("href")).toBe("#admin/sources/feeds/greenhouse");
-    await audit(container);
-  });
-
-  test("the scope switch asks for that scope and keeps it in the address", async () => {
-    open("#sources/overview");
-    await screen.findByText("From every ad to the few that matter");
-    fireEvent.click(screen.getByRole("button", { name: "Europe" }));
-    await waitFor(() => expect(calls).toContain("GET /api/sources/overview?scope=europe"));
-    expect(window.location.hash).toBe("#admin/sources/overview?scope=europe");
-    expect(screen.getByRole("button", { name: "Europe" }).getAttribute("aria-pressed")).toBe("true");
-  });
-
-  test("when the overview fails it says so and offers to try again", async () => {
-    failing.add("/api/sources/overview");
-    open("#sources/overview");
-    expect(await screen.findByText(/The overview did not load/)).toBeTruthy();
-    failing.clear();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("From every ad to the few that matter")).toBeTruthy();
-  });
-});
-
-describe("Sources, feeds and the feed panel", () => {
-  test("one row a feed with its status; a row opens the panel at its own address; Escape closes it", async () => {
-    const { container } = open("#sources/feeds");
-    const row = (await screen.findByRole("link", { name: "Greenhouse" })).closest("tr") as HTMLElement;
-    expect(within(row).getByText("look")).toBeTruthy();
-    expect(within(row).getByText("2/3")).toBeTruthy();
-    expect(screen.getByText("not read")).toBeTruthy();
-    expect(screen.getByRole("img", { name: /Where its 30 postings are: 10 near you, 20 in Europe/ })).toBeTruthy();
-    fireEvent.click(row);
-    expect(window.location.hash).toBe("#admin/sources/feeds/greenhouse");
-    const panel = await screen.findByRole("complementary", { name: "Greenhouse, its last night" });
-    expect(within(panel).getByText("What went wrong")).toBeTruthy();
-    expect(within(panel).getByText("Broken Co")).toBeTruthy();
-    expect(within(panel).getByText("The last 1 runs")).toBeTruthy();
-    await audit(container);
-    fireEvent.keyDown(panel, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
-    expect(window.location.hash).toBe("#admin/sources/feeds");
-  });
-
-  test("an address with a feed opens its panel on load; a feed that does not exist says so", async () => {
-    open("#sources/feeds/greenhouse");
-    expect(await screen.findByRole("complementary", { name: "Greenhouse, its last night" })).toBeTruthy();
-  });
-});
-
-describe("Sources, job sites", () => {
-  test("the switch turns a site off and back, and a failure is said in place", async () => {
-    const { container } = open("#sources/sites");
-    const sw = await screen.findByRole("switch", { name: "Search Test Jobs" });
-    expect(screen.getByText("the site did not answer")).toBeTruthy();
-    fireEvent.click(sw);
-    await waitFor(() => expect(calls).toContain("POST /api/mcp/sites/startupjobs"));
-    await waitFor(() => expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false"));
-    failing.add("/api/mcp/sites/startupjobs");
-    fireEvent.click(screen.getByRole("switch"));
-    expect((await screen.findByRole("alert")).textContent).toContain("was not switched on: boom");
-    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
-    await audit(container);
-  });
-});
-
-describe("Sources, the remote boards", () => {
-  test("Jobicy and Himalayas are listed off, say they are remote only, and Jobicy says one search an hour", async () => {
-    const base = MCP.sites;
-    const site = (id: string, name: string, over: object = {}) => ({ ...base[0]!, id, feed: `mcp:${id}`, name, url: `https://${id}.example.test`, remote: false, everyMinutes: null, enabled: true, ...over });
-    (MCP as { sites: unknown[] }).sites = [site("startupjobs", "StartupJobs.cz"), site("hitprace", "Hitprace.cz"), site("jobicy", "Jobicy", { remote: true, everyMinutes: 60, enabled: false, lastSearchAt: null, lastStatus: null, lastReason: "", finds: 0, matches: 0, searchedToday: 0, remainingToday: 6 }), site("himalayas", "Himalayas", { remote: true, enabled: false, lastSearchAt: null, lastStatus: null, lastReason: "", finds: 0, matches: 0, searchedToday: 0, remainingToday: 6 })];
-    try {
-      open("#sources/sites");
-      const jobicy = await screen.findByRole("switch", { name: "Search Jobicy" });
-      expect(jobicy.getAttribute("aria-checked")).toBe("false");
-      expect(screen.getByRole("switch", { name: "Search Himalayas" }).getAttribute("aria-checked")).toBe("false");
-      expect(screen.getByRole("switch", { name: "Search StartupJobs.cz" }).getAttribute("aria-checked")).toBe("true");
-      expect(screen.getByText(/jobicy\.example\.test · remote jobs only · one search an hour/)).toBeTruthy();
-      expect(screen.getByText(/himalayas\.example\.test · remote jobs only$/)).toBeTruthy();
-      expect(screen.getByText(/Jobicy asks for at most one automated search an hour/)).toBeTruthy();
-    } finally {
-      (MCP as { sites: unknown[] }).sites = base;
-    }
-  });
-});
-
-describe("Sources, the researcher", () => {
-  const WORDS = /golem refused the researcher.s web tools, so no offices were read\./;
-
-  test("a researcher that may not use the web is a problem on the job sites and in last night's list, with the rules to copy", async () => {
-    MCP.researcher = "refused";
-    const { container, unmount } = open("#sources/sites");
-    const note = await screen.findByText(WORDS);
-    expect(within(note.closest("p")!).getByRole("button", { name: "copy the rules" })).toBeTruthy();
-    await audit(container);
-    unmount();
-    open("#sources/overview");
-    expect(await screen.findByText(WORDS)).toBeTruthy();
-  });
-
-  test("it says nothing when the researcher works or is not known yet", async () => {
-    for (const state of ["ok", "unknown", undefined]) {
-      if (state) MCP.researcher = state;
-      const { unmount } = open("#sources/sites");
-      await screen.findByRole("switch", { name: "Search Test Jobs" });
-      expect(screen.queryByText(WORDS)).toBeNull();
-      unmount();
-    }
-  });
-});
-
 describe("Sources, companies", () => {
   test("problems first; unfollow asks once", async () => {
-    const { container } = open("#sources/companies");
+    const { container } = open("#admin/companies/followed");
     expect(await screen.findByText("Broken Co")).toBeTruthy();
     expect(screen.getByText("404: the board moved or closed")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Unfollow Broken Co" }));
@@ -242,7 +126,7 @@ describe("Sources, companies", () => {
   });
 
   test("suggestions with why and what was found, follow and hide, the unread systems, the worker's line", async () => {
-    const { container } = open("#sources/companies");
+    const { container } = open("#admin/companies/followed");
     expect(await screen.findByText("Birch Works")).toBeTruthy();
     expect(screen.getByText("office in Prague; a posting on Remotive in Prague")).toBeTruthy();
     expect(screen.getByText("Ashby · 20 open · 6 in Czechia")).toBeTruthy();
@@ -260,7 +144,7 @@ describe("Sources, companies", () => {
   });
 
   test("the filter 'added by newMonday' shows the reason and unfollows in one click", async () => {
-    open("#sources/companies");
+    open("#admin/companies/followed");
     expect(await screen.findByText("Fine Co")).toBeTruthy();
     expect(screen.getByText(/followed by newMonday on 2026-11-30: office in Prague, 36 jobs in Czechia, 4 your kind/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText("added by newMonday"));
@@ -272,13 +156,13 @@ describe("Sources, companies", () => {
 
   test("a failing suggestions call leaves the companies list alone", async () => {
     failing.add("/api/employers");
-    open("#sources/companies");
+    open("#admin/companies/followed");
     expect(await screen.findByText("Broken Co")).toBeTruthy();
     expect(await screen.findByText(/The suggestions could not be read/)).toBeTruthy();
   });
 
   const look = async (value: string) => {
-    open("#sources/companies");
+    open("#admin/companies/followed");
     await screen.findByText("Broken Co");
     fireEvent.change(screen.getByLabelText("Add a company"), { target: { value } });
     fireEvent.click(screen.getByRole("button", { name: "Look" }));
@@ -319,7 +203,7 @@ describe("Sources, companies", () => {
   });
 
   test("add a company: an empty field and a failed call are sentences in place, nothing is disabled", async () => {
-    open("#sources/companies");
+    open("#admin/companies/followed");
     await screen.findByText("Broken Co");
     fireEvent.click(screen.getByRole("button", { name: "Look" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/Type a company name or paste its careers link first/);
@@ -331,45 +215,94 @@ describe("Sources, companies", () => {
   });
 });
 
-describe("Sources, postings and the reasoning panel", () => {
-  test("the list pages with the cursor; a posting opens its reasoning at its own address", async () => {
-    const { container } = open("#sources/postings");
-    const link = await screen.findByRole("link", { name: "Senior Data Engineer" });
-    expect(screen.getByText(/1 shown here of 120 in/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /More \(119 left\)/ }));
-    await waitFor(() => expect(calls.some((c) => c.includes("after=93%3A5"))).toBe(true));
-    fireEvent.click(link);
-    const panel = await screen.findByRole("complementary", { name: "Senior Data Engineer, the whole reasoning" });
-    expect(within(panel).getByText("The gazetteer")).toBeTruthy();
-    expect(within(panel).getByText(/not needed/)).toBeTruthy();
-    expect(within(panel).getByText(/also on Lever/)).toBeTruthy();
-    expect(within(panel).getByText("Scored", { exact: false }).textContent).toContain("80");
-    expect(within(panel).getAllByText(/Data|Engineer/, { selector: "mark" }).length).toBeGreaterThan(0);
-    expect(within(panel).getByRole("link", { name: "Open this match on Today" }).getAttribute("href")).toBe("#today/match/5");
+
+describe("Sources, one table", () => {
+  const rowOf = async (name: string) => (await screen.findByRole("link", { name })).closest("tr") as HTMLElement;
+
+  test("feeds and job sites in one table; each state is what Health says", async () => {
+    const { container } = open("#admin/sources");
+    const remote = await rowOf("Remote OK");
+    expect(within(remote).getByText("retrying")).toBeTruthy();
+    expect(within(remote).getByText(/did not answer · read again at \d\d:\d\d/)).toBeTruthy();
+    expect(within(await rowOf("Test Jobs")).getByText("needs you")).toBeTruthy();
+    expect(within(await rowOf("Test Jobs")).getByText("golem is not connected to this site's server right now")).toBeTruthy();
+    expect(within(await rowOf("Greenhouse")).getByText("fine")).toBeTruthy();
+    const personio = await rowOf("Personio");
+    expect(within(personio).getByText("not read yet")).toBeTruthy();
+    expect(within(personio).getByText("feed")).toBeTruthy();
+    expect(within(await rowOf("Test Jobs")).getByText("job site")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "with a problem 2" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "+ add a source" }).getAttribute("href")).toBe("#admin/companies");
     await audit(container);
   });
 
-  test("a scored posting's golem score links to that match on Today", async () => {
-    open("#sources/postings");
-    const link = await screen.findByRole("link", { name: /golem scored 80/ });
-    expect(link.getAttribute("href")).toBe("#today/match/5");
+  test("the kind chips and 'with a problem' filter the table", async () => {
+    open("#admin/sources");
+    await rowOf("Greenhouse");
+    fireEvent.click(screen.getByRole("button", { name: "job sites 1" }));
+    expect(screen.queryByRole("link", { name: "Greenhouse" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Test Jobs" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^all / }));
+    fireEvent.click(screen.getByRole("button", { name: "with a problem 2" }));
+    expect(screen.queryByRole("link", { name: "Greenhouse" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Remote OK" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Test Jobs" })).toBeTruthy();
   });
 
-  test("a filter lives in the address, and an empty answer says what to do", async () => {
-    open("#sources/postings/9?scope=anywhere");
-    expect(await screen.findByText(/not there any more/)).toBeTruthy();
-    window.location.hash = "#sources/postings?place=EMEA&scope=anywhere";
-    expect(await screen.findByText("place: EMEA")).toBeTruthy();
-    await waitFor(() => expect(calls.some((c) => c.includes("place=EMEA") && c.includes("scope=anywhere"))).toBe(true));
+  test("a feed row opens the feed panel at its own address; Escape closes it", async () => {
+    open("#admin/sources");
+    fireEvent.click(await rowOf("Greenhouse"));
+    expect(window.location.hash).toBe("#admin/sources/feeds/greenhouse");
+    const panel = await screen.findByRole("complementary", { name: "Greenhouse, its last night" });
+    expect(within(panel).getByText("Broken Co")).toBeTruthy();
+    fireEvent.keyDown(panel, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+    expect(window.location.hash).toBe("#admin/sources");
   });
-});
 
-describe("Sources, places not read", () => {
-  test("both lists with counts; a string leads to its postings", async () => {
-    const { container } = open("#sources/places");
-    const link = await screen.findByRole("link", { name: /EMEA/ });
-    expect(link.getAttribute("href")).toBe("#admin/sources/postings?scope=anywhere&place=EMEA");
-    expect(screen.getByText("Remote, but unclear who may apply")).toBeTruthy();
+  test("an old feed address opens its panel on load", async () => {
+    open("#sources/feeds/greenhouse");
+    expect(await screen.findByRole("complementary", { name: "Greenhouse, its last night" })).toBeTruthy();
+  });
+
+  test("a job site row opens its searches; the switch turns it off and back, and a failure is said in place", async () => {
+    const { container } = open("#admin/sources");
+    fireEvent.click(await rowOf("Test Jobs"));
+    expect(window.location.hash).toBe("#admin/sources/feeds/site-startupjobs");
+    const panel = await screen.findByRole("complementary", { name: "Test Jobs, its searches" });
+    expect(within(panel).getByText("the site did not answer")).toBeTruthy();
+    const sw = within(panel).getByRole("switch", { name: "Search Test Jobs" });
+    fireEvent.click(sw);
+    await waitFor(() => expect(calls).toContain("POST /api/mcp/sites/startupjobs"));
+    await waitFor(() => expect(within(panel).getByRole("switch").getAttribute("aria-checked")).toBe("false"));
+    expect(within(await rowOf("Test Jobs")).getByText("switched off")).toBeTruthy();
+    failing.add("/api/mcp/sites/startupjobs");
+    fireEvent.click(within(panel).getByRole("switch"));
+    expect((await within(panel).findByRole("alert")).textContent).toContain("was not switched on: boom");
     await audit(container);
+  });
+
+  test("a researcher that may not use the web is said above the table, with the rules to copy", async () => {
+    MCP.researcher = "refused";
+    open("#admin/sources");
+    const note = await screen.findByText(/golem refused the researcher.s web tools, so no offices were read\./);
+    expect(within(note.closest("p")!).getByRole("button", { name: "copy the rules" })).toBeTruthy();
+  });
+
+  test("a source with no row of its own says so, and the old tabs land on the table", async () => {
+    open("#admin/sources/feeds/nothing");
+    expect(await screen.findByText(/There is no source called/)).toBeTruthy();
+    for (const old of ["#sources/overview", "#sources/sites", "#sources/postings?q=data"]) {
+      window.location.hash = old;
+      expect(await screen.findByRole("link", { name: "Greenhouse" })).toBeTruthy();
+    }
+  });
+
+  test("the state is the grouping of Health: a source needs you exactly when a needs-you group names it", () => {
+    const groups = groupProblems(RUN_STATE.stages as never);
+    const items = sourceItems(FEEDS as never, MCP as never, groups, "02:00");
+    const named = new Set(needsYou(groups).flatMap((g) => g.subjects));
+    for (const i of items) expect(i.state === "needs", i.name).toBe(named.has(i.name));
+    expect(items.map((i) => i.state)).toEqual(["fine", "retrying", "fine", "needs"]);
   });
 });
