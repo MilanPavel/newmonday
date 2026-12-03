@@ -138,6 +138,8 @@ export type Employers = {
   suggested: Suggested[];
   unread: { system: string; label: string; n: number }[];
   counts: { waiting: number; suggested: number; followedByUs: number; hidden: number; notFound: number };
+  /** The honest numbers: what waits, what was tried today, what was found and followed so far, and about how long the rest takes. */
+  progress: { waiting: number; triedToday: number; cap: number; found: number; followed: number; perDay: number | null; left: string };
   status: EmployersStatus;
 };
 export const getEmployers = () => request<Employers>("GET", "/api/employers");

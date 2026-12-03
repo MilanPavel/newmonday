@@ -17,7 +17,7 @@ export function Employers({ onFollowed }: { onFollowed: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const load = (): void => {
     void getEmployers().then(
-      (d) => setData(d && d.status && Array.isArray(d.suggested) ? d : null),
+      (d) => setData(d && d.status && d.progress && Array.isArray(d.suggested) ? d : null),
       (e: unknown) => setNote({ ok: false, text: `The suggestions could not be read: ${said(e)}.` }),
     );
   };
@@ -59,12 +59,12 @@ export function Employers({ onFollowed }: { onFollowed: () => void }) {
     void change({ cap: n });
   };
   if (!data) return note ? <p className="srcmsg bad" role="alert">{note.text}</p> : null;
-  const { status: st, suggested, unread } = data;
+  const { status: st, suggested, unread, progress: pr } = data;
   return (
     <section className="emp" aria-label="Employers newMonday found by itself">
       <div className="emp-status" role="status">
         <b>Looking for employers</b> · {STATE_WORDS[st.state]}
-        {st.why ? ` (${st.why})` : ""} · {fmt(st.waiting)} waiting · {fmt(st.today.resolved)} looked up and {fmt(st.today.followed)} followed today · {fmt(st.cap)} a day at most
+        {st.why ? ` (${st.why})` : ""}
         {st.current ? ` · now: ${st.current.company}` : ""}
         <button type="button" className="gbtn small" onClick={() => void change({ paused: !st.paused })}>
           {st.paused ? "resume" : "pause"}
@@ -76,6 +76,21 @@ export function Employers({ onFollowed }: { onFollowed: () => void }) {
           </button>
         </form>
       </div>
+      <ul className="emp-numbers" aria-label="How the search is going">
+        <li>
+          <b>{fmt(pr.waiting)}</b> waiting
+        </li>
+        <li>
+          <b>{fmt(pr.triedToday)}</b> tried today, of {fmt(pr.cap)} a day at most
+        </li>
+        <li>
+          <b>{fmt(pr.found)}</b> found
+        </li>
+        <li>
+          <b>{fmt(pr.followed)}</b> followed by newMonday
+        </li>
+      </ul>
+      <p className="note emp-left">{pr.left}</p>
       {note ? (
         <p className={note.ok ? "srcmsg ok" : "srcmsg bad"} role={note.ok ? "status" : "alert"}>
           {note.text}

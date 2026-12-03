@@ -8,6 +8,10 @@ import { COMPANY_FEEDS } from "./feeds/types.ts";
 import { feedName } from "./mcp.ts";
 import { plain } from "./osm.ts";
 import { CITY_KM, companyKey as rawKey } from "./placing.ts";
+import { leftWords, paceFrom } from "./progress.ts";
+import { NO_SIGNS, rankOf, type Signs } from "./rank.ts";
+import { canHire } from "./remoteFacts.ts";
+import { EUROPE } from "./feeds/places.ts";
 
 /** A company's key: its name with legal forms, case and accents dropped, so "Fennel Works s.r.o." and "Fennel Works" are one (the resolver keys its answers the same way). */
 export const companyKey = (name: string): string => plain(name) || rawKey(name);
@@ -30,6 +34,11 @@ export const MAX_PER_CITY = 300;
 const DAY_MS = 86_400_000;
 /** A "not found" or an unreadable system is asked again after this long (the resolver keeps its own answers as long). */
 export const RETRY_DAYS = 30;
+/**
+ * The version of the way the resolver looks for a board. A "not found" is kept with the version that said it; when this number goes up (the resolver learned
+ * a better way, e.g. to read the company's careers page), every older "not found" is asked once more, and the resolver's own kept answer for it is dropped.
+ */
+export const VERDICT_V = 1;
 /** A resolution that did not get an answer from the network is tried again after this long. */
 export const INCOMPLETE_MS = 3_600_000;
 export const VIEW_DAYS = 7;
@@ -71,32 +80,37 @@ export function plausibleOffice(o: { name: string; kind: string }): boolean {
 }
 
 /** Which offices of a city come first: the kind of work, a legal form, then the name. */
-const officeOrder = (o: { name: string; kind: string }): number => (KIND_RANK[o.kind.toLowerCase()] ?? (o.kind === "" ? 4 : 9)) * 2 + (LEGAL.test(o.name) ? 0 : 1);
+const officeKind = (o: { kind: string }): number => KIND_RANK[o.kind.toLowerCase()] ?? (o.kind === "" ? 4 : 9);
+const officeOrder = (o: { name: string; kind: string }): number => officeKind(o) * 2 + (LEGAL.test(o.name) ? 0 : 1);
 
 const titleCase = (s: string): string => s.replace(/(^|[\s-])(\p{L})/gu, (_m, a: string, b: string) => a + b.toUpperCase());
 
 // ---- value ---------------------------------------------------------------------------------------------------------------
 
-export const TIER = { near: 100, home: 70, viewed: 60, other: 20 } as const;
-export const FIT_BONUS = 40;
-export const MANY_SOURCES_BONUS = 10;
-
-/** near home 100, the home country 70, a city the owner looked at 60, else 20; +40 when a stored posting of the company fits the owner's roles; +10 for more than one source. */
-export const valueOf = (tier: number, fits: boolean, sources: number): number => tier + (fits ? FIT_BONUS : 0) + (sources > 1 ? MANY_SOURCES_BONUS : 0);
-
-type Found = { name: string; tier: number; reasons: Reason[] };
+/** The signs a company's candidacy rests on: see rank.ts. */
+type Found = { name: string; signs: Signs; reasons: Reason[]; /** The sources that named it, by id. */ srcs: Set<string> };
 
 /** Every candidate the data holds now, by company key, not yet valued with the fit and the number of sources. */
 export function gather(db: Database, now: Date): Map<string, Found> {
   const person = resolveHome(db);
   const radius = person.radiusKm ?? NEAR_KM;
   const out = new Map<string, Found>();
-  const add = (name: string, tier: number, reason: Reason): void => {
+  const add = (name: string, sign: Partial<Signs>, reason: Reason): void => {
     const key = companyKey(name);
     if (!key) return;
-    const have = out.get(key);
-    if (!have) return void out.set(key, { name: name.trim(), tier, reasons: [reason] });
-    have.tier = Math.max(have.tier, tier);
+    let have = out.get(key);
+    if (!have) {
+      have = { name: name.trim(), signs: { ...NO_SIGNS }, reasons: [], srcs: new Set() };
+      out.set(key, have);
+    }
+    const g = have.signs;
+    g.near ||= sign.near === true;
+    g.home ||= sign.home === true;
+    g.remoteHome ||= sign.remoteHome === true;
+    g.viewed ||= sign.viewed === true;
+    if (sign.postings) g.postings += sign.postings;
+    if (sign.officeKind !== undefined && sign.officeKind !== null) g.officeKind = g.officeKind === null ? sign.officeKind : Math.min(g.officeKind, sign.officeKind);
+    have.srcs.add(reason.src);
     if (!have.reasons.some((r) => r.text === reason.text) && have.reasons.length < 6) have.reasons.push(reason);
   };
 
@@ -105,30 +119,47 @@ export function gather(db: Database, now: Date): Map<string, Found> {
   const cities = db.query("SELECT city_key AS cityKey, cc FROM overpass_cities").all() as { cityKey: string; cc: string }[];
   for (const c of cities) {
     const rows = db.query("SELECT name, kind, lat, lon FROM overpass_offices WHERE city_key = ? AND cc = ?").all(c.cityKey, c.cc) as OfficeRow[];
-    const kept: { o: OfficeRow; tier: number }[] = [];
+    const kept: { o: OfficeRow; sign: Partial<Signs> }[] = [];
     for (const o of rows) {
       if (!plausibleOffice(o)) continue;
-      const tier = km(person.lat, person.lon, o.lat, o.lon) <= radius ? TIER.near : c.cc === person.cc ? TIER.home : viewed.some(([la, lo]) => km(la, lo, o.lat, o.lon) <= CITY_KM) ? TIER.viewed : 0;
-      if (tier) kept.push({ o, tier });
+      const near = km(person.lat, person.lon, o.lat, o.lon) <= radius;
+      const home = c.cc === person.cc;
+      const seen = viewed.some(([la, lo]) => km(la, lo, o.lat, o.lon) <= CITY_KM);
+      if (near || home || seen) kept.push({ o, sign: { near, home: home || near, viewed: seen, officeKind: officeKind(o) } });
     }
     kept.sort((a, b) => officeOrder(a.o) - officeOrder(b.o) || a.o.name.localeCompare(b.o.name));
-    for (const { o, tier } of kept.slice(0, MAX_PER_CITY)) add(o.name, tier, { src: "osm", text: `office in ${titleCase(c.cityKey)}` });
+    for (const { o, sign } of kept.slice(0, MAX_PER_CITY)) add(o.name, sign, { src: "osm", text: `office in ${titleCase(c.cityKey)}` });
   }
 
-  // (2) companies of stored postings from job sites and plain feeds that are not followed
+  // (2) companies of stored postings from job sites and plain feeds that are not followed. A fully remote posting that states no region counts when its
+  // facts say the company hires the home country (the same reading the Remote page uses).
   const classes = new Set<string>(SCOPE_CLASSES[person.scope]);
   const posts = db
-    .query(`SELECT company, feed, place_label AS label, scope_class AS cls FROM postings WHERE closed_at IS NULL AND (owner IS NULL OR owner = ?) AND company <> '' AND feed NOT IN (${COMPANY_FEEDS.map((f) => `'${f}'`).join(",")}) ORDER BY id DESC`)
-    .all(PERSON) as { company: string; feed: string; label: string | null; cls: string }[];
+    .query(
+      `SELECT p.company, p.feed, p.place_label AS label, p.scope_class AS cls, f.area_kind AS areaKind, f.area_codes AS areaCodes
+       FROM postings p LEFT JOIN remote_facts f ON f.posting = p.id
+       WHERE p.closed_at IS NULL AND (p.owner IS NULL OR p.owner = ?) AND p.company <> '' AND p.feed NOT IN (${COMPANY_FEEDS.map((x) => `'${x}'`).join(",")}) ORDER BY p.id DESC`,
+    )
+    .all(PERSON) as { company: string; feed: string; label: string | null; cls: string; areaKind: string | null; areaCodes: string | null }[];
   for (const p of posts) {
-    if (!classes.has(p.cls)) continue;
-    const tier = p.cls === "near" ? TIER.near : p.cls === "cz" || p.cls === "rok" ? TIER.home : TIER.other;
+    const open = p.cls === "rok" || (p.cls === "run" && p.areaKind !== null && canHire({ kind: p.areaKind as "worldwide", codes: codesOf(p.areaCodes), source: "", text: "" }, person.cc, EUROPE) === "yes");
+    if (!classes.has(p.cls) && !open) continue;
+    const sign: Partial<Signs> = { postings: 1, near: p.cls === "near", home: p.cls === "near" || p.cls === "cz", remoteHome: open };
     // The label carries the distance after a dot ("Brno, Czechia · 186 km"): the place alone is the reason.
     const place = (p.label ?? "").split("·")[0]!.trim();
-    add(p.company, tier, { src: p.feed, text: `a posting on ${feedName(p.feed)}${place ? ` in ${place}` : ""}` });
+    add(p.company, sign, { src: p.feed, text: open ? `a remote posting on ${feedName(p.feed)} open to ${countryName(person.cc) ?? "your country"}` : `a posting on ${feedName(p.feed)}${place ? ` in ${place}` : ""}` });
   }
   return out;
 }
+
+const codesOf = (s: string | null): string[] => {
+  try {
+    const v = JSON.parse(s ?? "[]") as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
 
 const keysFollowed = (db: Database): Set<string> => new Set((db.query("SELECT name FROM companies").all() as { name: string }[]).map((c) => companyKey(c.name)));
 
@@ -152,19 +183,28 @@ export function buildCandidates(db: Database, now: Date): number {
   db.transaction(() => {
     for (const [key, c] of gather(db, now)) {
       if (followed.has(key)) continue;
-      const sources = new Set(c.reasons.map((r) => r.src)).size;
-      const value = valueOf(c.tier, (fit.get(key) ?? 0) >= KIND_MIN, sources);
+      const sources = c.srcs.size;
+      const value = rankOf({ ...c.signs, sources, fit: (fit.get(key) ?? 0) >= KIND_MIN });
       const have = db.query("SELECT state FROM candidates WHERE company_key = ?").get(key) as { state: string } | null;
       if (!have) {
         db.query("INSERT INTO candidates (company_key, name, reasons, sources, value, state, created_at) VALUES (?, ?, ?, ?, ?, 'waiting', ?)").run(key, c.name.slice(0, 80), JSON.stringify(c.reasons), sources, value, at);
         added++;
       } else db.query("UPDATE candidates SET reasons = ?, sources = ?, value = ? WHERE company_key = ?").run(JSON.stringify(c.reasons), sources, value, key);
     }
-    // Old not-found answers are asked again after RETRY_DAYS.
+    // Old not-found answers are asked again after RETRY_DAYS, and once more when the resolver's way changed (VERDICT_V).
     db.query("UPDATE candidates SET state = 'waiting' WHERE state IN ('not_found', 'unreadable') AND tried_at < ?").run(new Date(+now - RETRY_DAYS * DAY_MS).toISOString());
+    askAgainOldVerdicts(db);
     db.query("UPDATE candidates SET state = 'waiting' WHERE state = 'resolving'").run();
   })();
   return added;
+}
+
+/** A "not found" from an older way of looking is not final: it waits again, and the resolver's kept answer for it is dropped so it really looks again. Returns how many. */
+export function askAgainOldVerdicts(db: Database): number {
+  const old = db.query("SELECT company_key AS key FROM candidates WHERE state = 'not_found' AND verdict_v < ?").all(VERDICT_V) as { key: string }[];
+  for (const o of old) db.query("DELETE FROM company_resolutions WHERE company_key = ? AND found = 0").run(o.key);
+  db.query("UPDATE candidates SET state = 'waiting', verdict_v = ? WHERE state = 'not_found' AND verdict_v < ?").run(VERDICT_V, VERDICT_V);
+  return old.length;
 }
 
 /**
@@ -205,7 +245,7 @@ export type Candidate = { key: string; name: string; value: number; reasons: Rea
 
 /** The best waiting candidate that is not on a rest after an answer that did not come. */
 export function nextCandidate(db: Database, now: Date): Candidate | null {
-  const r = db.query("SELECT company_key AS key, name, value, reasons FROM candidates WHERE state = 'waiting' AND (tried_at IS NULL OR tried_at < ?) ORDER BY value DESC, created_at, name LIMIT 1").get(new Date(+now - INCOMPLETE_MS).toISOString()) as { key: string; name: string; value: number; reasons: string } | null;
+  const r = db.query("SELECT company_key AS key, name, value, reasons FROM candidates WHERE state = 'waiting' AND (tried_at IS NULL OR tried_at < ?) ORDER BY value DESC, created_at, name, company_key LIMIT 1").get(new Date(+now - INCOMPLETE_MS).toISOString()) as { key: string; name: string; value: number; reasons: string } | null;
   return r ? { key: r.key, name: r.name, value: r.value, reasons: parseReasons(r.reasons) } : null;
 }
 
@@ -253,7 +293,7 @@ export function applyResolution(db: Database, key: string, r: Resolution, now: D
     db.query(`UPDATE candidates SET state = 'unreadable', system = ?, summary = ?, tried_at = ? WHERE company_key = ? AND ${live}`).run(r.system, `hires on ${systemName(r.system)}, which newMonday does not read yet`, at, key);
     return { state: "unreadable", follow: false };
   }
-  db.query(`UPDATE candidates SET state = 'not_found', summary = 'no job board found', tried_at = ? WHERE company_key = ? AND ${live}`).run(at, key);
+  db.query(`UPDATE candidates SET state = 'not_found', summary = 'no job board found', verdict_v = ?, tried_at = ? WHERE company_key = ? AND ${live}`).run(VERDICT_V, at, key);
   return { state: "not_found", follow: false };
 }
 
@@ -299,6 +339,8 @@ export type EmployersView = {
   /** Companies on a system newMonday does not read yet, by system, most first. */
   unread: Unread[];
   counts: { waiting: number; suggested: number; followedByUs: number; hidden: number; notFound: number };
+  /** The honest numbers of the search: what waits, what was tried today, what was found and followed so far, and about how long the rest takes. */
+  progress: { waiting: number; triedToday: number; cap: number; found: number; followed: number; perDay: number | null; left: string };
 };
 
 const whyOf = (reasons: Reason[]): string => {
@@ -313,7 +355,18 @@ export function employersView(db: Database, now: Date): EmployersView {
   );
   const unread = (db.query("SELECT system, COUNT(*) AS n FROM candidates WHERE state = 'unreadable' GROUP BY system ORDER BY n DESC, system").all() as { system: string; n: number }[]).map((r): Unread => ({ system: r.system, label: systemName(r.system), n: r.n }));
   const n = (state: string, extra = ""): number => (db.query(`SELECT COUNT(*) AS n FROM candidates WHERE state = ? ${extra}`).get(state) as { n: number }).n;
-  return { suggested, unread, counts: { waiting: waitingCount(db, now), suggested: suggested.length, followedByUs: n("followed", "AND auto = 1"), hidden: n("hidden"), notFound: n("not_found") } };
+  const waiting = waitingCount(db, now);
+  const followedByUs = n("followed", "AND auto = 1");
+  const today = todayCount(db, now);
+  const finished = (db.query("SELECT resolved FROM employers_bg_days WHERE day < ? AND resolved > 0 ORDER BY day DESC LIMIT 7").all(dayOf(now)) as { resolved: number }[]).map((r) => r.resolved);
+  const perDay = paceFrom(finished, today.resolved);
+  const found = (db.query("SELECT COUNT(*) AS n FROM candidates WHERE state IN ('suggested', 'followed') AND feed <> ''").get() as { n: number }).n;
+  return {
+    suggested,
+    unread,
+    counts: { waiting, suggested: suggested.length, followedByUs, hidden: n("hidden"), notFound: n("not_found") },
+    progress: { waiting, triedToday: today.resolved, cap: employersCap(db), found, followed: followedByUs, perDay, left: leftWords(waiting, perDay) },
+  };
 }
 
 /** What a followed company says of how it came: set on companies newMonday followed by itself. */

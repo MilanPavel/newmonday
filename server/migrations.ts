@@ -939,6 +939,19 @@ CREATE TABLE directory_files (
 ALTER TABLE company_offices ADD COLUMN shipped_from TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    // 22.32.2 (id 34 is another change's). A board's jobs "at home" now include fully remote jobs open to the home country, so the old counts are stale:
+    // found boards are asked again (their kept answers are dropped), suggestions with no job at home wait again. A "not found" keeps the version of the
+    // resolver's way that said it; the ones kept so far count as the current version, so only a later change of the way asks them again.
+    id: 35,
+    sql: `
+ALTER TABLE candidates ADD COLUMN verdict_v INTEGER NOT NULL DEFAULT 0;
+UPDATE candidates SET verdict_v = 1 WHERE state = 'not_found';
+UPDATE board_probes SET in_country_fit = -1 WHERE found = 1;
+DELETE FROM company_resolutions WHERE found = 1;
+UPDATE candidates SET state = 'waiting' WHERE state = 'suggested' AND in_country = 0;
+`,
+  },
 ];
 
 /** Run the migrations the file has not seen. A second call changes nothing. */
