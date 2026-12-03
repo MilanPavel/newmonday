@@ -111,6 +111,174 @@
   font-size: var(--t-body);
   color: var(--amber);
 }
+/* Health */
+.adm-h {
+  margin: var(--s5) 0 var(--s2);
+  font-size: var(--t-label);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.adm-aside {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+.adm-live {
+  margin: 0 0 var(--s3);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--s3);
+  margin-top: var(--s3);
+}
+.tile {
+  display: grid;
+  gap: 2px;
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line2);
+  background: var(--paper);
+}
+.tile b {
+  font-size: 20px;
+  line-height: 1.2;
+}
+.tile .lbl {
+  font-size: var(--t-label);
+  color: var(--faint);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.tile .sub,
+.prob .sub,
+.steps .sub,
+.adm-go .sub {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.tile.good {
+  border-left-color: var(--green);
+}
+.tile.bad {
+  border-left-color: var(--rose);
+}
+.tile.work {
+  border-left-color: var(--amber);
+}
+.prob {
+  display: flex;
+  gap: var(--s4);
+  align-items: flex-start;
+  margin-bottom: var(--s2);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--rose);
+  background: var(--paper);
+}
+.prob.self {
+  border-left-color: var(--line2);
+}
+.prob .b {
+  flex: 1;
+  display: grid;
+  gap: 4px;
+}
+.prob pre {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12px;
+}
+.abtn {
+  font: inherit;
+  cursor: pointer;
+  padding: 6px 12px;
+  border: 1px solid var(--line2);
+  background: none;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.abtn:hover {
+  border-color: var(--ink);
+}
+.abtn.pri {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.abtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.steps li {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: var(--s2) var(--s3);
+  border-right: 1px solid var(--line);
+  box-shadow: inset 0 3px 0 var(--line2);
+}
+.steps li:last-child {
+  border-right: 0;
+}
+.steps li.o {
+  box-shadow: inset 0 3px 0 var(--green);
+}
+.steps li.f {
+  box-shadow: inset 0 3px 0 var(--rose);
+}
+.steps .bad {
+  color: var(--rose);
+}
+.adm-go {
+  display: flex;
+  gap: var(--s3);
+  align-items: center;
+  margin-top: var(--s3);
+}
+/* The switch above the log of a run. */
+.rn-chips {
+  display: flex;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+}
+.rn-chips button {
+  font: inherit;
+  cursor: pointer;
+  padding: 2px 10px;
+  border: 1px solid var(--line2);
+  background: none;
+  color: var(--muted);
+}
+.rn-chips button.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+@media (max-width: 860px) {
+  .tiles {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .steps {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
 /* The header's pill for an admin, and the line for everybody. */
 .updated {
   white-space: nowrap;

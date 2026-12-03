@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Activity, trackSearch } from "./activity.ts";
 import { openDb } from "./db.ts";
 import { emptyRun, golemRefused, MCP_SITES } from "./mcp.ts";
-import { capNote, plainFailure, siteTrouble } from "./notes.ts";
+import { capNote, causeOf, plainFailure, siteTrouble, tagged } from "./notes.ts";
 import { siteNotes, siteProblems, sitesStatus } from "./night.ts";
 
 const [a, b] = MCP_SITES;
@@ -15,6 +15,8 @@ test("an unknown tool or golem's own 'not connected' text is a site server that 
     text: "StartupJobs.cz: golem is not connected to this site's server right now.",
     action: "golem reconnects by itself; search again in a minute. If it stays, open golem → Settings → MCP servers and check 'startupjobs'",
     details: raw,
+    cause: "sites/not-connected",
+    subject: "StartupJobs.cz",
   });
   const own = siteTrouble({ site: "hitprace", name: "Hitprace.cz", reason: "MCP server 'hp-jobs' is not connected: process exited" });
   expect(own.text).toBe("Hitprace.cz: golem is not connected to this site's server right now.");
@@ -25,7 +27,7 @@ test("an unknown tool or golem's own 'not connected' text is a site server that 
 
 test("a rate limit is the site asking to slow down", () => {
   for (const raw of ["hp search 1: HTTP 429", "Too Many Requests", "rate limit exceeded"]) {
-    expect(siteTrouble({ site: "hitprace", name: "Hitprace.cz", reason: raw })).toEqual({ text: "Hitprace.cz asked to slow down.", action: "nothing; it is tried again next run", details: raw });
+    expect(siteTrouble({ site: "hitprace", name: "Hitprace.cz", reason: raw })).toEqual({ text: "Hitprace.cz asked to slow down.", action: "nothing; it is tried again next run", details: raw, cause: "sites/slow-down", subject: "Hitprace.cz", fixes: "run" });
   }
   expect(siteTrouble({ site: "hitprace", name: "Hitprace.cz", reason: "503 from the site" }).text).toBe("Hitprace.cz: something went wrong.");
 });
@@ -54,4 +56,21 @@ test("'Search more sources' at the cap says the cap sentence, not 'no site was s
   const job = activity.jobs(1)[0]!;
   expect(job.status).toBe("done");
   expect(job.result).toBe("Hitprace.cz: today's 6 searches are used; the next ones run tomorrow. The limit is in the settings below.");
+});
+
+test("every site that failed the same way has the same cause key, so Health can show one problem; a person must fix only some causes", () => {
+  const raws = ["unknown tool 'mcp__startupjobs__search_offers'", "MCP server 'hp-jobs' is not connected: process exited", "tool search_jobs not found"];
+  const keys = raws.map((raw, i) => siteTrouble({ site: `s${i}`, name: `Site ${i}`, reason: raw }).cause);
+  expect(new Set(keys)).toEqual(new Set(["sites/not-connected"]));
+  expect(siteTrouble({ site: "x", name: "X", reason: "unknown tool x" }).fixes).toBeUndefined();
+  expect(siteTrouble({ site: "x", name: "X", reason: "503 from the site" })).toMatchObject({ cause: "sites/other", fixes: "run" });
+});
+
+test("causeOf reads the raw text, never the display words; tagged says who retries", () => {
+  expect(causeOf("ECONNREFUSED /tmp/golem.sock")).toBe("golem-down");
+  expect(causeOf("timed out after 30 seconds")).toBe("timeout");
+  expect(causeOf("something odd")).toBe("other");
+  expect(tagged("places", "timeout", "Reddit", true)).toEqual({ cause: "places/timeout", subject: "Reddit", fixes: "background" });
+  expect(tagged("score", "golem-down")).toEqual({ cause: "score/golem-down" });
+  expect(tagged("sites", "no-profile", "Site A")).toEqual({ cause: "sites/no-profile", subject: "Site A" });
 });

@@ -171,7 +171,7 @@ export type Fake = {
   runStatus: number;
   runError: string;
   /** What `GET /api/run` says: a missed night and a model name, for Today's line. */
-  run: { missed: { at: string } | null; model: string | null };
+  run: { missed: { at: string } | null; model: string | null; /** The stages `GET /api/run` gives (the newest result of each), for Health and the header pill; null: one scoring stage. */ stages?: unknown[] | null };
   calls: string[];
   /** Push a night snapshot to the open night stream; end it. */
   push: (n: Night) => void;
@@ -248,7 +248,7 @@ export function serve(): Fake {
       if (init?.body) bodies.set(`${method} ${url.pathname}`, JSON.parse(String(init.body)));
       const p = url.pathname;
       if (p === "/api/profile") return Response.json(ONBOARDED);
-      if (p === "/api/run") return Response.json({ running: false, run: null, stages: [{ key: "score", model: fake.run.model }], next: { at: "2026-12-02T01:00:00.000Z", hour: 2 }, missed: fake.run.missed, settings: { hour: 2, budget: 20, searches: 6, offices: 5 } });
+      if (p === "/api/run") return Response.json({ running: false, run: null, stages: fake.run.stages ?? [{ key: "score", model: fake.run.model, problems: [], counts: {}, detail: {} }], history: [], next: { at: "2026-12-02T01:00:00.000Z", hour: 2 }, missed: fake.run.missed, settings: { hour: 2, budget: 20, searches: 6, offices: 5 } });
       if (p === "/api/run/settings") return Response.json({ settings: { hour: 2, budget: 20, searches: 6, offices: 5 } });
       if (p === "/api/today") return Response.json(fake.today);
       if (p === "/api/night/run") {

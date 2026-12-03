@@ -1,5 +1,6 @@
 import type { SiteRun } from "./mcp.ts";
 import type { OfficesTally } from "./placesStep.ts";
+import type { Problem } from "./stages.ts";
 
 /** How long a step's short note and the headline may be. */
 export const SHORT_NOTE = 160;
@@ -118,16 +119,38 @@ export function plainFailure(raw: string): string {
   return "something went wrong";
 }
 
+/** A stable key for why something failed, from golem's or the network's raw text; the same order as `plainFailure`. */
+export function causeOf(raw: string): string {
+  const t = raw.toLowerCase();
+  if (SCHEMA_MISS.test(raw)) return "bad-answer";
+  if (/time(?:d)? ?out|deadline|no answer|did not answer within|within \d+ seconds/.test(t)) return "timeout";
+  if (/not reachable|econnrefused|could not connect|unavailable|no network|did not start the run|without golem/.test(t)) return "golem-down";
+  if (NOT_CONNECTED.test(t)) return "not-connected";
+  if (SLOW_DOWN.test(t)) return "slow-down";
+  if (/denied|not allowed|permission|forbidden|refused/.test(t)) return "denied";
+  if (/cancel/.test(t)) return "stopped";
+  return "other";
+}
+
+/** The causes only a person can fix (golem must be started or set up); any other is tried again by the next run or a background worker. */
+const NEEDS_A_PERSON = new Set(["golem-down", "not-connected", "denied", "bad-answer", "no-profile", "budget-zero", "web-refused"]);
+
+/** The cause, subject and who fixes it, for a problem of `stage`. `background`: a background worker retries it, else the next run does. */
+export function tagged(stage: string, cause: string, subject?: string, background = false): Pick<Problem, "cause" | "subject" | "fixes"> {
+  return { cause: `${stage}/${cause}`, ...(subject ? { subject } : {}), ...(NEEDS_A_PERSON.has(cause) ? {} : { fixes: background ? ("background" as const) : ("run" as const) }) };
+}
+
 /** The neutral line for a site whose daily searches are used: no problem, only a note. */
 export const capNote = (name: string, cap: number): string => `${name}: today's ${cap} searches are used; the next ones run tomorrow. The limit is in the settings below.`;
 
 /** What a failed site says to a person: the sentence, what to do, golem's raw text apart. */
-export function siteTrouble(s: { site: string; name: string; reason: string }): { text: string; action: string; details: string } {
+export function siteTrouble(s: { site: string; name: string; reason: string }): Problem {
   const t = s.reason.toLowerCase();
+  const tag = tagged("sites", causeOf(s.reason), s.name);
   if (NOT_CONNECTED.test(t)) {
     const id = serverId(s.reason, s.site);
-    return { text: `${s.name}: golem is not connected to this site's server right now.`, action: `golem reconnects by itself; search again in a minute. If it stays, open golem → Settings → MCP servers and check '${id}'`, details: s.reason };
+    return { text: `${s.name}: golem is not connected to this site's server right now.`, action: `golem reconnects by itself; search again in a minute. If it stays, open golem → Settings → MCP servers and check '${id}'`, details: s.reason, ...tag };
   }
-  if (SLOW_DOWN.test(t)) return { text: `${s.name} asked to slow down.`, action: "nothing; it is tried again next run", details: s.reason };
-  return { text: `${s.name}: ${plainFailure(s.reason)}.`, action: "search again later; it is tried again next run", details: s.reason };
+  if (SLOW_DOWN.test(t)) return { text: `${s.name} asked to slow down.`, action: "nothing; it is tried again next run", details: s.reason, ...tag };
+  return { text: `${s.name}: ${plainFailure(s.reason)}.`, action: "search again later; it is tried again next run", details: s.reason, ...tag };
 }

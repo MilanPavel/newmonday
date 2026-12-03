@@ -203,7 +203,6 @@ describe("Sources, the Run tab", () => {
     expect(within(row(4)).getByText(/calls and cost not reported/)).toBeTruthy();
     expect(within(row(4)).getByText("run-7f3a91")).toBeTruthy();
     nothingBroken();
-    expect(document.querySelector(".rn-hist")?.textContent).toContain("not reported");
   });
 
   test("reported cost, calls and model show on the step", async () => {
@@ -258,7 +257,8 @@ describe("Sources, the Run tab", () => {
     open("#sources", NOTHING);
     fireEvent.click(await screen.findByRole("button", { name: "Run now" }));
     await waitFor(() => expect(calls).toContain("POST /api/run"));
-    await waitFor(() => expect(calls.filter((c) => c === "GET /api/run").length).toBe(2));
+    // the page asks at the start and after the start; the header pill asks once too
+    await waitFor(() => expect(calls.filter((c) => c === "GET /api/run").length).toBe(3));
   });
 
   test("nothing is disabled: a step started while a run goes shows the server's sentence in place", async () => {
@@ -317,10 +317,11 @@ describe("Sources, the Run tab", () => {
     expect(await screen.findByText("the companies read for offices is a whole number from 0 to 10")).toBeTruthy();
   });
 
-  test("earlier runs list; a row opens the run as it ended, with golem's run ids and a way back", async () => {
+  test("the runs table has the mock's columns; a row opens the run as it ended, with golem's run ids and a way back", async () => {
     const { container } = open("#sources", FINISHED);
     await screen.findByRole("heading", { name: /Next run/ });
     const table = screen.getByRole("table");
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["When", "Started by", "Took", "Feeds", "Sites", "Scored", "Places", "Result"]);
     expect(within(table).getAllByRole("row")).toHaveLength(4);
     expect(within(table).getByText("refused")).toBeTruthy();
     expect(within(table).getByText(/✗ scoring failed/)).toBeTruthy();
@@ -391,7 +392,12 @@ describe("what is happening", () => {
   test("idle: the last run's log stays, and the smaller jobs are listed with when, what and result", async () => {
     const { container } = open("#sources", IDLE_WITH_JOBS);
     expect(await screen.findByRole("heading", { name: /^What happened/ })).toBeTruthy();
-    expect(within(screen.getByRole("log", { name: "What is happening" })).getByText("Greenhouse boards: 9120 open, 61 new")).toBeTruthy();
+    // an ended run opens on its problems only; "everything" shows every line
+    const log = () => within(screen.getByRole("log", { name: "What is happening" }));
+    expect(log().getByText("Lever: it did not answer (timeout)")).toBeTruthy();
+    expect(log().queryByText("Greenhouse boards: 9120 open, 61 new")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^everything/ }));
+    expect(log().getByText("Greenhouse boards: 9120 open, 61 new")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Now" })).toBeNull();
     const table = screen.getByRole("table", { name: /Smaller jobs/ });
     expect(within(table).getByText("Score the best 10")).toBeTruthy();
@@ -426,6 +432,7 @@ describe("what is happening", () => {
     window.location.hash = "#sources/run/7";
     render(<App />);
     expect(await screen.findByRole("heading", { name: /^Run of / })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^everything/ }));
     expect(within(screen.getByRole("log", { name: "What is happening" })).getByText("Greenhouse boards: 9120 open, 61 new")).toBeTruthy();
   });
 
