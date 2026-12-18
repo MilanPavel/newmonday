@@ -39,6 +39,7 @@ The pictures show invented data (made-up companies, a neutral city) at 1440 x 90
 - `server/`: the Bun server (`Bun.serve`, `bun:sqlite`), the JSON API under `/api`, and `server/golem/`, the socket client for golem.
 - `server/feeds/`: the feed adapters, the place reader, ingest and the queries behind the Sources screen.
 - `web/`: the React page (paper theme).
+- `site/`: the homepage at newmonday.work, plain HTML, CSS and JS with no build step; `tools/site/` holds the generator of its map data.
 - `golem/`: workflows, agents and schemas that golem runs (see `golem/README.md`).
 - `golem/measure/`: the Measure sets (see Measure before you change a prompt).
 - `tests/workflows/`: Python tests of the workflows with a scripted model.
@@ -342,8 +343,19 @@ A case sends one message to an agent. The sets have no system message and no ear
 
 `just test-workflows` runs `tests/workflows` with the Python of a golem checkout (`$GOLEM_REPO/.venv`, default `../golem`), importing its daemon and protocol packages through `PYTHONPATH`. It only reads that checkout. Not run in CI yet.
 
+## The homepage
+
+The page in `site/` is published to GitHub Pages at https://newmonday.work/ by `.github/workflows/site.yml` on every push to main that touches `site/`. Open `site/index.html` in a browser to see it locally. `site/login/` is a "Coming soon" page that stands at the address of the future sign-in page. `site/europe.js` is generated. From the repo root:
+
+```
+npm install --prefix /tmp/nm-geo world-atlas@2 topojson-client@3
+node tools/site/typeset-europe.mjs /tmp/nm-geo/node_modules/world-atlas/land-50m.json /tmp/nm-geo/node_modules/topojson-client server/feeds/data/cities.tsv site/europe.js
+```
+
 ## Credits
 
 Built on [golem](https://github.com/MilanPavel/golem) and its client, `@golem/client`.
 
 Place names come from [GeoNames](https://www.geonames.org/) (`cities15000`, cut down to cities over 50,000 people and all Czech entries in `server/feeds/data/cities.tsv`), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Job postings belong to their feeds: Remotive, Remote OK and the others ask for a link back, and the Sources screen links every posting to its source.
+
+The coastline on the homepage comes from [Natural Earth](https://www.naturalearthdata.com/) (public domain). The fonts Geist Mono and Inter Tight are under the SIL Open Font License.
