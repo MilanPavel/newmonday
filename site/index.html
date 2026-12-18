@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>newMonday: the few job ads that fit you</title>
+<meta name="description" content="newMonday reads the job ads for you, every day at the hour you choose, and shows you the few that fit. On site or remote.">
+<link rel="canonical" href="https://newmonday.work/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://newmonday.work/">
+<meta property="og:title" content="newMonday: the few job ads that fit you">
+<meta property="og:description" content="newMonday reads the job ads for you, every day at the hour you choose, and shows you the few that fit. On site or remote.">
+<meta name="theme-color" content="#0d1033">
+<link rel="icon" href="newmonday.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#week">Skip the intro</a>
+
+<main>
+<section class="night" id="night" aria-label="How newMonday works">
+  <div class="stage">
+    <canvas id="map" aria-hidden="true"></canvas>
+
+    <header class="bar">
+      <a class="wm" href="#night" aria-label="newMonday, to the top"><img src="newmonday.svg" width="28" height="28" alt=""><span>new<b>Monday</b></span></a>
+      <nav aria-label="Page"><a href="#week">The week</a><a href="#data">Your data</a><a href="#golem">golem</a><a class="app" href="login/">Sign in</a></nav>
+    </header>
+
+    <div class="say hero" data-from="-1" data-to=".055">
+      <h1><span>Somewhere in</span><br><span>here is your</span><br><span>next <b>Monday.</b></span></h1>
+      <p><span>newMonday reads the job ads for you, every day at the hour you choose, and shows you the few that fit. Remote ones too.</span></p>
+      <div class="go"><a class="btn app" href="login/">Open newMonday</a><a class="lnk" href="#week" data-jump=".24">See how it works</a></div>
+    </div>
+
+    <div class="say" data-from=".19" data-to=".315">
+      <h2>Near home, or <b>remote.</b></h2>
+      <p>Every line here is a job ad. The ones on land have an office. The ones at sea are remote, so you can do them from where you live now.</p>
+    </div>
+    <div class="say" data-from=".355" data-to=".55">
+      <h2>It runs at the hour <b>you set.</b></h2>
+      <p>newMonday goes through job feeds, company career pages and job sites. It leaves out work that is not your kind, offices that are too far away and remote jobs that are closed to your country.</p>
+    </div>
+    <div class="say" data-from=".59" data-to=".735">
+      <h2>131 new ads, <b>twelve</b> checked against your CV.</h2>
+      <p>For each one you see what fits, what is missing and a score.</p>
+    </div>
+    <div class="say morning" data-from=".9" data-to="9">
+      <h2><b>Three</b> of them fit you well.</h2>
+      <p>One is in your city, one is remote and one would mean moving to Lyon.</p>
+    </div>
+
+    <div class="pins" id="pins" aria-hidden="true"></div>
+    <div class="clock" aria-hidden="true"><i></i><span id="clock">Sunday 22:00</span></div>
+  </div>
+</section>
+
+<section class="week" id="week">
+  <h2 class="lead">A week with <b>newMonday</b></h2>
+
+  <article class="day mon">
+    <div class="txt">
+      <h3>Monday</h3>
+      <p>You get a short summary and the list. Open a job to see why it fits you and what you are missing.</p>
+    </div>
+    <div class="ui brief">
+      <div class="list" role="group" aria-label="Today’s matches">
+        <button type="button" data-m="0" aria-pressed="true"><b>91</b><span>Senior Data Engineer<small>Harbor Labs, Prague</small></span></button>
+        <button type="button" data-m="1" aria-pressed="false"><b>84</b><span>Analytics Engineer<small>Birch &amp; Co, remote in Europe</small></span></button>
+        <button type="button" data-m="2" aria-pressed="false"><b>83</b><span>Data Platform Engineer<small>Northwind Works, Lyon</small></span></button>
+      </div>
+      <div class="why" id="why" aria-live="polite"></div>
+    </div>
+  </article>
+
+  <article class="day">
+    <div class="txt">
+      <h3>Tuesday</h3>
+      <p>Pick a job and you get a draft letter and suggested changes to your CV, with a reason for each. You decide what to keep.</p>
+    </div>
+    <div class="ui draft" id="draft">
+      <p class="was"><del>Responsible for data pipelines and reporting.</del></p>
+      <p class="now"><ins>Moved 14 nightly jobs from cron to Airflow and wrote tests for them.</ins></p>
+      <p class="because">The ad asks for Airflow, and it is further down in your CV.</p>
+      <div class="acts"><button type="button" class="btn" data-a="keep">Keep it</button><button type="button" class="btn line" data-a="change">Change it</button><button type="button" class="btn line" data-a="drop">Drop it</button></div>
+      <p class="res" aria-live="polite">newMonday never sends anything. You apply yourself, on the company’s page.</p>
+    </div>
+  </article>
+
+  <article class="day off">
+    <div class="txt"><h3>Wednesday</h3><p>Nothing to do today.</p></div>
+  </article>
+
+  <article class="day">
+    <div class="txt">
+      <h3>Thursday</h3>
+      <p>You have an interview at ten. Before it, you can practise the likely questions for 20 minutes and get notes on each answer.</p>
+    </div>
+    <div class="ui drill">
+      <p class="q">“Tell me about a pipeline that failed at night. Who noticed?”</p>
+      <p class="a">You answered for 1 min 53 s.</p>
+      <dl>
+        <div><dt>Structure</dt><dd class="ok">strong</dd></div>
+        <div><dt>Specifics</dt><dd class="thin">thin</dd></div>
+        <div><dt>Fit</dt><dd class="mid">ok</dd></div>
+        <div><dt>Length</dt><dd class="ok">strong</dd></div>
+      </dl>
+      <p class="q">“How much faster was it after the fix?”</p>
+    </div>
+  </article>
+
+  <article class="day">
+    <div class="txt">
+      <h3>Friday</h3>
+      <p>Note down how it went. You get a draft thank-you note to send, and the board shows what comes next.</p>
+    </div>
+    <ol class="ui board" aria-label="An application’s way across the board">
+      <li>saved</li><li>drafting</li><li>applied</li><li class="here">interview<small>Harbor Labs, round 2 of 3</small></li><li>offer</li>
+    </ol>
+  </article>
+</section>
+
+<section class="data" id="data">
+  <h2>What happens to <b>your CV</b></h2>
+  <div class="ledger">
+    <div><h3>What newMonday keeps</h3><p>Your CV, where you live, the lowest pay you would take and your applications. You can download all of it, or delete it.</p></div>
+    <div><h3>What the AI model gets</h3><p>The job ads, your notes for an interview, and your CV with email, phone, links and street address taken out. It never gets your home town or your lowest pay.</p></div>
+    <div><h3>What employers get</h3><p class="none">Nothing.</p><p>You send your application yourself.</p></div>
+  </div>
+</section>
+
+<section class="golem" id="golem">
+  <svg class="torn" id="torn" aria-hidden="true" preserveAspectRatio="none"></svg>
+  <div class="in">
+    <div class="fig"><svg id="big" viewBox="0 0 9 6" shape-rendering="crispEdges" role="img" aria-label="The golem, a small clay figure made of pixels"></svg></div>
+    <div class="txt">
+      <h2>Built on <b>golem</b></h2>
+      <p>golem is an AI agent you can run on your own computer, or on a server behind an app. newMonday is the reference app for the second way.</p>
+      <p>newMonday collects the ads and keeps your board. To score ads or draft a letter, it calls one of eleven golem workflows over HTTP:</p>
+      <pre tabindex="0" aria-label="The call that scores the ads"><code><i>POST</i> /v1/workflows/<b>nightly_scout</b>/runs
+
+{ "user": "person-1",
+  "input": { "profile": …, "postings": … } }</code></pre>
+      <p>If you want an agent in your own app, the code of newMonday is there to read.</p>
+      <div class="go"><a class="btn clay" href="https://heygolem.dev/">Go to golem</a><a class="lnk" href="https://github.com/MilanPavel/newmonday/tree/main/golem">Read the workflows</a></div>
+    </div>
+  </div>
+</section>
+
+<section class="start" id="start">
+  <div class="count">
+    <h2><label for="hour">When should it run?</label></h2>
+    <p class="big"><select id="hour"></select></p>
+    <p class="next" id="left" aria-live="polite"></p>
+  </div>
+  <div class="go"><a class="btn app" href="login/">Open newMonday</a></div>
+  <details class="self">
+    <summary>Run it yourself</summary>
+    <p>You need a Mac with <a href="https://heygolem.dev/install">golem installed</a>, and <code>pnpm</code>, <code>bun</code> and <code>just</code>.</p>
+    <div class="cmd"><pre tabindex="0" aria-label="Setup commands"><code id="cmds">git clone https://github.com/MilanPavel/golem
+git clone https://github.com/MilanPavel/newmonday
+(cd golem &amp;&amp; pnpm install)
+cd newmonday &amp;&amp; pnpm install
+just run</code></pre><button type="button" class="btn" id="copy">Copy</button></div>
+    <p>Set the two golem settings from the <a href="https://github.com/MilanPavel/newmonday#let-golem-see-it-step-0">README</a>, then open <code>127.0.0.1:4747</code>.</p>
+  </details>
+  <footer>
+    <span class="wm"><span>new<b>Monday</b></span></span>
+    <p>The jobs and companies on this page are invented. Coastline from Natural Earth, cities from <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0).</p>
+    <p><a href="https://github.com/MilanPavel/newmonday">newMonday on GitHub</a> <a href="https://heygolem.dev/">heygolem.dev</a></p>
+  </footer>
+</section>
+</main>
+<script src="europe.js"></script>
+<script src="page.js"></script>
+</body>
+</html>
