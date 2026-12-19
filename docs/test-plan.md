@@ -98,7 +98,7 @@ Watch out: when the server starts with a confirmed profile and the last night is
 | 2.5 | Choose a `.docx`. | "Only .txt and .md files can be read. Paste the text instead." |
 | 2.6 | Choose your invented `.txt` CV (over 400,000 bytes is refused: "That file is too large for a CV."). | The file name shows next to the box; the text is in the box. |
 | 2.7 **$** | Click **Read my CV**. | Button reads "Reading…"; **Stop** appears. Step 2 "golem reads it" lists live steps with a tick as each ends. 1 model call. |
-| 2.8 | When it ends, read step 3 "Does this look like you?". | Roles, Skills, Years of work, Languages, Wishes, Never, all editable. If you left the place empty and golem read one, "golem read <place> from your CV. **Use it as home**". The line "nothing is saved as your profile until the last step." |
+| 2.8 | When it ends, read step 3 "Does this look like you?". | Roles, Skills, Years of work, Languages, Wishes, Never, all editable. If you left the place empty and golem read one, "golem read &lt;place> from your CV. **Use it as home**". The line "nothing is saved as your profile until the last step." |
 | 2.9 | Edit a chip (remove one with its x, add one with Enter). | Chips change. |
 | 2.10 | Click **Looks right, go on**. | The last step, "Ready to look for your first jobs": what the first search does, and a box "What this uses:" with "about N model calls" (N is the limit **Scores at most** plus 1, 21 by default), "up to N company pages read for office addresses" (the offices limit, 5 by default), and the model name only when golem has named one in an earlier run (on a fresh database it is left out). Two buttons: **Save my profile and start the first search** and **Save only, I will start it later**, and a **Back to the profile** link. Nothing is saved yet. |
 | 2.11 **$** | Click **Save my profile and start the first search**. | The profile is saved and you land on `#sources` with the first run going (the Run tab; "step N of 6"). It is one run, started by "first". Nothing else starts it: do it twice and the second time no run starts. |
@@ -108,7 +108,7 @@ Watch out: when the server starts with a confirmed profile and the last night is
 Check afterwards:
 
 - Profile, "Your CV": your file name, size, "stored ...", "read by golem ...". Click **What golem sees**: the phone number, e-mail and street address show as ~~[removed]~~, the text says "N contact details blacked out." and "The rest, your name included, is what golem reads."
-- If the first search could not start (golem down, say), the last step stays, a red line says "Your profile is saved. The first search did not start: <why>." and both buttons still work. Start it later from Sources, Run (**Run now**).
+- If the first search could not start (golem down, say), the last step stays, a red line says "Your profile is saved. The first search did not start: &lt;why>." and both buttons still work. Start it later from Sources, Run (**Run now**).
 - `#today` is now the bare address (no more redirect to `#start`). Header: no count yet.
 - `GET /api/runs/<id>` for the intake run: status `completed`.
 
@@ -245,10 +245,10 @@ Check: scores use these bands everywhere: strong 70 and up, maybe 40 and up, els
 | Open **map** the first time. | "drawing the map…", then the map in paper colours, legend (**strong**, **maybe**, **several**, **city only, no address**), zoom buttons "+", "−", "⤢" (fit the scope), and, on a wide window (more than 1180 px, drawer closed), the hint "scroll to zoom to street level · tiles from OpenFreeMap". |
 | Hover a row. | Its pin is outlined. Hover a pin: its rows are outlined. |
 | Click a pin of one job. | The drawer opens over the map, the row is selected and scrolled into view. |
-| Click a pin of several jobs at one office ("88 ×3 Name"). | The list narrows to those jobs and a chip appears: "showing 3 at <address> ×". Click the × (label "Show all the matches again") to undo. |
+| Click a pin of several jobs at one office ("88 ×3 Name"). | The list narrows to those jobs and a chip appears: "showing 3 at &lt;address> ×". Click the × (label "Show all the matches again") to undo. |
 | Click a cluster ("31 jobs, best 88"). | The map frames its members; zoom in and it splits. |
 | Zoom out to country level. | Postings that name only a city are dashed "city only, no address" pins at the city. |
-| Zoom in past level 10. | Those dashed pins leave the map and go to the tray "No address in the posting · N in <cities>" at the bottom, as chips (score and company). Click a chip: the drawer opens, the map does not move. |
+| Zoom in past level 10. | Those dashed pins leave the map and go to the tray "No address in the posting · N in &lt;cities>" at the bottom, as chips (score and company). Click a chip: the drawer opens, the map does not move. |
 | Look for remote jobs and jobs with no place. | They are in the tray "Remote or no place · N · not on the map". |
 | Count. | The screen-reader line "X of Y matches are on the map; the list has all of them." Every match is in the list. |
 | Block the tile host (or go offline) and open the map. | "the tiles are not arriving · the pins still work". If the library or WebGL cannot start: "The map could not be loaded" with the reason and **Try again** (and **Back to the list** in map view). The list keeps working. |
@@ -262,7 +262,7 @@ Offline map (optional): put a `map.pmtiles` file in the data folder, reload. `GE
 | Do | You should see |
 | --- | --- |
 | Click a row. | A panel (beside the list, over the map, or a full sheet on a phone) with title, company, place, "posted 3 d ago", a big score with the verdict, and the buttons **Prepare application**, **To pipeline**, **Not for me**. The panel takes focus. |
-| Read it. | "Why it fits", "What is missing", "Where" (place, how it is placed, "from <source>", "also on ..."), "The posting" with "Read the posting's text" and the plain text, and **Open the original ↗**. |
+| Read it. | "Why it fits", "What is missing", "Where" (place, how it is placed, "from &lt;source>", "also on ..."), "The posting" with "Read the posting's text" and the plain text, and **Open the original ↗**. |
 | Press Escape, or click the close button ("Close the match"). | The drawer closes and focus returns to the row. The list does not scroll. |
 | Open a strong match with a blue dot. | The dot goes. |
 | Flags | "ad closed" (the feed no longer lists it), "old score" with **score again** (your profile changed since; **$** 1 call), "title only" (no text could be had, so only title, company and place were scored). |
@@ -291,7 +291,7 @@ Offline map (optional): put a `map.pmtiles` file in the data folder, reload. `GE
 | 5.1.1 | `#pipeline`. Empty database: "Nothing in the pipeline yet. Add a posting above, and it lands in Saved. // nothing is sent without you." Six lanes: **Saved**, **Drafting**, **Applied**, **Interview**, **Offer**, **Closed**. | Offer lane empty: "// champagne goes here". |
 | 5.1.2 | In "Add a posting by hand" fill Title `Senior Data Engineer`, Company `Harbor Labs`, Link `https://example.com/job`, click **Add to saved**. | A card in Saved: "no next step", "new in saved today". A bad link (no http) is refused: "the link must start with http:// or https://". |
 | 5.1.3 | Drag the card to **Applied**. | It moves; its count changes. Reload: it stays. |
-| 5.1.4 | Keyboard: focus a card, press Space, then arrow keys, then Space. | "Picked up ...", then "<title>: Applied, place 1 of 1", then "Dropped. ...". Escape puts it back. |
+| 5.1.4 | Keyboard: focus a card, press Space, then arrow keys, then Space. | "Picked up ...", then "&lt;title>: Applied, place 1 of 1", then "Dropped. ...". Escape puts it back. |
 | 5.1.5 | Click a card. | A side panel: title, "company · place · N days in applied", "the posting" link, buttons **Prepare the application**, **Rehearse the interview**, a "Move to" list, Note, Next step, Next date, **Save**, an "Interview" form, "History", **delete this card**. |
 | 5.1.6 | Use "Move to" > **Interview**. | The card moves to the Interview lane; "History" gets a new line "Applied → Interview" with the date. |
 | 5.1.7 | Set Next step `Send the CV`, Next date to today, click **Save**. | "saved". The card shows "Send the CV · 30 Nov" with "due today". |
@@ -322,7 +322,7 @@ Check afterwards:
 - Research links are links only when they start with http or https.
 - **Drop it**: "You dropped this draft. The research stays here in case it helps." with **Prepare it again**.
 - **cancel the run** or **Cancel**: "The run was canceled. No draft was kept." with **Try again**.
-- A failed run: "golem could not finish the draft: <reason>." with **Try again**.
+- A failed run: "golem could not finish the draft: &lt;reason>." with **Try again**.
 - A second **Prepare** on the same posting while one is open: "a draft for this posting is already being prepared".
 - Nothing is ever sent to the company.
 
@@ -376,7 +376,7 @@ Check afterwards:
 | Step | Do | You should see |
 | --- | --- | --- |
 | 6.4.1 | In a pack click **Rehearse 20 min** (or **Rehearse the interview** on the card, or **practise** on one question). | A panel "Rehearsal" over the pack (a full screen on a phone), with the question, who plays the interviewer, a clock, the answer box ("Answer as you would in the room."), **Send**, **Skip**. |
-| 6.4.2 | Type a short, thin answer (one line). Press **Send** (or Ctrl/Cmd + Enter). | The interviewer's reply streams in (1 or 2 sentences and one follow-up). Then feedback: **Structure**, **Specifics**, "Fits <company>" (or "To the point" for the usual questions) and **Length**, each strong, ok or thin, plus "What was strong" and "What to work on". 2 calls. |
+| 6.4.2 | Type a short, thin answer (one line). Press **Send** (or Ctrl/Cmd + Enter). | The interviewer's reply streams in (1 or 2 sentences and one follow-up). Then feedback: **Structure**, **Specifics**, "Fits &lt;company>" (or "To the point" for the usual questions) and **Length**, each strong, ok or thin, plus "What was strong" and "What to work on". 2 calls. |
 | 6.4.3 | Check **Length**. | It is computed here at 130 words a minute against 2 minutes: 45 s to 2 min 30 s strong, 30 s to 3 min 20 s ok, else thin. The counter under the box reads "N words · about M s". |
 | 6.4.4 | Click **Answer again**, then **Next question**. | The answer is sent again; the practice counts once. |
 | 6.4.5 | **Skip** a question. | It moves on and counts no practice. |
@@ -392,7 +392,7 @@ Check: a question's state follows its latest feedback: 7 or 8 points strong, 5 o
 
 | Step | Do | You should see |
 | --- | --- | --- |
-| 6.5.1 | At the bottom of a pack ("After <weekday>" or "After the interview"), click **Debrief**. | A form: "What they asked, one question to a line", "How it went", Round, Held on, Next step, Next date. |
+| 6.5.1 | At the bottom of a pack ("After &lt;weekday>" or "After the interview"), click **Debrief**. | A form: "What they asked, one question to a line", "How it went", Round, Held on, Next step, Next date. |
 | 6.5.2 | Click **Save the debrief** with both text boxes empty. | "Write what happened or what they asked." |
 | 6.5.3 | Fill them, click **Save the debrief**. | "Debrief saved." A card "Round 2 · 3 Dec" with "They asked". The button becomes **Write another debrief**. |
 | 6.5.4 **$** | Click **Draft a thank-you note**. | "golem is writing the note…", then a Subject and Note you can edit. **Copy the note**, **write it again**. "newMonday sends nothing. Copy the note and send it yourself." |
@@ -411,7 +411,7 @@ Check: the next round's pack gets your debrief as input; the company's question 
 | **Overview** | Funnel "From every ad to the few that matter": **Open postings read** (all feeds), **In your scope**, **Your kind** (title pre-score 60 or more), **Scored by golem** (against the current profile or an older one), **Strong matches** (golem scored 70 or more). Blue steps are free and local; black steps are golem's and cost tokens. Chart "New and closed each night" (14 nights). A city map. "Last night, feed by feed". | Switch the scope buttons above the tabs: the funnel changes. "Open postings read" equals the `read` of `GET /api/stats`; "In your scope" equals `inArea`; "Your kind" equals `yourKind`. Today's counts (all, strong, maybe) must not exceed "Scored by golem". |
 | **Feeds** | One row for each feed: **Feed**, **Last night**, **Answered**, **Open**, "Where its postings are", **New**, **Closed**, **Dupes**, "14 nights, new". Click a row for the last read's requests, retries, time, how the feed is read, the last 7 runs, its companies. | The sum of **Open** equals "Open postings read". A feed that failed three nights in a row, or answered with no ads after 10 or more, shows a warning; the header **Sources** gets a "!" with the count. |
 | **Job sites** | See 3.4. | "Searches today N of 6" equals the number of searches the night reported. |
-| **Companies** | Followed companies: **Company**, **Feed**, **Open**, **In scope**, **Your kind**, **Last answered**, **Problem**. A box to follow a company by name, a filter box, "Show N more". | Follow a company by typing its name: newMonday tries each company feed and keeps the one that answers. Unfollow: "<name> is no longer followed. Its N open postings are closed now." |
+| **Companies** | Followed companies: **Company**, **Feed**, **Open**, **In scope**, **Your kind**, **Last answered**, **Problem**. A box to follow a company by name, a filter box, "Show N more". | Follow a company by typing its name: newMonday tries each company feed and keeps the one that answers. Unfollow: "&lt;name> is no longer followed. Its N open postings are closed now." |
 | **Postings** | Open postings, best pre-score first: **Pre-score**, **Posting**, **Place**, **Class**, **Feed**, **First seen**, **golem**. Filters: scope, feed, class, place, text. Click a row for the whole reasoning (what the feed said about the place, the step that decided it, class and distance, the pre-score and its matched words, the duplicates dropped, golem's score). | Open a posting you see on Today: its golem score equals the Today score; its class equals the row's "near you / in Europe / ...". |
 | **Places not read** | Places that are not a city in the gazetteer and have no remote wording. They show only under **anywhere**. Also "remote, unclear who may apply". | The tab's count equals `GET /api/sources/places`'s `unread.postings`. Click a place to see its postings. |
 
@@ -433,7 +433,7 @@ Other checks:
 | Step | Do | You should see |
 | --- | --- | --- |
 | 8.1.1 | `#profile`. | A column with an index on the side: **About you**, **Where and how far**, **Your CV**, **Night shift**, **Privacy and data**. A line "Version 1, saved ...". "golem's one-line reading of the saved fields below". |
-| 8.1.2 | In "Roles you want", add `analytics engineer`. Do not save. | A bar "N unsaved changes" with **Discard** and **Save profile**. The impact line updates: "Your roles make N of the M postings in <scope> "your kind". Tonight golem scores the best B of them that are new. Saved now: K (+D with this edit)." |
+| 8.1.2 | In "Roles you want", add `analytics engineer`. Do not save. | A bar "N unsaved changes" with **Discard** and **Save profile**. The impact line updates: "Your roles make N of the M postings in &lt;scope> "your kind". Tonight golem scores the best B of them that are new. Saved now: K (+D with this edit)." |
 | 8.1.3 | Click **Save profile** (or Ctrl/Cmd + S). | A toast "Saved as version 2. Every posting is sorted again. N scores are now "old" and candidates tonight." |
 | 8.1.4 | Today: look at the list. | Old scores show an "old score" tag. In the drawer: **score again** (**$**). |
 | 8.1.5 | Change the home (type 2 letters, pick a city), move the "Near" means slider (5 to 100 km), pick a "Look" button. | The "within N km · M open postings" line and the radius map update; each "Look" button shows its count. A home the app does not know: "newMonday does not know this place, so it measures from Prague until you pick a city from the list." |
@@ -448,7 +448,7 @@ Check: after saving only a night setting (hour, budget, searches), the version d
 
 | Do | You should see |
 | --- | --- |
-| Privacy and data > **Export everything**. | A file `newmonday-export-<date>.json` downloads. The line: "Saved newmonday-export-<date>.json (N KB): your profile, CV, board, drafts, rehearsals and settings." |
+| Privacy and data > **Export everything**. | A file `newmonday-export-<date>.json` downloads. The line: "Saved newmonday-export-&lt;date>.json (N KB): your profile, CV, board, drafts, rehearsals and settings." |
 | Open the file. | Sections: `app`, `profile`, `cv`, `settings` (with your floor), `applications`, `matches`, `drafts`, `prepPacks`, `stories`, `debriefs`, `rehearsals`, `drills`, `nights`, `yourFinds`. Postings appear only as title, company and link. |
 
 ### 8.3 Delete everything
@@ -473,11 +473,11 @@ Trigger: stop the golem daemon (and the server's lazy link will fail). Reload th
 
 | Where | You should see |
 | --- | --- |
-| Start: **Read my CV** | "golem is not reachable. <reason>" and "Your form is kept. Try again, or fill the profile in by hand; the rest of newmonday works without golem." The CV is stored anyway. |
-| Today | A note "golem is not reachable: <reason>. A night still reads the feeds; it says that scoring was skipped." |
+| Start: **Read my CV** | "golem is not reachable. &lt;reason>" and "Your form is kept. Try again, or fill the profile in by hand; the rest of newmonday works without golem." The CV is stored anyway. |
+| Today | A note "golem is not reachable: &lt;reason>. A night still reads the feeds; it says that scoring was skipped." |
 | A night with **run now** | Feeds are read; the job-site step is "skipped: golem is not reachable (...)"; the pick and scoring steps are "skipped: scoring skipped: golem is not reachable (...)". No model call. |
-| Under the list | "golem is not available: <reason>. Scoring and the job-site search wait for it." Buttons stay clickable and explain in place. |
-| Studio | "golem is not available: <reason>. Nothing can be prepared now." |
+| Under the list | "golem is not available: &lt;reason>. Scoring and the job-site search wait for it." Buttons stay clickable and explain in place. |
+| Studio | "golem is not available: &lt;reason>. Nothing can be prepared now." |
 | Pack | "This pack is waiting for golem" with **Build now**; pressing it again says "Asked again: golem is still not available (...). Start golem, then press the button once more." Notes, floor and debriefs still work. |
 | Stories | "golem is not available...". You can still write stories. |
 | Drill | The panel says so. **Send** still saves your answer and marks the question practised, "with a note that there is no reply and no feedback"; **Mark practised** appears. |
@@ -491,7 +491,7 @@ Trigger: block `back.startupjobs.cz` (hosts file or firewall), or run with the m
 
 | Where | You should see |
 | --- | --- |
-| Search block | "Search finished, StartupJobs.cz failed" with the site's line "failed: <reason>"; the other site's result is shown. |
+| Search block | "Search finished, StartupJobs.cz failed" with the site's line "failed: &lt;reason>"; the other site's result is shown. |
 | Sources > Job sites | **Last search** shows "failed" in red with the reason. |
 | Night | The job-site step is "done" if at least one site worked, "failed" only if every site tried failed. The night does not stop. The reason is in the step, not in the brief. |
 | Cap | A failed call that never reached the site does not use a search ("Searches today" does not rise). |
