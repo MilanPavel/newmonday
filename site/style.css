@@ -157,4 +157,10 @@ footer .wm{color:#fff}
   .board{flex-wrap:wrap;font-size:13px}.board .here{flex:2.6}
   .drill dl{grid-template-columns:1fr 1fr}
 }
+/* a phone held upright gets its own scene: a feed, not a map (page.js sets .phone) */
+.on-phone{display:none}.phone .on-wide{display:none}.phone .on-phone{display:inline}
+.phone .night{height:440vh;height:440svh}
+.phone .pins div{left:var(--pad);right:var(--pad);white-space:normal}
+.phone .pins span{display:block;flex:1}.phone .pins b{font-size:22px;padding:9px 12px;min-width:56px}
+.phone .say.morning{color:var(--ink)}
 @media(prefers-reduced-motion:reduce){#big .e{animation:none}}

@@ -35,12 +35,18 @@ const seenAt = ({ a, b }, p) => Math.min(a < 0 ? 1 : span(p, a, a + .025), b > 1
 let words = []; // boxes of the words over the map, in stage pixels
 function measure() {
   const o = stage.getBoundingClientRect(), box = (el, say) => { const r = el.getBoundingClientRect(); return { x0: r.left - o.left, x1: r.right - o.left, y0: r.top - o.top, y1: r.bottom - o.top, say }; };
+  if (phone) { // the feed lives between the bar and the words
+    const top = (el) => el.getBoundingClientRect().top - o.top, bottom = Math.min(...says.slice(1, 4).map((s) => top(s.el))) - 40;
+    ph = { pad: says[0].el.getBoundingClientRect().left - o.left, top: 78, bottom, hero: says[0].el.getBoundingClientRect().bottom - o.top, R: Math.round(clamp((bottom - 78) / 16, 18, 27) * 2) / 2 };
+  }
   words = [...$$(".bar .wm, .bar nav").map((el) => box(el)), ...says.flatMap((s) => [...s.el.querySelectorAll("h1 span, h2, p, .go")].map((el) => { const b = box(el, s); if (s.a < 0 && el.matches("p")) b.y1 += 28; if (el.matches("h2")) b.y1 += 24; return b; }))];
   ask();
 }
-let W = 0, H = 0, D = 1, narrow = false, seen = true, queued = 0;
+let W = 0, H = 0, D = 1, narrow = false, phone = false, seen = true, queued = 0;
+let ph = { pad: 20, top: 78, bottom: 500, hero: 400, R: 26 };
 function size() {
   W = stage.clientWidth; H = stage.clientHeight; D = Math.min(2, devicePixelRatio || 1); narrow = W <= 860;
+  phone = W <= 640 && H >= W; document.documentElement.classList.toggle("phone", phone);
   cv.width = W * D; cv.height = H * D; measure();
 }
 function golem(x, y, px, step, a) { // x, y: between its feet
@@ -57,6 +63,7 @@ function golem(x, y, px, step, a) { // x, y: between its feet
 function draw(now) {
   queued = 0;
   const box = night.getBoundingClientRect(), p = clamp(-box.top / (box.height - H));
+  if (phone) return drawPhone(p, now);
   const calm = still.matches;
   const z = calm ? 1 : ease(span(p, .04, .2));
   const s1 = narrow ? Math.min(W / 1130, H / 1500) : H / 1390, s0 = narrow ? 1.75 : clamp(W / 560, 2, 3.1);
@@ -177,6 +184,110 @@ function draw(now) {
   const min = p < .36 ? mix(-120, 120, p / .36) : p < .74 ? mix(120, 200, span(p, .36, .74)) : mix(200, 420, dawn), m = Math.round((min + 1440) % 1440), c = $("#clock");
   c.textContent = `${min < 0 ? "Sunday" : "Monday"} ${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
   const bar = c.parentNode.clientWidth - c.offsetWidth; stage.classList.toggle("day-c", at(c.parentNode.offsetLeft + p * bar + c.offsetWidth / 2) > .6); c.style.transform = `translateX(${p * bar}px)`;
+  if (heroA > 0 && seen && !calm) ask();
+}
+
+/* ---------- on a phone: no map. A feed of job ads that golem scrolls for you ---------- */
+const N = 131, DATA = /data|analy|\bBI\b|ETL|daten|datos|danych|données/i, PH = [[-1, .055], [.11, .3], [.335, .57], [.6, .745], [.9, 9]];
+const { feed, loop, kept } = (() => {
+  let sd = 11; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  const used = new Set(E.scored.map((m) => m.text)), land = [];
+  for (const r of E.rows) for (const [, str] of r) { const parts = str.split(" · "); for (let i = 1; i < parts.length - 1; i++) { const t = parts[i]; if (t.includes(", ") && [...t].length <= 24 && !used.has(t)) { used.add(t); land.push(t); } } }
+  for (let i = land.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [land[i], land[j]] = [land[j], land[i]]; }
+  const rem = [...new Set(E.remote.map((a) => a[2]))].filter((t) => !used.has(t));
+  const far = land.filter((t) => DATA.test(t)), other = land.filter((t) => !DATA.test(t)), shut = ["Data analyst, remote", "BI developer, remote", "Data scientist, remote", "ETL developer, remote"];
+  const feed = Array.from({ length: N - 12 }, (_, i) => { const n = (i / 6) | 0; return i % 6 === 2 ? { t: n % 3 === 1 ? shut[((n / 3) | 0) % shut.length] : rem.filter((t) => !DATA.test(t))[n % (rem.length - 1)], remote: true } : { t: i % 6 === 5 ? far[n % far.length] : other[i] }; });
+  for (const f of feed) f.tag = f.remote ? (DATA.test(f.t) ? "wrong country" : "not your field") : DATA.test(f.t) ? "too far" : "not your field";
+  const byScore = E.scored.map((m, i) => i).sort((a, b) => E.scored[b].score - E.scored[a].score), kept = [];
+  [3, 0, 6, 1, 9, 4, 2, 11, 5, 8, 7, 10].forEach((si, k) => { const m = E.scored[si], f = { t: m.text, remote: / remote$/.test(m.text), k, si, score: m.score, rank: byScore.indexOf(si) }; kept.push(f); feed.splice(4 + k * 10 + (k % 3), 0, f); });
+  feed.forEach((f, i) => { f.i = i; });
+  const loop = other.slice(N, N + 12); loop.splice(8, 0, best.text);
+  return { feed, loop, kept };
+})();
+function drawPhone(p, now) {
+  const calm = still.matches, t = calm ? 0 : (now || performance.now()) / 1000;
+  const { pad, top: T0, bottom: B0, R } = ph, FS = 13, up = R * .68, XR = W - pad - 44, font = (w, px = FS) => { g.font = `${w} ${px}px "Geist Mono", monospace`; };
+  const heroA = 1 - span(p, .045, .09), main = span(p, .07, .12), sort = span(p, .13, .22), read = span(p, .33, .58), wrap = span(p, .58, .61), sc = span(p, .61, .67), so = ease(span(p, .68, .74)), dawn = span(p, .76, .95);
+  const at = (y) => clamp(dawn * 1.7 - (1 - y / H) * .7), rgb = (c) => `rgb(${c})`; // on a phone the light comes from below
+  g.setTransform(D, 0, 0, D, 0, 0); g.globalAlpha = 1; g.textBaseline = "alphabetic";
+  if (dawn > 0 && dawn < 1) { const q = g.createLinearGradient(0, 0, 0, H); for (let i = 0; i <= 16; i++) q.addColorStop(i / 16, rgb(ground(at((i / 16) * H)))); g.fillStyle = q; } else g.fillStyle = rgb(ground(dawn));
+  g.fillRect(0, 0, W, H);
+  if (dawn > .15) { const r = W * .36; g.fillStyle = "#f9be45"; g.beginPath(); g.arc(W * .76, mix(H + r, H * .61, ease(span(dawn, .2, 1))), r, 0, 7); g.fill(); }
+  const strike = (x, y, w) => g.fillRect(x, y + up - FS * .32, w, 1);
+
+  // the first screen: a few ads go by under the words, and the golem reads each one as it passes
+  const HT = ph.hero + 22, HB = H - 60;
+  if (heroA > 0 && HB - HT > R * 3.2) {
+    const L = loop.length, line = HT + Math.round(((HB - HT) * .56) / R) * R, off = (calm ? 3.4 * R : t * 17) % (L * R);
+    let hop = 0;
+    for (let j = Math.floor((HT - line + off) / R) - 1; j <= Math.ceil((HB - line + off) / R); j++) {
+      const y = line + j * R - off, txt = loop[((j % L) + L) % L], edge = Math.min(span(y, HT - R * .3, HT + R * .7), 1 - span(y + R, HB - R * .7, HB + R * .3));
+      if (edge <= 0) continue;
+      const done = y + R <= line + .5, now_ = !done && y < line;
+      if (txt === best.text && y + R * .45 <= line) {
+        font(700); const w = g.measureText(txt).width; g.globalAlpha = heroA * edge * edge * edge; g.fillStyle = "#f9be45"; g.fillRect(pad - 6, y + 2, w + 12, R - 4); g.globalAlpha = heroA * edge;
+        g.fillStyle = "#0d1033"; g.fillText(txt, pad, y + up); if (line - y - R < R * 1.2) hop = Math.abs(Math.sin((line - y) / R * 5)) * 9 * clamp(1.6 - (line - y) / R);
+        continue;
+      }
+      font(400); g.fillStyle = now_ ? "#fff" : "#a9b3ff"; g.globalAlpha = heroA * edge * (done ? .34 : now_ ? 1 : .66); g.fillText(txt, pad, y + up);
+      if (done) strike(pad, y, g.measureText(txt).width);
+    }
+    g.globalAlpha = heroA; g.fillStyle = "#d8894a"; g.fillRect(0, line, W, 2);
+    golem(W - pad - 20, line - hop, 4, calm ? -1 : Math.floor(t * 5), heroA);
+  }
+
+  // the feed
+  const vis = Math.floor((B0 - T0) / R), Qp = vis - 2, q = read * N, qf = Math.floor(q), off = Math.max(0, q - Qp) * R, reading = read > 0 && read < 1;
+  const xOf = (f) => { if (!f.remote) return pad; font(400); f.w ??= g.measureText(f.t).width; return mix(pad, XR - f.w, ease(clamp(sort * 1.7 - (f.i % 9) * .08))); };
+  if (main > 0 && dawn < .5) {
+    const stuck = kept.filter((f) => T0 + f.i * R - off <= T0 + f.k * R).length, clip = T0 + stuck * R;
+    for (let i = Math.max(0, Math.floor(off / R) - 1); i < Math.min(N, Math.floor(off / R) + vis + 2) && wrap < 1; i++) {
+      const f = feed[i]; if (f.k != null) continue;
+      const y = T0 + i * R - off, a = main * (1 - wrap) * span(y, clip - R * .5, clip + R * .3) * (1 - span(y + R, B0 - R * .4, B0 + R * .5));
+      if (a <= 0) continue;
+      const x = xOf(f), done = read > 0 && i < qf, cur = reading && i === qf;
+      font(400); g.fillStyle = cur ? "#fff" : f.remote ? rgb(wave(0)) : "#a9b3ff"; g.globalAlpha = a * (done ? .3 : cur ? 1 : f.remote ? .95 : .66); g.fillText(f.t, x, y + up);
+      if (cur) { g.fillStyle = "#d8894a"; g.fillRect(pad - 11, y + 3, 3, R - 6); }
+      if (done) {
+        f.w ??= g.measureText(f.t).width; strike(x, y, f.w);
+        const k = span(q - i, 1, 2.2); if (k > 0) { font(500, 10.5); g.fillStyle = "#8f99f0"; g.globalAlpha = a * k * .95; const tw = g.measureText(f.tag).width; g.fillText(f.tag, f.remote ? pad : XR - tw, y + up - .5); }
+      }
+    }
+    // the twelve that are worth a look stay at the top, and then sort themselves by score
+    for (const f of kept) {
+      const nat = T0 + f.i * R - off, slot = T0 + f.k * R, y = so > 0 ? T0 + mix(f.k, f.rank, so) * R : Math.max(nat, slot);
+      const done = read > 0 && f.i < qf, cur = reading && f.i === qf, first = f.rank < 3;
+      const a = main * (1 - span(y + R, B0 - R * .4, B0 + R * .5)) * (first ? 1 - span(dawn, .25, .45) : 1 - span(dawn, 0, .25));
+      if (a <= 0) continue;
+      const x = done ? mix(xOf(f), pad, span(slot + R * 2.5 - nat, 0, R * 2.5)) : xOf(f);
+      font(done ? 700 : 400); g.globalAlpha = a * (done || cur ? 1 : f.remote ? .95 : .66);
+      g.fillStyle = done ? (first && sc > 0 ? "#f9be45" : "#fff") : cur ? "#fff" : f.remote ? rgb(wave(0)) : "#a9b3ff"; g.fillText(f.t, x, y + up);
+      if (cur) { g.fillStyle = "#d8894a"; g.fillRect(pad - 11, y + 3, 3, R - 6); }
+      const k = clamp(sc * 2.2 - f.k * .1);
+      if (k > 0) { font(800, FS + 1); const n = String(Math.round(f.score * k)); g.fillStyle = first ? "#f9be45" : "#fff"; g.globalAlpha = a * k; g.fillText(n, XR + 44 - g.measureText(n).width, y + up); }
+    }
+    // the golem rides down the side like a scrollbar: how far through the 131 it is
+    const ride = span(p, .31, .33) * (1 - wrap);
+    if (ride > 0) {
+      const x = W - pad - 14, y0 = T0 + 4, y1 = B0 - 4, gy = mix(y0 + 22, y1, read);
+      g.globalAlpha = ride * .4; g.fillStyle = "#a9b3ff"; g.fillRect(x, y0, 1, y1 - y0);
+      g.globalAlpha = ride; g.fillStyle = "#d8894a"; g.fillRect(x - 1, y0, 3, gy - y0 - 20);
+      g.fillStyle = rgb(ground(0)); g.fillRect(x - 15, gy - 20, 31, 22); golem(x + .5, gy, 3, Math.floor(p * 700), ride);
+      font(700, 11); g.fillStyle = "#d8894a"; g.globalAlpha = ride; const txt = `${Math.min(N, qf)} of ${N} read`; g.fillText(txt, W - pad - g.measureText(txt).width, B0 + 22);
+    }
+  }
+  g.globalAlpha = 1;
+
+  // words, the three cards, the clock
+  says.forEach(({ el }, i) => { const o = seenAt({ a: PH[i][0], b: PH[i][1] }, p); el.style.opacity = o; el.style.visibility = o > .02 ? "visible" : "hidden"; });
+  pins.forEach((el, i) => {
+    const f = kept.find((k) => k.si === i), o = span(dawn, .3, .5), h = el.offsetHeight;
+    el.style.opacity = o; el.style.transform = `translateY(${mix(T0 + f.rank * R - (h - R) / 2, T0 + 8 + i * (h + 10), ease(span(dawn, .25, .55)))}px)`;
+  });
+  const lit = at(44) > .62; stage.classList.toggle("day-l", lit); stage.classList.toggle("day-r", lit);
+  const min = p < .33 ? mix(-120, 120, p / .33) : p < .76 ? mix(120, 200, span(p, .33, .76)) : mix(200, 420, dawn), m = Math.round((min + 1440) % 1440), c = $("#clock");
+  c.textContent = `${min < 0 ? "Sunday" : "Monday"} ${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  stage.classList.toggle("day-c", at(H - 36) > .6); c.style.transform = `translateX(${p * (c.parentNode.clientWidth - c.offsetWidth)}px)`;
   if (heroA > 0 && seen && !calm) ask();
 }
 const ask = () => { if (!queued) queued = requestAnimationFrame(draw); };
